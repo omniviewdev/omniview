@@ -188,6 +188,26 @@ describe('Customize theme', () => {
     expect(held()).toEqual([]);
   });
 
+  it('holds the name of a palette color that is typed and not added', async () => {
+    const catalog = detachedCatalog();
+    catalog.replace('demo', [installed]);
+    await customize(catalog, installedID);
+    const held = () => heldDrafts().map((draft) => draft.title);
+    fireEvent.click(screen.getByRole('button', { name: /^Palette/ }));
+    input('Palette name', 'ocean');
+    input('Palette color', '#123456');
+    expect(held()).toEqual(['Palette color ocean']);
+    fireEvent.click(screen.getByRole('button', { name: /^Palette/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Palette/ }));
+    expect(screen.getByRole('textbox', { name: 'Palette name' })).toHaveValue('ocean');
+    expect(screen.getByRole('textbox', { name: 'Palette color' })).toHaveValue('#123456');
+    input('Palette name', '');
+    expect(held()).toEqual([]);
+    input('Palette name', 'ocean');
+    fireEvent.click(screen.getByRole('button', { name: 'Add palette color' }));
+    expect(held()).not.toContain('Palette color ocean');
+  });
+
   // The page of the editor is hidden when another one is asked for (`Body.tsx`), and shown again with what was being edited.
   it('keeps the edited theme while its page is hidden', async () => {
     const catalog = detachedCatalog();

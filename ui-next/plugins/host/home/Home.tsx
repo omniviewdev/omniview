@@ -40,7 +40,7 @@ import type { Need } from './needs';
 import { saidOf } from './homeRows';
 import { StateOf } from './StateOf';
 import { NEEDS_YOU, PartsColumn, useRoom, useStanding, type HomePart } from './parts';
-import type { Environment, HomeLook } from '../../../shell/organization/types';
+import type { Environment, HomeLook, SortedBy } from '../../../shell/organization/types';
 import styles from './Home.module.css';
 
 // The Home page: every connection in one list, under the folders or the apps (`HomeList.tsx`), and beside it the parts (`parts.tsx`): what needs the person, the connections opened last, the plugins you can open, and under them what was left open and what resolved. The host says
@@ -100,6 +100,14 @@ export type HomeConnectionRow = {
   readonly favourite?: boolean | undefined;
   /** When a person opened it last, in words. */
   readonly opened?: string | undefined;
+  /** What else it is found by: the name that its source gave it, its tags (a line each), and where it is. */
+  readonly source?: string | undefined;
+  readonly tags?: string | undefined;
+  readonly provider?: string | undefined;
+  readonly account?: string | undefined;
+  readonly region?: string | undefined;
+  /** Why it stands where it does, where nothing else in its row says it. Before its details. */
+  readonly why?: string | undefined;
 };
 
 /** A list of connections in the host's order. `waiting` and `unlisted` count those of which nobody knows the name: their app has not listed them yet, or does not. */
@@ -130,6 +138,14 @@ export type HomeFolder = HomeShelf & {
   readonly noted?: boolean | undefined;
 };
 
+/** The connections of which the same is said: of their environment, their account or their region. */
+export type HomeSorted = HomeShelf & {
+  readonly id: string;
+  readonly by: SortedBy;
+  readonly name: string;
+  readonly text?: string | undefined;
+};
+
 /** The connections of one plugin: those that are listed, and then those that are not and that the person marked. */
 export type HomeConnectionGroup = HomeShelf & {
   readonly plugin: string;
@@ -148,7 +164,16 @@ export type HomeProps = {
   /** The blocks of the page. One with nothing in it is not drawn. */
   readonly model: Pick<
     HomeModel,
-    'by' | 'favourites' | 'folders' | 'loose' | 'recent' | 'groups' | 'notes'
+    | 'by'
+    | 'favourites'
+    | 'folders'
+    | 'loose'
+    | 'sorted'
+    | 'offers'
+    | 'untold'
+    | 'recent'
+    | 'groups'
+    | 'notes'
   >;
   /**
    * What the host knows of the connections: `loading` while it has not read them yet (the section says so, and is busy), `failed` when it could not (the section says so and offers a Retry); the rows, when there are any, stay.

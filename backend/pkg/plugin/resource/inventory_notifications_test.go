@@ -40,3 +40,20 @@ func TestInventorySubscribersObserveCommittedProfilesOutsideLocks(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, 2, notifications)
 }
+
+// A subscriber can subscribe another one, and end its own subscription, while it is told: it is told without the lock. The new one is told of
+// the next change.
+func TestASubscriptionBeginsAndEndsWhileANoticeRuns(t *testing.T) {
+	var inventory inventorySubscriptions
+	first, second := 0, 0
+	var end func()
+	end = inventory.OnInventoryChange(func() {
+		first++
+		inventory.OnInventoryChange(func() { second++ })
+		end()
+	})
+	inventory.notifyInventory()
+	require.Equal(t, []int{1, 0}, []int{first, second})
+	inventory.notifyInventory()
+	require.Equal(t, []int{1, 1}, []int{first, second})
+}

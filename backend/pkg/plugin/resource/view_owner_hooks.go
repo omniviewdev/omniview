@@ -23,33 +23,33 @@ type viewOwners struct {
 	hooks []viewOwnerHooks
 }
 
-// joinViewOwners adds an arm to those that are told of an owner. Native composition only: the arm is built with the controller, before any window opens a view.
-func (c *controller) joinViewOwners(hooks viewOwnerHooks) {
-	c.viewOwners.mu.Lock()
-	defer c.viewOwners.mu.Unlock()
-	c.viewOwners.hooks = append(c.viewOwners.hooks, hooks)
+// join adds an arm to those that are told of an owner. Native composition only: the arm is built with the controller, before any window opens a view.
+func (o *viewOwners) join(hooks viewOwnerHooks) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.hooks = append(o.hooks, hooks)
 }
 
-// joinedViewOwners lists the arms that joined. The hooks are called with no lock held: an arm closes its views, which wait for their windows.
-func (c *controller) joinedViewOwners() []viewOwnerHooks {
-	c.viewOwners.mu.Lock()
-	defer c.viewOwners.mu.Unlock()
-	return append([]viewOwnerHooks(nil), c.viewOwners.hooks...)
+// arms returns a copy of the hooks of the arms that joined, so that they are called without the lock: an arm closes its views, which wait for their windows.
+func (o *viewOwners) arms() []viewOwnerHooks {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]viewOwnerHooks(nil), o.hooks...)
 }
 
-// retireViewOwners tells the arms that the window of an owner is gone.
-func (c *controller) retireViewOwners(owner string) {
-	for _, hooks := range c.joinedViewOwners() {
+// retire tells the arms that the window of an owner is gone.
+func (o *viewOwners) retire(owner string) {
+	for _, hooks := range o.arms() {
 		if hooks.retire != nil {
 			hooks.retire(owner)
 		}
 	}
 }
 
-// viewsOfOwner is what closes each view that the arms hold for an owner now.
-func (c *controller) viewsOfOwner(owner string) []func() {
+// viewsOf returns, for each view that the arms hold for an owner, the function that closes it.
+func (o *viewOwners) viewsOf(owner string) []func() {
 	var closes []func()
-	for _, hooks := range c.joinedViewOwners() {
+	for _, hooks := range o.arms() {
 		if hooks.viewsOf != nil {
 			closes = append(closes, hooks.viewsOf(owner)...)
 		}
@@ -57,18 +57,18 @@ func (c *controller) viewsOfOwner(owner string) []func() {
 	return closes
 }
 
-// announceViewOwners tells the arms that what the budget of the window of an owner says of their views changed.
-func (c *controller) announceViewOwners(owner string) {
-	for _, hooks := range c.joinedViewOwners() {
+// announce tells the arms that what the budget of the window of an owner says of their views changed.
+func (o *viewOwners) announce(owner string) {
+	for _, hooks := range o.arms() {
 		if hooks.announce != nil {
 			hooks.announce(owner)
 		}
 	}
 }
 
-// resyncViewOwners tells the arms that the window of an owner missed what their views made.
-func (c *controller) resyncViewOwners(owner string) {
-	for _, hooks := range c.joinedViewOwners() {
+// resync tells the arms that the window of an owner missed what their views made.
+func (o *viewOwners) resync(owner string) {
+	for _, hooks := range o.arms() {
 		if hooks.resync != nil {
 			hooks.resync(owner)
 		}

@@ -196,9 +196,42 @@ func TestAFoldOfAFolderThatIsGoneIsForgotten(t *testing.T) {
 	r.must("ann", folder("g", "Mine"))
 	r.looks(closes("folder:g", true))
 	assert.True(t, r.folder(t, "Mine").Closed)
-	assert.LessOrEqual(t, len(r.around.Load().look.folds), maxFolds)
+	assert.LessOrEqual(t, len(r.around.Load().look.folds), maxFolds+1, "those that are gone, and the one that is there")
 	r.restart()
 	assert.True(t, r.folder(t, "Mine").Closed)
+}
+
+func TestAFoldThatAPersonSetStaysHoweverManyOtherHeadingsAreFolded(t *testing.T) {
+	r := newRig(t)
+	const count = maxFolds + 100
+	listed := make([]Listed, 0, 2*count)
+	for i := range count {
+		account := fmt.Sprintf("%05d", i)
+		listed = append(listed, placed("a"+account, "aws", account, ""), placed("b"+account, "aws", account, ""))
+	}
+	r.Listed("acme", listed)
+	r.must("ann", folder("g", "Mine"), puts("g", "id-a00000"))
+	require.True(t, r.folder(t, "Mine").Closed, "by itself, where there are so many")
+	r.looks(closes("folder:g", false))
+	r.looks(closes("folder:later", false))
+	all := Look{Folds: make([]Fold, count)}
+	for i := range all.Folds {
+		all.Folds[i] = Fold{Heading: fmt.Sprintf("account:aws/%05d", i), Closed: false}
+	}
+	r.looks(all)
+	check := func() {
+		assert.False(t, r.folder(t, "Mine").Closed)
+		for _, one := range r.Home().Headings {
+			if one.By == ByAccount {
+				assert.False(t, one.Closed, one.ID)
+			}
+		}
+	}
+	check()
+	assert.Contains(t, r.around.Load().look.folds, Fold{Heading: "folder:later", Closed: false}, "its plugin has not said its folders again")
+	r.restart()
+	r.Listed("acme", listed)
+	check()
 }
 
 func TestARowSaysWhenAPersonOpenedItLast(t *testing.T) {

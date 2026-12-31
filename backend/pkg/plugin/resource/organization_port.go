@@ -28,9 +28,22 @@ type Listed struct {
 	Override, Secrets systemdigest.Digest
 	// Version is that of the plugin that lists it.
 	Version string
+	// Facts are the labels that say where it is, as the plugin wrote them. No other label is told: those hold addresses and users.
+	Facts Facts
 }
 
-// evidenceObservers are told which system is behind each connection. Both are registered before plugins load. They change memory only and wait for
+// Facts are what a plugin says of where a connection is, empty where it says nothing.
+type Facts struct{ Provider, Account, Region, Kind string }
+
+func placeFactsOf(connection *types.Connection) Facts {
+	label := func(key string) string {
+		text, _ := connection.Labels[key].(string)
+		return text
+	}
+	return Facts{Provider: label("cloud.provider"), Account: label("cloud.account.id"), Region: label("cloud.region"), Kind: label("connection.kind")}
+}
+
+// evidenceObservers are told which system is behind each connection. All are registered before plugins load. They change memory only and wait for
 // nothing: the locks of the controller are held.
 type evidenceObservers struct {
 	listed func(pluginID string, listed []Listed)
@@ -46,29 +59,29 @@ type evidenceObservers struct {
 
 // OnConnectionsListed has listed told of each listing of a plugin's connections that succeeded, all of them, before a window is told of it. A listing of
 // a process that is not the plugin's current one is not told.
-func (c *controller) OnConnectionsListed(listed func(pluginID string, listed []Listed)) {
-	c.evidence.listed = listed
+func (b *connectionBook) OnConnectionsListed(listed func(pluginID string, listed []Listed)) {
+	b.evidence.listed = listed
 }
 
 // OnConnectionsUnread has unread told of each listing that failed and left the host without the list of a plugin that still runs.
-func (c *controller) OnConnectionsUnread(unread func(pluginID string)) {
-	c.evidence.unread = unread
+func (b *connectionBook) OnConnectionsUnread(unread func(pluginID string)) {
+	b.evidence.unread = unread
 }
 
 // OnConnectionRenamed has renamed told of a plugin of which a person renamed a connection, once the host says the new name.
-func (c *controller) OnConnectionRenamed(renamed func(pluginID string)) {
-	c.evidence.renamed = renamed
+func (b *connectionBook) OnConnectionRenamed(renamed func(pluginID string)) {
+	b.evidence.renamed = renamed
 }
 
 // OnSystemSeen has seen told of the keys that a catalog of a connected connection declares of it, of the kinds that one system alone has, each written as
 // its kind writes it.
-func (c *controller) OnSystemSeen(seen func(pluginID, connectionID string, keys []link.ConnectionKey)) {
-	c.evidence.seen = seen
+func (b *connectionBook) OnSystemSeen(seen func(pluginID, connectionID string, keys []link.ConnectionKey)) {
+	b.evidence.seen = seen
 }
 
 // tellListed tells of a listing. The caller holds the plugin's profile lock, and publishes the listing next.
-func (c *controller) tellListed(ctx context.Context, pluginID string, generation *pluginState, native, listed []types.Connection) {
-	if c.evidence.listed == nil {
+func (b *connectionBook) tellListed(ctx context.Context, pluginID string, generation *pluginState, native, listed []types.Connection) {
+	if b.evidence.listed == nil {
 		return
 	}
 	var laid []types.Connection
@@ -76,17 +89,17 @@ func (c *controller) tellListed(ctx context.Context, pluginID string, generation
 		laid = generation.laid.Upserts
 	}
 	told := listedOf(native, listed, laid)
-	c.evidence.telling.Lock()
-	defer c.evidence.telling.Unlock()
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	if ctx.Err() != nil || generation == nil || c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
+	b.evidence.telling.Lock()
+	defer b.evidence.telling.Unlock()
+	b.generations.pluginsMu.RLock()
+	defer b.generations.pluginsMu.RUnlock()
+	if ctx.Err() != nil || generation == nil || b.generations.plugins[pluginID] != generation || generation.ctx.Err() != nil {
 		return // The publication says so to the caller.
 	}
 	for i := range told {
 		told[i].Version = generation.release
 	}
-	c.evidence.listed(pluginID, told)
+	b.evidence.listed(pluginID, told)
 }
 
 // listedOf is what a listing says of each connection. laid are the profiles of a person that are laid over what the plugin reads itself. One that changes
@@ -97,7 +110,7 @@ func listedOf(native, listed, laid []types.Connection) []Listed {
 	for i := range listed {
 		connection := &listed[i]
 		out[i] = Listed{
-			ID: connection.ID, Name: connection.Name, Former: connection.FormerIDs, Target: connection.Target, Keys: connection.Keys, Version: "", Override: systemdigest.Digest{}, Secrets: systemdigest.Digest{},
+			ID: connection.ID, Name: connection.Name, Former: connection.FormerIDs, Target: connection.Target, Keys: connection.Keys, Version: "", Override: systemdigest.Digest{}, Secrets: systemdigest.Digest{}, Facts: placeFactsOf(connection),
 		}
 		at, itself := own[connection.ID]
 		if itself {
@@ -150,25 +163,25 @@ func digestOfJSON(value any) systemdigest.Digest {
 // system now, a catalog is still of the earlier one, and is not told.
 //
 // Two reads of a catalog may end at once. The one that began last is told, whichever is here last: order is the number of the read.
-func (c *controller) tellSystemSeen(ctx context.Context, pluginID, connectionID string, admission catalogAdmission, catalog *resourcev2.Catalog, order uint64) {
-	if c.evidence.seen == nil || len(catalog.ConnectionKeys) == 0 {
+func (t *connectionTargets) tellSystemSeen(ctx context.Context, pluginID, connectionID string, admission catalogAdmission, catalog *resourcev2.Catalog, order uint64) {
+	if t.connectionBook.evidence.seen == nil || len(catalog.ConnectionKeys) == 0 {
 		return
 	}
 	keys := exclusiveKeys(pluginID, catalog)
 	if len(keys) == 0 {
 		return
 	}
-	c.evidence.telling.Lock()
-	defer c.evidence.telling.Unlock()
-	if c.targetMoved(pluginID, connectionID) || c.readAgain(pluginID, connectionID, order) {
+	t.connectionBook.evidence.telling.Lock()
+	defer t.connectionBook.evidence.telling.Unlock()
+	if t.targetMoved(pluginID, connectionID) || t.isReadSuperseded(pluginID, connectionID, order) {
 		return
 	}
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	if _, err := c.catalogStateLocked(ctx, pluginID, admission, nil); err != nil {
+	t.generations.pluginsMu.RLock()
+	defer t.generations.pluginsMu.RUnlock()
+	if _, err := t.generations.catalogStateLocked(ctx, pluginID, admission, nil); err != nil {
 		return
 	}
-	c.evidence.seen(pluginID, connectionID, keys)
+	t.connectionBook.evidence.seen(pluginID, connectionID, keys)
 }
 
 // readAgain says that a later read than the one of a number is the route's already.

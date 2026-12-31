@@ -24,6 +24,10 @@ type Home struct {
 	Folders []Folder
 	// Loose are the connections that are in no folder.
 	Loose Shelf
+	// Headings are those of the connections by environment, account and region, in their order.
+	Headings []Heading
+	// Offers are what the connections can be grouped by beside folders and apps.
+	Offers []By
 	// By is what the connections are grouped by.
 	By By
 	// Look is what a person chose of it, and worked how it looks without that.
@@ -51,6 +55,8 @@ type Row struct {
 	Name   string  `json:"name"`
 	// Word is the word of its environment. It is a label: nothing asks or blocks because of it.
 	Word string `json:"word,omitempty"`
+	// Whole is all of the word, where Word is cut: what it is compared and found by.
+	Whole string `json:"whole,omitempty"`
 	// Production says whether the word counts as production, and is absent where nobody said so.
 	Production *bool `json:"production,omitempty"`
 	// Unread says that the plugin that keeps the word cannot say it now: it is the one that was read last, or there is none.
@@ -62,6 +68,12 @@ type Row struct {
 	AsOf time.Time `json:"asOf,omitzero"`
 	// Opened is when a person opened it last, zero for never and for longer ago than anybody noted.
 	Opened time.Time `json:"opened,omitzero"`
+	// Tags are the words that the person gave it.
+	Tags []string `json:"tags,omitempty"`
+	// Provider, Account and Region are where it is, as its plugin says.
+	Provider string `json:"provider,omitempty"`
+	Account  string `json:"account,omitempty"`
+	Region   string `json:"region,omitempty"`
 }
 
 // Place says where a connection stands with its plugin.
@@ -190,25 +202,29 @@ type making struct {
 	unnamed map[AddressKey]int
 	found   map[AddressKey]spot
 	now     time.Time
+	// environments has the word that was said of the environment of each row that has one.
+	environments map[int]WordID
 	// weight is about how much the folders hold, and cut how many of a plugin were too much.
 	weight int
 	cut    map[string]int
 }
 
-// shownWord is a word as a row says it.
+// shownWord is a word as a row says it. whole is all of a label that is cut.
 type shownWord struct {
+	whole      string
 	label      string
 	production *bool
 }
 
 func homeOf(doc *document, k *known, keepers []string, shows func(plugin string) []Shown, now time.Time) *Home {
-	m := making{Home: new(Home), doc: doc, known: k, at: map[AddressKey]int{}, unnamed: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, weight: 0, cut: map[string]int{}}
+	m := making{Home: new(Home), doc: doc, known: k, at: map[AddressKey]int{}, unnamed: map[AddressKey]int{}, found: map[AddressKey]spot{}, now: now, environments: map[int]WordID{}, weight: 0, cut: map[string]int{}}
 	m.Keepers = keepers
 	m.index()
 	m.apps()
 	m.Favourites = m.shelf(m.favourites(), false)
 	m.folders(shows)
 	m.loose()
+	m.sorted()
 	m.recents()
 	m.looks()
 	m.Last = m.last()
@@ -333,13 +349,18 @@ func (m *making) add(key AddressKey, one called, place Place) int {
 }
 
 func (m *making) row(key AddressKey, one called, place Place) int {
-	row := Row{ID: "", Plugin: key.Plugin, Key: key.Connection, Name: one.name, Word: "", Production: nil, Unread: false, Doubt: "", Place: place, AsOf: time.Time{}, Opened: time.Time{}}
+	row := Row{ID: "", Plugin: key.Plugin, Key: key.Connection, Name: one.name, Word: "", Whole: "", Production: nil, Unread: false, Doubt: "", Place: place, AsOf: time.Time{}, Opened: time.Time{}, Tags: nil, Provider: one.facts.Provider, Account: one.facts.Account, Region: one.facts.Region}
 	if place != PlaceListed {
 		row.AsOf = one.at
 	}
-	m.marks(key, &row)
+	marks := m.marks(key, &row)
+	row.Tags = m.tags(key, &marks)
 	m.Rows = append(m.Rows, row)
-	return len(m.Rows) - 1
+	at := len(m.Rows) - 1
+	if marks.Environment.Set {
+		m.environments[at] = marks.Environment.Value
+	}
+	return at
 }
 
 // marks are what is said of a connection: by its plugin alone, when that keeps it itself.
@@ -361,18 +382,19 @@ func (m *making) marks(key AddressKey, row *Row) Marks {
 }
 
 func (r *Row) says(environment *KeptWord) {
-	r.Word, r.Production, r.Doubt, r.Unread = environment.Word, environment.Production, environment.Doubt, environment.Unread
+	r.Word, r.Whole, r.Production, r.Doubt, r.Unread = environment.Word, environment.Whole, environment.Production, environment.Doubt, environment.Unread
 }
 
 // says is what a person said of the environment of a connection whose card the host keeps.
 func (d *document) says(key AddressKey, environment Field[WordID]) *KeptWord {
-	out := &KeptWord{Word: "", Production: nil, Doubt: "", Unread: false}
+	out := &KeptWord{Word: "", Whole: "", Production: nil, Doubt: "", Unread: false}
 	if !environment.Set {
 		return out
 	}
 	out.Word, out.Doubt = UnknownWord, d.Addresses[key].doubtSince(environment.Stamp.Said)
 	if word := d.wordOf(environment.Value); word.Label != "" {
-		out.Word, out.Production = shortWord(word.Label), new(word.Production)
+		out.Word, out.Whole = shortWord(word.Label)
+		out.Production = new(word.Production)
 	}
 	return out
 }
@@ -381,7 +403,7 @@ func (d *document) says(key AddressKey, environment Field[WordID]) *KeptWord {
 // now whether there is a word, it is the one that says so.
 func (s *Service) Environment(plugin, connection string) KeptWord {
 	key, doc, known := AddressKey{Plugin: plugin, Connection: connection}, s.Snapshot().doc, s.around.Load()
-	said := &KeptWord{Word: "", Production: nil, Doubt: "", Unread: false}
+	said := &KeptWord{Word: "", Whole: "", Production: nil, Doubt: "", Unread: false}
 	if _, itself := known.laid[plugin]; itself || s.keeps(plugin) {
 		said = known.says(key, doc.Addresses[key])
 	} else if id, there := doc.at[key]; there {
@@ -477,12 +499,14 @@ func keysOf(plugin string, connections []string) []AddressKey {
 // maxWordRunes is where a word for an environment is cut, so that it is never cut on the screen.
 const maxWordRunes = 24
 
-func shortWord(word string) string {
-	runes := []rune(shortName(word))
+// shortWord is a word as there is room for it, and all of it where that is less.
+func shortWord(word string) (string, string) {
+	word = shortName(word)
+	runes := []rune(word)
 	if len(runes) <= maxWordRunes {
-		return string(runes)
+		return word, ""
 	}
-	return string(runes[:maxWordRunes-1]) + "…"
+	return string(runes[:maxWordRunes-1]) + "…", word
 }
 
 func (m *making) folders(shows func(plugin string) []Shown) {
@@ -609,6 +633,9 @@ func (h *Home) weight() int {
 	for i := range h.Folders {
 		out += h.Folders[i].weight()
 	}
+	for i := range h.Headings {
+		out += h.Headings[i].weight() + len(h.Headings[i].ID) + len(h.Headings[i].Name) + len(h.Headings[i].Text)
+	}
 	for i := range h.Apps {
 		out += h.Apps[i].weight() + len(h.Apps[i].Plugin) + len(h.Apps[i].Name) + len(h.Apps[i].Last)
 	}
@@ -626,11 +653,13 @@ type HomePage struct {
 
 // Blocks are the blocks of Home. The rows that they name are counted over all pages.
 type Blocks struct {
-	Asks       []Ask    `json:"asks"`
-	Favourites Shelf    `json:"favourites"`
-	Folders    []Folder `json:"folders"`
-	Loose      Shelf    `json:"loose"`
-	By         By       `json:"by"`
+	Asks       []Ask     `json:"asks"`
+	Favourites Shelf     `json:"favourites"`
+	Folders    []Folder  `json:"folders"`
+	Loose      Shelf     `json:"loose"`
+	Headings   []Heading `json:"headings"`
+	Offers     []By      `json:"offers"`
+	By         By        `json:"by"`
 	// Look is what of it a person chose.
 	Look    Look     `json:"look"`
 	Recents Shelf    `json:"recents"`
@@ -646,7 +675,10 @@ func (h *Home) Page(page int) HomePage {
 	start, size := 0, h.weight()
 	for i := range h.Rows {
 		row := &h.Rows[i]
-		weight := 120 + len(row.ID) + len(row.Plugin) + len(row.Key) + len(row.Name) + len(row.Word)
+		weight := 120 + len(row.ID) + len(row.Plugin) + len(row.Key) + len(row.Name) + len(row.Word) + len(row.Whole) + len(row.Provider) + len(row.Account) + len(row.Region)
+		for _, tag := range row.Tags {
+			weight += len(tag)
+		}
 		if size != 0 && size+weight > pageBytes {
 			if out.Pages-1 == page {
 				out.Rows = h.Rows[start:i]
@@ -660,7 +692,7 @@ func (h *Home) Page(page int) HomePage {
 		out.Rows = h.Rows[start:]
 	}
 	if page == 0 {
-		out.Blocks = &Blocks{Asks: h.Asks, Favourites: h.Favourites, Folders: h.Folders, Loose: h.Loose, By: h.By, Look: h.Look, Recents: h.Recents, Apps: h.Apps, Unread: h.Unread, Keepers: h.Keepers, Last: h.Last}
+		out.Blocks = &Blocks{Asks: h.Asks, Favourites: h.Favourites, Folders: h.Folders, Loose: h.Loose, Headings: h.Headings, Offers: h.Offers, By: h.By, Look: h.Look, Recents: h.Recents, Apps: h.Apps, Unread: h.Unread, Keepers: h.Keepers, Last: h.Last}
 	}
 	return out
 }

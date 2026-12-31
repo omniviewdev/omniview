@@ -90,6 +90,9 @@ const propsOf = ({
   recent = [],
   groups = [],
   notes = [],
+  sorted = [],
+  offers = [],
+  untold = new Set<string>(),
   by = folders.length > 0 ? 'folder' : groups.length > 1 ? 'app' : 'none',
   loose = shelf(
     ...groups.flatMap(({ rows }) =>
@@ -99,7 +102,7 @@ const propsOf = ({
   ...over
 }: Over = {}): HomeProps => ({
   entries: [entry('acme', 'Acme'), entry('beta', 'Beta')],
-  model: { by, favourites, folders, loose, recent, groups, notes },
+  model: { by, favourites, folders, loose, sorted, offers, untold, recent, groups, notes },
   connections: 'ready',
   onOpenPlugin: vi.fn(),
   onOpenConnection: vi.fn(),
@@ -643,6 +646,29 @@ describe('the headings', () => {
     ]);
   });
 
+  it('are what is said of the connections, and only what is offered can be chosen', () => {
+    const sorted = [
+      { ...shelf(eu), id: 'account:aws/1', by: 'account' as const, name: 'main', text: 'AWS 1' },
+    ];
+    const { again } = mount({ by: 'account', groups: [acme], sorted, offers: ['environment'] });
+    expect(headings().map((one) => one.textContent)).toEqual([
+      'main11 connection1 connected · AWS 1',
+    ]);
+    const choices = () =>
+      within(screen.getByRole('combobox', { name: 'Group by' }))
+        .getAllByRole('option')
+        .map(({ textContent }) => textContent);
+    expect(choices()).toEqual([
+      'Group by folder',
+      'Group by app',
+      'Group by environment',
+      'Group by account',
+      'No groups',
+    ]);
+    again({ by: 'app', sorted });
+    expect(choices()).not.toContain('Group by account');
+  });
+
   it('are chosen in the lane', () => {
     const { onLook } = mount({ groups: [group('acme', 'Acme', named('a', 'b'))] });
     const by = screen.getByRole('combobox', { name: 'Group by' });
@@ -1006,6 +1032,52 @@ describe('the field that finds a connection', () => {
     expect(screen.getByText('4 of 6 connections')).toBeInTheDocument();
   });
 
+  it('finds a connection by every word that is said of it, and says by which where its row does not', async () => {
+    const billing = connection('x', 'orchard', {
+      environment: { word: 'live-1', production: true },
+      tags: 'Billing\nOld',
+      account: '111122223333',
+      region: 'eu-west-1',
+      source: 'arn-orchard',
+      detail: '1.31',
+    });
+    const other = connection('y', 'meadow', {
+      environment: { word: 'Staging', production: false },
+      region: 'us-east-1',
+    });
+    const shown = group('acme', 'Acme', [billing, other]);
+    const { user } = mount({
+      groups: [shown],
+      folders: [
+        folder('out', 'Customers', []),
+        folder('f', 'Payments', [shown.rows[0]], { parent: 'out' }),
+      ],
+    });
+    for (const [query, why] of [
+      ['payments', 'in Payments · 1.31'],
+      ['customers', 'in Customers · 1.31'],
+      ['bill live-1', 'tag Billing · 1.31'],
+      ['1111 eu', 'account 111122223333 · region eu-west-1 · 1.31'],
+      ['arn', 'source arn-orchard · 1.31'],
+      ['orch payments', 'in Payments · 1.31'],
+      ['1.31', '1.31'],
+      ['orchard', '1.31'],
+      ['live-1', '1.31'],
+      ['production', 'counts as production · 1.31'],
+    ]) {
+      await user.clear(search());
+      await user.type(search(), query);
+      expect(namesIn(connections()), query).toEqual(['orchard']);
+      expect(connections().querySelector('[data-home-part="details"]')?.textContent, query).toBe(
+        why,
+      );
+    }
+
+    await user.clear(search());
+    await user.type(search(), 'orchard staging');
+    expect(screen.getByText('Nothing matches "orchard staging"')).toBeInTheDocument();
+  });
+
   it('finds a folder and an app by its name, closed, and opens it there without a word to the host', async () => {
     const { onLook, user } = mount({
       groups,
@@ -1013,9 +1085,10 @@ describe('the field that finds a connection', () => {
     });
     await user.type(search(), 'harbours');
     expect(headings()).toHaveLength(1);
-    expect(namesIn(connections())).toEqual([]);
-    await user.click(heading('Harbours'));
+    // The connection stands below by itself, for it is in that folder.
     expect(namesIn(connections())).toEqual(['zero']);
+    await user.click(heading('Harbours'));
+    expect(namesIn(connections())).toEqual(['zero', 'zero']);
     expect(onLook).not.toHaveBeenCalled();
   });
 
@@ -1026,6 +1099,67 @@ describe('the field that finds a connection', () => {
     await user.keyboard('{Escape}');
     expect(search()).toHaveValue('');
     expect(namesIn(connections())).toHaveLength(6);
+  });
+
+  it('says of how many the environment cannot be read, so that nothing found does not mean that there is none', async () => {
+    const unread = { word: 'Not known here', doubt: 'unread' } as const;
+    const rows = [
+      connection('a', 'orchard', { environment: unread }),
+      connection('b', 'meadow', { environment: unread }),
+    ];
+    const { again, user } = mount({ groups: [group('acme', 'Acme', rows)] });
+    await user.type(search(), 'production');
+    expect(screen.getByText('Nothing matches "production"')).toBeInTheDocument();
+    const words = "The environments of 2 connections can't be read now.";
+    expect(screen.getByText(words)).toBeInTheDocument();
+    again({ groups: [group('acme', 'Acme', [...rows, eu])] });
+    expect(namesIn(connections())).toEqual(['prod-eu']);
+    expect(screen.getByText(words)).toBeInTheDocument();
+    await user.clear(search());
+    await user.type(search(), 'orchard');
+    expect(screen.queryByText(words)).toBeNull();
+  });
+
+  it('counts among them one whose word is missing, one that the host did not tell of, and those that nobody can name', async () => {
+    const some = group('acme', 'Acme', [
+      connection('a', 'orchard', { environment: { word: 'Not known here' } }),
+      connection('b', 'meadow'),
+      connection('c', 'field'),
+    ]);
+    const { user } = mount({
+      groups: [{ ...some, waiting: 1, unlisted: 1 }],
+      untold: new Set(['acme/b']),
+    });
+    await user.type(search(), 'testing');
+    expect(screen.getByText('Nothing matches "testing"')).toBeInTheDocument();
+    expect(
+      screen.getByText("The environments of 4 connections can't be read now."),
+    ).toBeInTheDocument();
+  });
+
+  it('finds an environment by its whole word where the row has room for a part of it, and says it', async () => {
+    const environment = {
+      word: 'customer-facing-cluster…',
+      whole: 'customer-facing-cluster-production',
+      production: true,
+    };
+    const { user } = mount({
+      groups: [group('acme', 'Acme', [connection('a', 'orchard', { environment })])],
+    });
+    await user.type(search(), 'cluster-prod');
+    expect(namesIn(connections())).toEqual(['orchard']);
+    expect(connections().querySelector('[data-home-part="details"]')?.textContent).toContain(
+      'environment customer-facing-cluster-production',
+    );
+  });
+
+  it('asks for every word of a query, however many there are, and for letters whatever mark they have', async () => {
+    const { user } = mount({ groups: [group('acme', 'Acme', named('a b c d e f g h Zürich'))] });
+    await user.type(search(), 'a b c d e f g h zurich');
+    expect(namesIn(connections())).toHaveLength(1);
+    await user.clear(search());
+    await user.type(search(), 'a b c d e f g h basel');
+    expect(screen.getByText('Nothing matches "a b c d e f g h basel"')).toBeInTheDocument();
   });
 
   it('says that nothing matches, and narrows nothing for a query of white space', async () => {

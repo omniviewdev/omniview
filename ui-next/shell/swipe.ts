@@ -25,8 +25,11 @@ const OPEN =
 const AWAY = '[hidden], [inert]';
 
 /** Whether something is open above the page: a dialog, the palette, a menu, a list or a popover. The one question for every way that is no key: what is open is what the person is at. */
-export const isCovered = (doc: Document): boolean =>
-  [...doc.querySelectorAll(OPEN)].some((layer) => layer.closest(AWAY) === null);
+export const isCovered = (doc: Document): boolean => openLayers(doc).length > 0;
+
+/** What is open above the page. */
+export const openLayers = (doc: Document): readonly Element[] =>
+  [...doc.querySelectorAll(OPEN)].filter((layer) => layer.closest(AWAY) === null);
 
 /** Whether `element`, or something that holds it, can still scroll its content to the right (`back`) or to the left. */
 function scrolls(element: Element | null, direction: SwipeDirection): boolean {

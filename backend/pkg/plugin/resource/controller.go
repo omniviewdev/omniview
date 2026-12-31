@@ -333,6 +333,8 @@ func (s *pluginState) closeSource(provider ResourceProvider) error {
 type controller struct {
 	generations
 	connectionBook
+	connectionTargets
+	inventorySubscriptions
 	*actions.Hub
 	// ownershipWait is how long a delete's question waits for the ownership walk; zero is [actions.CountWait].
 	ownershipWait    time.Duration
@@ -398,7 +400,6 @@ type controller struct {
 	unobserveSources func()
 	actionWarmups    chan struct{}
 	finite           finiteState
-	inventory        inventorySubscriptions
 	estateInventory  atomic.Pointer[EstateInventory]
 	// live is the walk of the live graph, which the review of a deletion asks what a resource owns. NewGraphLive sets it.
 	live atomic.Pointer[GraphLive]
@@ -418,8 +419,6 @@ type controller struct {
 	graphResults  sourceMemberLedger
 
 	onFatalTransport func(string, plugintypes.PluginBackend, func(func()) bool)
-	// targets is what the connections reach (connection_target.go).
-	targets connectionTargets
 	// background is what the host started by itself (background.go).
 	background    ownedWork
 	pluginStoreFn func(pluginID string) (*appstate.ScopedRoot, error)
@@ -491,11 +490,12 @@ func NewController(
 	c.schemaArm = viewdata.NewSchemaArm(c.schemaViews, c.sources.delivery)
 	c.countViews = newCountsViewOwner(c)
 	c.countsArm = viewdata.NewCountsArm(c.countViews, c.sources.delivery)
-	c.joinViewOwners(viewOwnerHooks{
-		retire:   func(owner string) { c.countsArm.RetireOwner(owner) },
-		viewsOf:  func(owner string) []func() { return c.countsArm.ViewsOf(owner) },
-		resync:   func(owner string) { c.countsArm.Resync(owner) },
-		announce: func(owner string) { c.countsArm.Announce(owner) },
+	c.viewOwners.join(viewOwnerHooks{
+		retire:      func(owner string) { c.countsArm.RetireOwner(owner) },
+		viewsOf:     func(owner string) []func() { return c.countsArm.ViewsOf(owner) },
+		resync:      func(owner string) { c.countsArm.Resync(owner) },
+		announce:    func(owner string) { c.countsArm.Announce(owner) },
+		connections: nil,
 	})
 	c.scopeWatches = newScopeValuesWatches(c)
 	c.Hub = actions.New(actionHost{c}, func(id string, _ actions.ActionSnapshot) {
@@ -517,11 +517,12 @@ func (c *controller) OrganizationArm(owner viewdata.OrganizationOwner) *viewdata
 
 // joined has the views of an arm of whole answers follow the windows that hold them.
 func joined[B viewdata.Binding, P any](c *controller, arm *viewdata.AnswerArm[B, P]) *viewdata.AnswerArm[B, P] {
-	c.joinViewOwners(viewOwnerHooks{
-		retire:   func(owner string) { arm.RetireOwner(owner) },
-		viewsOf:  func(owner string) []func() { return arm.ViewsOf(owner) },
-		resync:   func(owner string) { arm.Resync(owner) },
-		announce: func(owner string) { arm.Announce(owner) },
+	c.viewOwners.join(viewOwnerHooks{
+		retire:      func(owner string) { arm.RetireOwner(owner) },
+		viewsOf:     func(owner string) []func() { return arm.ViewsOf(owner) },
+		resync:      func(owner string) { arm.Resync(owner) },
+		announce:    func(owner string) { arm.Announce(owner) },
+		connections: nil,
 	})
 	return arm
 }
@@ -602,11 +603,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 
 	// The legacy mixed cache is passive review/import data, not source truth.
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.
-	c.connsMu.Lock()
-	c.connections[pluginID] = make([]types.Connection, 0)
-	delete(c.lostConnections, pluginID)
-	c.pruneStartFailuresLocked(pluginID)
-	c.connsMu.Unlock()
+	c.beginList(pluginID)
 }
 
 func (c *controller) OnPluginStart(pluginID string, meta config.PluginMeta, backend plugintypes.PluginBackend) error {
@@ -885,12 +882,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.sources.invalidate(pluginID, "")
 
 	c.keepRefusedLogins(pluginID)
-	c.connsMu.Lock()
-	c.rememberOwnedLocked(pluginID)
-	delete(c.connections, pluginID)
-	delete(c.lostConnections, pluginID)
-	c.pruneStartFailuresLocked(pluginID)
-	c.connsMu.Unlock()
+	c.endList(pluginID)
 	c.connectionsChanged()
 	c.clearAutoConnectAttempts(pluginID)
 
@@ -1285,9 +1277,7 @@ func (c *controller) startConnection(
 		if conn.Connection.ExpiryTime == 0 {
 			conn.Connection.ExpiryTime = types.ConnectionDefaultExpiryTime
 		}
-		c.connsMu.Lock()
-		c.connections[pluginID] = upsertEffectiveConnectionStatus(c.connections[pluginID], *conn.Connection)
-		c.connsMu.Unlock()
+		c.putRow(pluginID, *conn.Connection)
 		c.connectionListChanged(pluginID)
 	}
 
@@ -1556,9 +1546,7 @@ func (c *controller) stopNative(
 
 	// Clear LastRefresh so the frontend TTL check shows disconnected.
 	conn.LastRefresh = time.Time{}
-	c.connsMu.Lock()
-	c.connections[pluginID] = upsertEffectiveConnectionStatus(c.connections[pluginID], conn)
-	c.connsMu.Unlock()
+	c.putRow(pluginID, conn)
 	// The connection was told to the writers when it stopped, before the plugin said what it is now: they list it as it is now.
 	c.connectionListChanged(pluginID)
 
@@ -1824,15 +1812,9 @@ func (read connectionRead) leaveOut(ctx context.Context, lists map[string]connec
 	for pluginID := range lists {
 		switch state := c.plugins[pluginID]; {
 		case state == nil:
-			c.connsMu.Lock()
-			for _, row := range c.connections[pluginID] {
+			for _, row := range c.dropLeftoverRows(pluginID) {
 				left = append(left, pluginID, row.ID)
 			}
-			// An empty list is the one that a plugin's init made: its start goes on with it.
-			if len(c.connections[pluginID]) != 0 {
-				delete(c.connections, pluginID)
-			}
-			c.connsMu.Unlock()
 			delete(lists, pluginID)
 		case read.discovery && state.reading.Load():
 			delete(lists, pluginID)

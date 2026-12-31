@@ -11,19 +11,19 @@ export function EnvironmentMark({
   readonly environment: Environment;
   readonly isNarrow?: boolean;
 }) {
-  const { word } = environment;
+  const { word, whole } = environment;
   if (saidOf(environment) !== undefined) {
     return <Plate environment={environment} />;
   }
 
   return isNarrow ? (
-    <span role="img" aria-label={word}>
-      <Chip size="small" data-home-part="mark" tip={word}>
+    <span role="img" aria-label={whole ?? word}>
+      <Chip size="small" data-home-part="mark" tip={whole ?? word}>
         {[...word.trim()][0]?.toUpperCase() ?? ''}
       </Chip>
     </span>
   ) : (
-    <Chip size="small" data-home-part="mark">
+    <Chip size="small" data-home-part="mark" {...(whole === undefined ? {} : { tip: whole })}>
       {word}
     </Chip>
   );

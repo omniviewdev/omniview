@@ -49,36 +49,6 @@ const (
 	moveUnchecked = "unchecked"
 )
 
-type connectionTargets struct {
-	mu sync.Mutex
-	// listed is what each connection last said it reaches, native what the plugin last read of it itself, accepted what a
-	// person last had it connected to: by plugin and connection. accepted is read from a plugin's store when first asked for.
-	listed, native, accepted map[string]map[string]string
-	// silent are the connections of which the last listing said no target: listed is then what was said before, which may be over.
-	silent map[[2]string]bool
-	// answered is the last answered move of each connection, by plugin and connection, read from a plugin's store when first asked for.
-	answered map[string]map[string]string
-	// moves are the moves that wait for a person, by plugin and connection.
-	moves map[[2]string]connectionMove
-	// ends ends what the host itself runs on a connection that moved (OnConnectionMoved), and revokes what was given for the
-	// system it reached before (OnConnectionAccepted).
-	ends    func(pluginID, connectionID string) error
-	revokes func(pluginID, connectionID string) error
-	// notes keeps that a move was answered (OnMoveAnswered).
-	notes   func(pluginID, connectionID string) error
-	stopped func(pluginID, connectionID string)
-	// given says that something was given to a connection (SetGivenConnections).
-	given func(pluginID, connectionID string) bool
-	// replaced are the connections whose plugin found another system behind what they say they reach, until a person answers.
-	replaced map[[2]string]bool
-	// ending is, by connection, what is being ended of one that moved: no answer to its move is taken before that is over.
-	ending map[[2]string]*connectionEnding
-	// answering keeps the answers to the move of one connection one after the other.
-	answering map[[2]string]*sync.Mutex
-	// unsaved names the plugins whose accepted targets could not be saved; the next listing tries again.
-	unsaved map[string]bool
-}
-
 // connectionEnding counts the ends that are running of one connection's sessions and client; over is closed when none is.
 type connectionEnding struct {
 	running int
@@ -87,24 +57,24 @@ type connectionEnding struct {
 
 // OnConnectionMoved has what the host itself runs on a connection, which no plugin can know to end, ended when the connection reaches another
 // system: port forwards and exec sessions. It is called at every listing while the connection waits for a person, from a goroutine of its own.
-func (c *controller) OnConnectionMoved(end func(pluginID, connectionID string) error) {
-	c.targets.mu.Lock()
-	c.targets.ends = end
-	c.targets.mu.Unlock()
+func (t *connectionTargets) OnConnectionMoved(end func(pluginID, connectionID string) error) {
+	t.targetsMu.Lock()
+	t.onMoved = end
+	t.targetsMu.Unlock()
 }
 
 // OnConnectionStopped tells of each connection that is held or was disconnected, but not of one that the host ended because it moved. A hold is told before
 // its stop, which can still fail.
-func (c *controller) OnConnectionStopped(stopped func(pluginID, connectionID string)) {
-	c.targets.mu.Lock()
-	c.targets.stopped = stopped
-	c.targets.mu.Unlock()
+func (t *connectionTargets) OnConnectionStopped(stopped func(pluginID, connectionID string)) {
+	t.targetsMu.Lock()
+	t.onStopped = stopped
+	t.targetsMu.Unlock()
 }
 
-func (c *controller) tellStopped(pluginID, connectionID string) {
-	c.targets.mu.Lock()
-	stopped := c.targets.stopped
-	c.targets.mu.Unlock()
+func (t *connectionTargets) tellStopped(pluginID, connectionID string) {
+	t.targetsMu.Lock()
+	stopped := t.onStopped
+	t.targetsMu.Unlock()
 	if stopped != nil {
 		stopped(pluginID, connectionID)
 	}
@@ -112,23 +82,23 @@ func (c *controller) tellStopped(pluginID, connectionID string) {
 
 // OnConnectionAccepted has what was given for the system a connection reached before end when a person answers its move: agent access rules and
 // data sources. The answer is taken only once revoke has succeeded.
-func (c *controller) OnConnectionAccepted(revoke func(pluginID, connectionID string) error) {
-	c.targets.mu.Lock()
-	c.targets.revokes = revoke
-	c.targets.mu.Unlock()
+func (t *connectionTargets) OnConnectionAccepted(revoke func(pluginID, connectionID string) error) {
+	t.targetsMu.Lock()
+	t.onAccepted = revoke
+	t.targetsMu.Unlock()
 }
 
 // OnMoveAnswered has each answered move of a connection kept elsewhere: the first call after which something can run on the system it reaches now.
-// No move whose answer is not taken is told, and none is taken that note could not keep. It is called with the targets held, and must not call
+// No move whose answer is not taken is told, and none is taken that note could not keep. It is called with targetsMu held, and must not call
 // back.
-func (c *controller) OnMoveAnswered(note func(pluginID, connectionID string) error) {
-	c.targets.mu.Lock()
-	c.targets.notes = note
-	c.targets.mu.Unlock()
+func (t *connectionTargets) OnMoveAnswered(note func(pluginID, connectionID string) error) {
+	t.targetsMu.Lock()
+	t.onMoveAnswered = note
+	t.targetsMu.Unlock()
 }
 
 // systemWords says what a connection reaches, by what the host last heard of it.
-type systemWords struct{ c *controller }
+type systemWords struct{ book *connectionBook }
 
 // moved is the refusal of what is asked of a connection that moved.
 func (w systemWords) moved(pluginID, connectionID string) error {
@@ -157,22 +127,22 @@ func reachedNoun(connection types.Connection) string {
 
 // known is the connection as the host last heard of it, empty for one that it does not know.
 func (w systemWords) known(pluginID, connectionID string) types.Connection {
-	w.c.connsMu.RLock()
-	defer w.c.connsMu.RUnlock()
+	w.book.connsMu.RLock()
+	defer w.book.connsMu.RUnlock()
 	var known types.Connection
-	if at := slices.IndexFunc(w.c.connections[pluginID], func(one types.Connection) bool { return one.ID == connectionID }); at >= 0 {
-		known = w.c.connections[pluginID][at]
+	if at := slices.IndexFunc(w.book.connections[pluginID], func(one types.Connection) bool { return one.ID == connectionID }); at >= 0 {
+		known = w.book.connections[pluginID][at]
 	}
 	return known
 }
 
 // rereadTargets has the accepted targets of a plugin read from its store again: an uninstall takes the store away. What could not be written
 // stays: the file holds less than the host does.
-func (c *controller) rereadTargets(pluginID string) {
-	c.targets.mu.Lock()
-	defer c.targets.mu.Unlock()
-	if !c.targets.unsaved[pluginID] {
-		delete(c.targets.accepted, pluginID)
+func (t *connectionTargets) rereadTargets(pluginID string) {
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
+	if !t.unsavedTargets[pluginID] {
+		delete(t.acceptedTargets, pluginID)
 	}
 }
 
@@ -191,18 +161,18 @@ func targetsOf(connections []types.Connection) map[string]string {
 // noteTargets takes what the connections of a listing reach: what the list says, and where it says nothing, as of a profile
 // that changes a connection's client configuration, what the plugin reads itself (native). A publication may carry what the
 // plugin read earlier, so only a change of it is news. What neither says leaves what was said.
-func (c *controller) noteTargets(pluginID string, native, listed []types.Connection) {
-	defer c.holdUnknown(pluginID)
+func (t *connectionTargets) noteTargets(pluginID string, native, listed []types.Connection) {
+	defer t.holdUnknown(pluginID)
 	now, read := targetsOf(listed), targetsOf(native)
-	c.targets.mu.Lock()
-	defer c.targets.mu.Unlock()
-	known := noted(&c.targets.listed, pluginID)
-	before := noted(&c.targets.native, pluginID)
-	if c.targets.silent == nil {
-		c.targets.silent = map[[2]string]bool{}
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
+	known := noted(&t.listedTargets, pluginID)
+	before := noted(&t.nativeTargets, pluginID)
+	if t.silentTargets == nil {
+		t.silentTargets = map[[2]string]bool{}
 	}
 	for _, connection := range slices.Concat(native, listed) {
-		c.targets.silent[[2]string{pluginID, connection.ID}] = now[connection.ID] == "" && read[connection.ID] == ""
+		t.silentTargets[[2]string{pluginID, connection.ID}] = now[connection.ID] == "" && read[connection.ID] == ""
 	}
 	for i := range native {
 		if native[i].Target == "" {
@@ -215,42 +185,42 @@ func (c *controller) noteTargets(pluginID string, native, listed []types.Connect
 		}
 	}
 	maps.Copy(known, now)
-	for id, accepted := range c.acceptedLocked(pluginID) {
+	for id, accepted := range t.acceptedLocked(pluginID) {
 		if left, unstated := strings.CutPrefix(accepted, unstatedTarget); unstated && known[id] != left {
-			c.acceptTargetLocked(pluginID, id, known[id])
+			t.acceptTargetLocked(pluginID, id, known[id])
 		}
 	}
-	if c.targets.unsaved[pluginID] {
-		c.saveAcceptedLocked(pluginID)
+	if t.unsavedTargets[pluginID] {
+		t.saveAcceptedLocked(pluginID)
 	}
 }
 
 // SetGivenConnections says which connections something was given to: saved agent access rules or data sources. Set before plugins start.
-func (c *controller) SetGivenConnections(given func(pluginID, connectionID string) bool) {
-	c.targets.mu.Lock()
-	c.targets.given = given
-	c.targets.mu.Unlock()
+func (t *connectionTargets) SetGivenConnections(given func(pluginID, connectionID string) bool) {
+	t.targetsMu.Lock()
+	t.isGiven = given
+	t.targetsMu.Unlock()
 }
 
-// givenTo asks whether something was given to a connection; unasked, it may have been. Never with targets locked: the answer is
+// givenTo asks whether something was given to a connection; unasked, it may have been. Never call it with targetsMu held: the answer is
 // kept by others, with locks of their own.
-func (c *controller) givenTo(pluginID, connectionID string) bool {
-	c.targets.mu.Lock()
-	given := c.targets.given
-	c.targets.mu.Unlock()
+func (t *connectionTargets) givenTo(pluginID, connectionID string) bool {
+	t.targetsMu.Lock()
+	given := t.isGiven
+	t.targetsMu.Unlock()
 	return given == nil || given(pluginID, connectionID)
 }
 
 // unrecorded are the connections of those named that a damaged file left without a record of where they were.
-func (c *controller) unrecorded(pluginID string, connections map[string]string) []string {
-	c.targets.mu.Lock()
-	defer c.targets.mu.Unlock()
+func (t *connectionTargets) unrecorded(pluginID string, connections map[string]string) []string {
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
 	var out []string
 	for id, target := range connections {
 		if target == "" {
 			continue
 		}
-		if accepted := c.acceptedLocked(pluginID); accepted[everyOtherConnection] != "" && accepted[id] == "" {
+		if accepted := t.acceptedLocked(pluginID); accepted[everyOtherConnection] != "" && accepted[id] == "" {
 			out = append(out, id)
 		}
 	}
@@ -259,17 +229,17 @@ func (c *controller) unrecorded(pluginID string, connections map[string]string) 
 
 // holdUnknown has each listed connection that a damaged file left without a record, and that something was given to, wait for a person:
 // where it was is not known, and what was given would go to wherever it leads now. A connection nothing was given to is as a new one.
-func (c *controller) holdUnknown(pluginID string) {
-	c.targets.mu.Lock()
-	listed := maps.Clone(c.targets.listed[pluginID])
-	c.targets.mu.Unlock()
-	for _, id := range c.unrecorded(pluginID, listed) {
-		if c.givenTo(pluginID, id) {
-			c.targets.mu.Lock()
-			if c.acceptedLocked(pluginID)[id] == "" {
-				c.acceptTargetLocked(pluginID, id, unknownTarget)
+func (t *connectionTargets) holdUnknown(pluginID string) {
+	t.targetsMu.Lock()
+	listed := maps.Clone(t.listedTargets[pluginID])
+	t.targetsMu.Unlock()
+	for _, id := range t.unrecorded(pluginID, listed) {
+		if t.givenTo(pluginID, id) {
+			t.targetsMu.Lock()
+			if t.acceptedLocked(pluginID)[id] == "" {
+				t.acceptTargetLocked(pluginID, id, unknownTarget)
 			}
-			c.targets.mu.Unlock()
+			t.targetsMu.Unlock()
 		}
 	}
 }
@@ -285,46 +255,46 @@ func noted(of *map[string]map[string]string, pluginID string) map[string]string 
 }
 
 // acceptedLocked is what the connections of a plugin reached when a person last had them connected. The caller holds
-// targets.mu.
-func (c *controller) acceptedLocked(pluginID string) map[string]string {
-	if accepted, read := c.targets.accepted[pluginID]; read {
+// targetsMu.
+func (t *connectionTargets) acceptedLocked(pluginID string) map[string]string {
+	if accepted, read := t.acceptedTargets[pluginID]; read {
 		return accepted
 	}
 	accepted := map[string]string{}
-	if err := c.readConnectionTexts(pluginID, connectionTargetsStoreName, &accepted); err != nil {
+	if err := t.readConnectionTexts(pluginID, connectionTargetsStoreName, &accepted); err != nil {
 		// Written over at the first answer or start, and still saying that nothing is known of the others.
 		accepted = map[string]string{everyOtherConnection: unknownTarget}
-		c.logger.Warnw(context.Background(), "what the connections reached could not be read",
+		t.logger.Warnw(context.Background(), "what the connections reached could not be read",
 			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	}
-	if c.targets.accepted == nil {
-		c.targets.accepted = map[string]map[string]string{}
+	if t.acceptedTargets == nil {
+		t.acceptedTargets = map[string]map[string]string{}
 	}
-	c.targets.accepted[pluginID] = accepted
+	t.acceptedTargets[pluginID] = accepted
 	return accepted
 }
 
 // answeredLocked is the last answered move of each connection of a plugin. A file that cannot be read names none: at worst a window that
-// was closed is not told of a move that another one answered. The caller holds targets.mu.
-func (c *controller) answeredLocked(pluginID string) map[string]string {
-	if answered, read := c.targets.answered[pluginID]; read {
+// was closed is not told of a move that another one answered. The caller holds targetsMu.
+func (t *connectionTargets) answeredLocked(pluginID string) map[string]string {
+	if answered, read := t.answeredMoves[pluginID]; read {
 		return answered
 	}
 	answered := map[string]string{}
-	if err := c.readConnectionTexts(pluginID, connectionMovesStoreName, &answered); err != nil {
+	if err := t.readConnectionTexts(pluginID, connectionMovesStoreName, &answered); err != nil {
 		answered = map[string]string{}
-		c.logger.Warnw(context.Background(), "the answered moves of the connections could not be read",
+		t.logger.Warnw(context.Background(), "the answered moves of the connections could not be read",
 			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	}
-	if c.targets.answered == nil {
-		c.targets.answered = map[string]map[string]string{}
+	if t.answeredMoves == nil {
+		t.answeredMoves = map[string]map[string]string{}
 	}
-	c.targets.answered[pluginID] = answered
+	t.answeredMoves[pluginID] = answered
 	return answered
 }
 
-func (c *controller) readConnectionTexts(pluginID, name string, into *map[string]string) error {
-	root, err := c.pluginStoreFn(pluginID)
+func (t *connectionTargets) readConnectionTexts(pluginID, name string, into *map[string]string) error {
+	root, err := t.pluginStoreFn(pluginID)
 	if err != nil {
 		return err
 	}
@@ -347,8 +317,8 @@ func (c *controller) readConnectionTexts(pluginID, name string, into *map[string
 }
 
 // targetMoved says that a connection reaches another system than the one a person last had it connected to.
-func (c *controller) targetMoved(pluginID, connectionID string) bool {
-	_, waits := c.move(pluginID, connectionID)
+func (t *connectionTargets) targetMoved(pluginID, connectionID string) bool {
+	_, waits := t.move(pluginID, connectionID)
 	return waits
 }
 
@@ -360,16 +330,16 @@ type resolvedFor struct {
 
 // reach is what the write gate compares before and after its port is asked: what a send was resolved for, and the words
 // of a move that waits.
-func (c *controller) reach(pluginID, connectionID string) (any, string) {
+func (t *connectionTargets) reach(pluginID, connectionID string) (any, string) {
 	if connectionID == "" {
 		return nil, ""
 	}
-	if c.targetMoved(pluginID, connectionID) {
-		return nil, c.MovedWords(pluginID, connectionID)
+	if t.targetMoved(pluginID, connectionID) {
+		return nil, t.MovedWords(pluginID, connectionID)
 	}
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	if generation := c.plugins[pluginID]; generation != nil {
+	t.generations.pluginsMu.RLock()
+	defer t.generations.pluginsMu.RUnlock()
+	if generation := t.generations.plugins[pluginID]; generation != nil {
 		return resolvedFor{generation: generation.generationID, epoch: generation.sourceEpoch[connectionID]}, ""
 	}
 	return nil, ""
@@ -391,7 +361,7 @@ var ErrPluginKeepsStopping = resourcev2.NewError("CONNECTION_ERROR", PluginKeeps
 func (c *controller) mayStart(pluginID, connectionID string) error {
 	// A connection that moved says so also where a person disconnected it: its notice is what they are to answer.
 	if c.targetMoved(pluginID, connectionID) {
-		return systemWords{c}.moved(pluginID, connectionID)
+		return systemWords{&c.connectionBook}.moved(pluginID, connectionID)
 	}
 	if !c.connectionHeld(pluginID, connectionID) {
 		return nil
@@ -423,14 +393,14 @@ func statedLast(accepted string) string {
 
 // AcceptConnectionTarget is a person's answer to the notice of a moved connection: it accepts the move that the notice named, and no later one.
 // One that another window has answered already is accepted.
-func (c *controller) AcceptConnectionTarget(ctx context.Context, pluginID, connectionID, moveID string) error {
+func (t *connectionTargets) AcceptConnectionTarget(ctx context.Context, pluginID, connectionID, moveID string) error {
 	ctx, end := h3StartOperation(ctx, "resource.AcceptConnectionTarget", attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 	target := invocation.Target{Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil}
-	ctx, err := c.admit(ctx, "resource.AcceptConnectionTarget", target)
+	ctx, err := t.generations.admit(ctx, "resource.AcceptConnectionTarget", target)
 	if err == nil {
-		err = c.answerMove(ctx, pluginID, connectionID, moveID)
+		err = t.answerMove(ctx, pluginID, connectionID, moveID)
 		if err == nil {
-			c.viewOwners.connectionsChanged()
+			t.viewOwners.connectionsChanged()
 		}
 		finishResource(ctx, &err)
 	}
@@ -438,78 +408,79 @@ func (c *controller) AcceptConnectionTarget(ctx context.Context, pluginID, conne
 	return err
 }
 
-func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, moveID string) error {
+//nolint:funlen // The steps of an answer, in the order they depend on.
+func (t *connectionTargets) answerMove(ctx context.Context, pluginID, connectionID, moveID string) error {
 	changed := resourcev2.NewError("CONFLICT", "This connection changed again. Read what it says now.")
 	key := [2]string{pluginID, connectionID}
 	// One answer at a time: what a second one of the same move finds is that it is answered, and it revokes nothing again.
-	c.targets.mu.Lock()
-	if c.targets.answering == nil {
-		c.targets.answering = map[[2]string]*sync.Mutex{}
+	t.targetsMu.Lock()
+	if t.answerLocks == nil {
+		t.answerLocks = map[[2]string]*sync.Mutex{}
 	}
-	one := c.targets.answering[key]
+	one := t.answerLocks[key]
 	if one == nil {
 		one = &sync.Mutex{}
-		c.targets.answering[key] = one
+		t.answerLocks[key] = one
 	}
-	c.targets.mu.Unlock()
+	t.targetsMu.Unlock()
 	one.Lock()
 	defer one.Unlock()
 
-	id, waits := c.move(pluginID, connectionID)
+	id, waits := t.move(pluginID, connectionID)
 	if moveID == "" || id != moveID {
 		return changed
 	}
 	if !waits {
 		return nil
 	}
-	c.targets.mu.Lock()
-	revoke := c.targets.revokes
-	c.targets.mu.Unlock()
+	t.targetsMu.Lock()
+	revoke := t.onAccepted
+	t.targetsMu.Unlock()
 	// Without the lock: what is revoked is kept by others, with locks of their own.
 	if revoke != nil {
 		if err := revoke(pluginID, connectionID); err != nil {
-			c.logger.Errorw(ctx, "what was given for a moved connection could not be revoked",
+			t.logger.Errorw(ctx, "what was given for a moved connection could not be revoked",
 				"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 			return resourcev2.NewError("CONNECTION_ERROR", "Agent access and data sources could not be reset.")
 		}
 	}
 	// What the move ends is ended before a start is admitted: a late end would take the new connection's work with it.
-	if err := c.awaitEnding(ctx, key); err != nil {
+	if err := t.awaitEnding(ctx, key); err != nil {
 		return err
 	}
 	// Once more, for what did not end then: the person was told that it is stopped.
-	ends := c.targets.ends
-	c.targets.mu.Unlock()
+	ends := t.onMoved
+	t.targetsMu.Unlock()
 	var left error
 	if ends != nil {
 		left = ends(pluginID, connectionID)
 	}
-	if err := c.awaitEnding(ctx, key); err != nil {
+	if err := t.awaitEnding(ctx, key); err != nil {
 		return err
 	}
-	defer c.targets.mu.Unlock()
-	if id, _ = c.moveLocked(pluginID, connectionID); id != moveID {
+	defer t.targetsMu.Unlock()
+	if id, _ = t.moveLocked(pluginID, connectionID); id != moveID {
 		return changed
 	}
-	if note := c.targets.notes; note != nil {
+	if note := t.onMoveAnswered; note != nil {
 		if err := note(pluginID, connectionID); err != nil {
-			c.logger.Errorw(ctx, "an answered move could not be kept", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+			t.logger.Errorw(ctx, "an answered move could not be kept", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 			return resourcev2.NewError("CONNECTION_ERROR", "The answer could not be saved. Try again.")
 		}
 	}
-	reached := c.targets.listed[pluginID][connectionID]
-	if reached == "" || c.targets.replaced[key] && c.targets.silent[key] {
+	reached := t.listedTargets[pluginID][connectionID]
+	if reached == "" || t.replacedTargets[key] && t.silentTargets[key] {
 		// What was stated before is no word of what was found and answered for.
-		reached = unstatedTarget + cmp.Or(reached, statedLast(c.acceptedLocked(pluginID)[connectionID]))
-		delete(c.targets.listed[pluginID], connectionID)
+		reached = unstatedTarget + cmp.Or(reached, statedLast(t.acceptedLocked(pluginID)[connectionID]))
+		delete(t.listedTargets[pluginID], connectionID)
 	}
-	delete(c.targets.replaced, key)
-	c.acceptTargetLocked(pluginID, connectionID, reached)
+	delete(t.replacedTargets, key)
+	t.acceptTargetLocked(pluginID, connectionID, reached)
 	// Answered: the id stays, for the windows that have not dismissed it, and the next move is a new one, also one to the same target.
-	c.answeredLocked(pluginID)[connectionID] = id
-	delete(c.targets.moves, key)
-	if err := c.writeConnectionTexts(pluginID, connectionMovesStoreName, c.targets.answered[pluginID]); err != nil {
-		c.logger.Warnw(ctx, "the answered move could not be saved", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	t.answeredLocked(pluginID)[connectionID] = id
+	delete(t.waitingMoves, key)
+	if err := t.writeConnectionTexts(pluginID, connectionMovesStoreName, t.answeredMoves[pluginID]); err != nil {
+		t.logger.Warnw(ctx, "the answered move could not be saved", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	}
 	if left != nil {
 		// The answer is taken: a forward that cannot be closed holds nobody, and it is listed with the others.
@@ -518,15 +489,15 @@ func (c *controller) answerMove(ctx context.Context, pluginID, connectionID, mov
 	return nil
 }
 
-// awaitEnding returns with the targets locked once no end of the connection runs, and unlocked with what ended the wait otherwise.
-func (c *controller) awaitEnding(ctx context.Context, key [2]string) error {
+// awaitEnding returns with targetsMu held once no end of the connection runs, and unlocked with what ended the wait otherwise.
+func (t *connectionTargets) awaitEnding(ctx context.Context, key [2]string) error {
 	for {
-		c.targets.mu.Lock()
-		ending := c.targets.ending[key]
+		t.targetsMu.Lock()
+		ending := t.movesEnding[key]
 		if ending == nil {
 			return nil
 		}
-		c.targets.mu.Unlock()
+		t.targetsMu.Unlock()
 		select {
 		case <-ending.over:
 		case <-ctx.Done():
@@ -537,44 +508,44 @@ func (c *controller) awaitEnding(ctx context.Context, key [2]string) error {
 
 // noteReplaced takes what a check of a started connection answered. RESET_REQUIRED says that what the connection reaches was replaced behind
 // the same address, which the plugin cannot say in the Target: it is a move like any other.
-func (c *controller) noteReplaced(pluginID, connectionID string, checked error) {
-	if resourcev2.ErrorCode(checked) != scopeCodeResetRequired || !c.connectionStarted(pluginID, connectionID) {
+func (t *connectionTargets) noteReplaced(pluginID, connectionID string, checked error) {
+	if resourcev2.ErrorCode(checked) != scopeCodeResetRequired || !t.generations.connectionStarted(pluginID, connectionID) {
 		return
 	}
 	key := [2]string{pluginID, connectionID}
-	c.targets.mu.Lock()
-	known := c.targets.replaced[key]
-	if c.targets.replaced == nil {
-		c.targets.replaced = map[[2]string]bool{}
+	t.targetsMu.Lock()
+	known := t.replacedTargets[key]
+	if t.replacedTargets == nil {
+		t.replacedTargets = map[[2]string]bool{}
 	}
-	c.targets.replaced[key] = true
+	t.replacedTargets[key] = true
 	// Written as not known, so that quitting is no answer: the next run compares what is listed with this.
-	c.acceptTargetLocked(pluginID, connectionID, unknownTarget+statedLast(c.acceptedLocked(pluginID)[connectionID]))
-	c.targets.mu.Unlock()
+	t.acceptTargetLocked(pluginID, connectionID, unknownTarget+statedLast(t.acceptedLocked(pluginID)[connectionID]))
+	t.targetsMu.Unlock()
 	if !known {
-		c.endMovedConnections(pluginID)
-		c.emitConnectionSync(pluginID)
+		t.stopMovedConnections(pluginID)
+		t.connectionBook.emitConnectionSync(pluginID)
 	}
 }
 
 // move answers the id of the last move of a connection since the application started, empty for one that has not moved, and whether it reaches
 // another system than the one a person last had it connected to, so that it waits for them.
-func (c *controller) move(pluginID, connectionID string) (string, bool) {
-	c.targets.mu.Lock()
-	defer c.targets.mu.Unlock()
-	return c.moveLocked(pluginID, connectionID)
+func (t *connectionTargets) move(pluginID, connectionID string) (string, bool) {
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
+	return t.moveLocked(pluginID, connectionID)
 }
 
-func (c *controller) moveLocked(pluginID, connectionID string) (string, bool) {
+func (t *connectionTargets) moveLocked(pluginID, connectionID string) (string, bool) {
 	key := [2]string{pluginID, connectionID}
-	now := c.targets.listed[pluginID][connectionID]
+	now := t.listedTargets[pluginID][connectionID]
 	// mark is what the move that waits is to: empty where none does.
 	mark, cause := "", ""
-	if c.targets.replaced[key] {
+	if t.replacedTargets[key] {
 		mark, cause = "replaced "+now, moveReplaced
 	} else if now != "" {
 		// What says nothing now is compared with nothing, and the store is not read for it.
-		accepted := c.acceptedLocked(pluginID)
+		accepted := t.acceptedLocked(pluginID)
 		was := accepted[connectionID]
 		if was != "" && was != now {
 			mark = now
@@ -585,62 +556,71 @@ func (c *controller) moveLocked(pluginID, connectionID string) (string, bool) {
 	}
 	if mark == "" {
 		// A move that is undone before anyone answered it leaves nothing: what a window may still have to tell is the answered one.
-		delete(c.targets.moves, key)
+		delete(t.waitingMoves, key)
 		// The store is not read for a connection that says nothing of what it reaches.
-		if _, read := c.targets.answered[pluginID]; !read && now == "" {
+		if _, read := t.answeredMoves[pluginID]; !read && now == "" {
 			return "", false
 		}
-		return c.answeredLocked(pluginID)[connectionID], false
+		return t.answeredLocked(pluginID)[connectionID], false
 	}
-	move := c.targets.moves[key]
+	move := t.waitingMoves[key]
 	if move.target != mark {
 		move = connectionMove{target: mark, id: uuid.NewString(), cause: cause}
-		if c.targets.moves == nil {
-			c.targets.moves = map[[2]string]connectionMove{}
+		if t.waitingMoves == nil {
+			t.waitingMoves = map[[2]string]connectionMove{}
 		}
-		c.targets.moves[key] = move
+		t.waitingMoves[key] = move
 	}
 	return move.id, true
 }
 
 // moveCause is what the host knows of the move that waits.
-func (c *controller) moveCause(pluginID, connectionID string) string {
-	c.targets.mu.Lock()
-	defer c.targets.mu.Unlock()
-	return c.targets.moves[[2]string{pluginID, connectionID}].cause
+func (t *connectionTargets) moveCause(pluginID, connectionID string) string {
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
+	return t.waitingMoves[[2]string{pluginID, connectionID}].cause
 }
 
 // MovedWords is what is said of a connection that waits for a person, in one sentence; nothing of another.
-func (c *controller) MovedWords(pluginID, connectionID string) string {
-	name, noun := c.connectionNameOf(pluginID, connectionID), reachedNoun(systemWords{c}.known(pluginID, connectionID))
+func (t *connectionTargets) MovedWords(pluginID, connectionID string) string {
+	name, noun := t.connectionBook.connectionNameOf(pluginID, connectionID), reachedNoun(systemWords{t.connectionBook}.known(pluginID, connectionID))
 	if name == "" {
 		name = connectionID
 	}
-	c.targets.mu.Lock()
-	defer c.targets.mu.Unlock()
-	if _, waits := c.moveLocked(pluginID, connectionID); !waits {
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
+	if _, waits := t.moveLocked(pluginID, connectionID); !waits {
 		return ""
 	}
-	if c.targets.moves[[2]string{pluginID, connectionID}].cause == moveUnchecked {
+	if t.waitingMoves[[2]string{pluginID, connectionID}].cause == moveUnchecked {
 		return "Could not check whether " + name + " is the same " + noun + "."
 	}
 	return name + " now points at another " + noun + "."
 }
 
+// acceptedTarget is what a person last had the connection connected to, and whether a move of it waits. The target can carry the mark
+// unknownTarget or unstatedTarget.
+func (t *connectionTargets) acceptedTarget(pluginID, connectionID string) (string, bool) {
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
+	_, moved := t.waitingMoves[[2]string{pluginID, connectionID}]
+	return t.acceptedLocked(pluginID)[connectionID], moved
+}
+
 // listedTarget is what the connection says it reaches now.
-func (c *controller) listedTarget(pluginID, connectionID string) string {
-	c.targets.mu.Lock()
-	defer c.targets.mu.Unlock()
-	return c.targets.listed[pluginID][connectionID]
+func (t *connectionTargets) listedTarget(pluginID, connectionID string) string {
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
+	return t.listedTargets[pluginID][connectionID]
 }
 
 // ConnectionReach says which system a connection reaches and how it signs in there, by what its last start or listing said. Each is a digest, for
 // the host alone to compare, and empty where the plugin says nothing. The third is the word for what it reaches: cluster, account or system.
-func (c *controller) ConnectionReach(pluginID, connectionID string) (string, string, string) {
-	held := systemWords{c}.known(pluginID, connectionID)
+func (t *connectionTargets) ConnectionReach(pluginID, connectionID string) (string, string, string) {
+	held := systemWords{t.connectionBook}.known(pluginID, connectionID)
 	system := targetsOf([]types.Connection{held})[held.ID]
 	if system == "" {
-		system = c.listedTarget(pluginID, connectionID)
+		system = t.listedTarget(pluginID, connectionID)
 	}
 	var login string
 	if len(held.SignIn) != 0 {
@@ -654,39 +634,39 @@ func (c *controller) ConnectionReach(pluginID, connectionID string) (string, str
 
 // keepFirstTarget keeps what a connection reached when it was first started, as what a person has it connected to. Only their
 // answer changes it: a start may be overtaken by a listing that says another target.
-func (c *controller) keepFirstTarget(pluginID, connectionID, reached string) {
+func (t *connectionTargets) keepFirstTarget(pluginID, connectionID, reached string) {
 	// Nor where a damaged file left unknown where it was, and something was given to it.
-	if len(c.unrecorded(pluginID, map[string]string{connectionID: reached})) > 0 && c.givenTo(pluginID, connectionID) {
+	if len(t.unrecorded(pluginID, map[string]string{connectionID: reached})) > 0 && t.givenTo(pluginID, connectionID) {
 		return
 	}
-	c.targets.mu.Lock()
-	defer c.targets.mu.Unlock()
-	if c.acceptedLocked(pluginID)[connectionID] == "" {
-		c.acceptTargetLocked(pluginID, connectionID, reached)
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
+	if t.acceptedLocked(pluginID)[connectionID] == "" {
+		t.acceptTargetLocked(pluginID, connectionID, reached)
 	}
 }
 
-func (c *controller) acceptTargetLocked(pluginID, connectionID, target string) {
+func (t *connectionTargets) acceptTargetLocked(pluginID, connectionID, target string) {
 	if target == "" {
 		return
 	}
-	accepted := c.acceptedLocked(pluginID)
+	accepted := t.acceptedLocked(pluginID)
 	if accepted[connectionID] == target {
 		return
 	}
 	accepted[connectionID] = target
-	c.saveAcceptedLocked(pluginID)
+	t.saveAcceptedLocked(pluginID)
 }
 
-// saveAcceptedLocked writes what a person has the connections of a plugin connected to. The caller holds targets.mu.
-func (c *controller) saveAcceptedLocked(pluginID string) {
-	err := c.writeConnectionTexts(pluginID, connectionTargetsStoreName, c.targets.accepted[pluginID])
-	if c.targets.unsaved == nil {
-		c.targets.unsaved = map[string]bool{}
+// saveAcceptedLocked writes what a person has the connections of a plugin connected to. The caller holds targetsMu.
+func (t *connectionTargets) saveAcceptedLocked(pluginID string) {
+	err := t.writeConnectionTexts(pluginID, connectionTargetsStoreName, t.acceptedTargets[pluginID])
+	if t.unsavedTargets == nil {
+		t.unsavedTargets = map[string]bool{}
 	}
-	c.targets.unsaved[pluginID] = err != nil
+	t.unsavedTargets[pluginID] = err != nil
 	if err != nil {
-		c.logger.Warnw(context.Background(), "what the connection reaches could not be saved; the next listing tries again",
+		t.logger.Warnw(context.Background(), "what the connection reaches could not be saved; the next listing tries again",
 			"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
 	}
 }
@@ -700,38 +680,47 @@ func (c *controller) endMovedConnections(pluginID string) {
 	}
 }
 
-func (c *controller) endMovedConnection(pluginID, connectionID string) {
+// beginEnding notes that a stop of a moved connection has begun, so that an answer to the move waits for it. It returns two functions:
+// the onMoved hook, nil if none is set, and done, which the caller must call once when the stop is over.
+// Both are nil if no move of the connection waits.
+func (t *connectionTargets) beginEnding(pluginID, connectionID string) (func(pluginID, connectionID string) error, func()) {
 	key := [2]string{pluginID, connectionID}
-	c.targets.mu.Lock()
+	t.targetsMu.Lock()
+	defer t.targetsMu.Unlock()
 	// Counted while the move is known to wait, so that an answer to it waits for this end.
-	if _, waits := c.moveLocked(pluginID, connectionID); !waits {
-		c.targets.mu.Unlock()
-		return
+	if _, waits := t.moveLocked(pluginID, connectionID); !waits {
+		return nil, nil
 	}
-	ending := c.targets.ending[key]
+	ending := t.movesEnding[key]
 	if ending == nil {
 		ending = &connectionEnding{running: 0, over: make(chan struct{})}
-		if c.targets.ending == nil {
-			c.targets.ending = map[[2]string]*connectionEnding{}
+		if t.movesEnding == nil {
+			t.movesEnding = map[[2]string]*connectionEnding{}
 		}
-		c.targets.ending[key] = ending
+		t.movesEnding[key] = ending
 	}
 	ending.running++
-	ends := c.targets.ends
-	c.targets.mu.Unlock()
-	over := func() {
-		c.targets.mu.Lock()
+	return t.onMoved, func() {
+		t.targetsMu.Lock()
+		defer t.targetsMu.Unlock()
 		if ending.running--; ending.running == 0 {
-			delete(c.targets.ending, key)
+			delete(t.movesEnding, key)
 			close(ending.over)
 		}
-		c.targets.mu.Unlock()
+	}
+}
+
+// endMovedConnection stops, in the background, what runs on a connection whose move waits. It does nothing for any other.
+func (c *controller) endMovedConnection(pluginID, connectionID string) {
+	onMoved, done := c.beginEnding(pluginID, connectionID)
+	if done == nil {
+		return
 	}
 	started := c.background.start(func(quit context.Context) {
-		defer over()
-		if ends != nil {
+		defer done()
+		if onMoved != nil {
 			// What does not end here is logged by what ends it, and tried again at the answer.
-			_ = ends(pluginID, connectionID)
+			_ = onMoved(pluginID, connectionID)
 		}
 		if !c.connectionStarted(pluginID, connectionID) {
 			return
@@ -742,12 +731,12 @@ func (c *controller) endMovedConnection(pluginID, connectionID string) {
 		}
 	})
 	if !started {
-		over() // The quit ends the clients with their plugins.
+		done() // The quit ends the clients with their plugins.
 	}
 }
 
-func (c *controller) writeConnectionTexts(pluginID, name string, texts map[string]string) error {
-	root, err := c.pluginStoreFn(pluginID)
+func (t *connectionTargets) writeConnectionTexts(pluginID, name string, texts map[string]string) error {
+	root, err := t.pluginStoreFn(pluginID)
 	if err != nil {
 		return err
 	}

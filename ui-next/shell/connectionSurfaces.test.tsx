@@ -247,6 +247,9 @@ const homeWith = (part: 'groups' | 'favourites' | 'folders' | 'recent'): ReactEl
       model={{
         by: part === 'groups' ? 'none' : part === 'folders' ? 'folder' : 'app',
         loose: none,
+        sorted: [],
+        untold: new Set(),
+        offers: [],
         favourites: part === 'favourites' ? shelf : none,
         folders: part === 'folders' ? [{ ...shelf, key: 'f', name: 'Europe', icon: 'folder' }] : [],
         recent: part === 'recent' ? rows : [],

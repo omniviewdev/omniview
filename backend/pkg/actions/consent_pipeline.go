@@ -1046,7 +1046,8 @@ func (a *batchApproval) checkOwner(ctx context.Context) error {
 	if err := a.runCtx.Err(); err != nil {
 		return err
 	}
-	if a.batch.stopped.Load() {
+	// The batch hears of a press's Stop a moment after the press does.
+	if a.batch.stopped.Load() || PressStopped(ctx) {
 		return context.Canceled
 	}
 	if err := a.hub.consentLifetime.Err(); err != nil {

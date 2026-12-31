@@ -3,10 +3,12 @@ package actions
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +31,8 @@ type severalDeletes struct {
 	read, reply   chan struct{}
 	// stop is a person's Stop of the delete.
 	stop func()
+	// asked, where set, runs while the gate of a delete is asked.
+	asked func()
 }
 
 func deleteSeveral(t *testing.T, count int) (*severalDeletes, <-chan DeleteBatchResult) {
@@ -74,7 +78,12 @@ func deleteSeveral(t *testing.T, count int) (*severalDeletes, <-chan DeleteBatch
 						return resourcev2.ResourceReference{}, err
 					}
 					defer func() { host.Finish(child, &err) }()
-					if err = gate(child, func() error { return invocation.Recheck(child) }); err != nil {
+					if err = gate(child, func() error {
+						if d.asked != nil {
+							d.asked()
+						}
+						return invocation.Recheck(child)
+					}); err != nil {
 						return resourcev2.ResourceReference{}, err
 					}
 					d.sent <- request.Reference.Address.ID
@@ -99,36 +108,43 @@ func disconnecting(f bulkTestFixture) Ending {
 func TestAnEndAsksAboutADeleteOfSeveralThatIsBeingRead(t *testing.T) {
 	for _, ends := range []bool{false, true} {
 		t.Run(fmt.Sprintf("answered %t", ends), func(t *testing.T) {
-			const count = deleteSends + 2
-			d, done := deleteSeveral(t, count)
-			close(d.reply)
-			window := newEndWindow()
-			endings := NewEndings(d.hub, window)
-			ended := prepareEnd(t, endings, disconnecting(d.bulkTestFixture), nil)
-			question := receiveConsentTest(t, window.shown)
-			require.Len(t, question.Operations, 1, "the whole, and not each object that is under way")
-			window.answer <- ends
-			if !ends {
-				require.Error(t, receiveConsentTest(t, ended).err)
-				close(d.read)
-				for _, one := range receiveConsentTest(t, done).Outcomes {
-					require.Equal(t, deleteAccepted, one.Status)
-				}
-				require.Empty(t, endings.Running(EndScope{}))
-				return
-			}
-			end := receiveConsentTest(t, ended)
-			require.NoError(t, end.err)
-			defer end.release()
-			require.Empty(t, window.shown, "a read is not waited for")
-			result := receiveConsentTest(t, done)
-			require.Empty(t, d.sent)
-			for _, one := range result.Outcomes {
-				require.Equal(t, deleteSkipped, one.Status)
-			}
-			require.Equal(t, string(sdkaction.OutcomeCancelled), result.Record.Task.State)
+			// In the bubble the clock moves only while all of it waits, so a window that shows the wait of the end says that the end waits for something, and not
+			// that the machine was slow to record what was skipped.
+			synctest.Test(t, func(t *testing.T) { testAnEndAsksAboutADeleteOfSeveralThatIsBeingRead(t, ends) })
 		})
 	}
+}
+
+func testAnEndAsksAboutADeleteOfSeveralThatIsBeingRead(t *testing.T, ends bool) {
+	t.Helper()
+	const count = deleteSends + 2
+	d, done := deleteSeveral(t, count)
+	close(d.reply)
+	window := newEndWindow()
+	endings := NewEndings(d.hub, window)
+	ended := prepareEnd(t, endings, disconnecting(d.bulkTestFixture), nil)
+	question := receiveConsentTest(t, window.shown)
+	require.Len(t, question.Operations, 1, "the whole, and not each object that is under way")
+	window.answer <- ends
+	if !ends {
+		require.Error(t, receiveConsentTest(t, ended).err)
+		close(d.read)
+		for _, one := range receiveConsentTest(t, done).Outcomes {
+			require.Equal(t, deleteAccepted, one.Status)
+		}
+		require.Empty(t, endings.Running(EndScope{}))
+		return
+	}
+	end := receiveConsentTest(t, ended)
+	require.NoError(t, end.err)
+	defer end.release()
+	require.Empty(t, window.shown, "a read is not waited for")
+	result := receiveConsentTest(t, done)
+	require.Empty(t, d.sent)
+	for _, one := range result.Outcomes {
+		require.Equal(t, deleteSkipped, one.Status)
+	}
+	require.Equal(t, string(sdkaction.OutcomeCancelled), result.Record.Task.State)
 }
 
 // What is sent has an outcome that is known a moment later. The end waits for it, and nothing more is sent.
@@ -508,6 +524,82 @@ func TestAStopWhileTheSecondSendIsAskedSendsNothing(t *testing.T) {
 			require.EqualValues(t, 1, calls.Load())
 			require.Equal(t, string(sdkaction.OutcomeCancelled), ended.Task.State, ended.Presentation.Message)
 		})
+	}
+}
+
+// An end that has its yes holds its scope before it asks what runs there to stop. One that is there already when the gate has answered for a second
+// send: nothing goes out, and what did not was stopped.
+func TestAnEndThatHoldsItsScopeWhileTheSecondSendIsAskedSendsNothing(t *testing.T) {
+	stale := resourcev2.WriteRefused(resourcev2.NewError(actionResetRequired, "The accepted catalog revision is no longer current."))
+	refusedThenEnding := func(t *testing.T, members int, stream bool) (bulkTestFixture, *testWindows, *atomic.Int32) {
+		t.Helper()
+		f, windows := newBulkTestFixture(t, members, stream, nil), newTestWindows(t)
+		f.approve()
+		calls := refusesAsItsCatalogMoves(f, func(*registryFixture) {}, stale, false)
+		f.hub.WriteGate().Use(&gateAt{at: 2, during: func() {
+			f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin, ConnectionID: f.input.Requests[0].Route.Connection})
+		}})
+		return f, windows, calls
+	}
+	for _, stream := range []bool{false, true} {
+		t.Run("of several, stream "+strconv.FormatBool(stream), func(t *testing.T) {
+			f, windows, calls := refusedThenEnding(t, 2, stream)
+			result := receiveConsentTest(t, f.start(windows.caller(1)))
+			require.NoError(t, result.err)
+			ended := f.terminal(t, result.record)
+			require.EqualValues(t, 1, calls.Load())
+			require.Equal(t, string(sdkaction.OutcomeCancelled), ended.Task.State, ended.Presentation.Message)
+		})
+	}
+	t.Run("of one", func(t *testing.T) {
+		f, windows, calls := refusedThenEnding(t, 1, false)
+		_, err := f.hub.Action(windows.caller(1), pipelineGuardPlugin, f.input.Requests[0])
+		require.ErrorContains(t, err, "Nothing was changed.")
+		require.EqualValues(t, 1, calls.Load())
+	})
+}
+
+// The same before anything was sent. The stop reaches the send through a goroutine of its own, which on one processor cannot run before the send looks.
+func TestAnEndSaidYesToWhileTheGateOfADeleteIsAskedSendsNothing(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	d, done := deleteSeveral(t, 1)
+	close(d.reply)
+	d.asked = func() {
+		d.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin, ConnectionID: d.input.Requests[0].Route.Connection})
+	}
+	close(d.read)
+	result := receiveConsentTest(t, done)
+	require.Empty(t, d.sent)
+	require.Equal(t, deleteSkipped, result.Outcomes[0].Status, "%+v", result.Outcomes[0].Error)
+}
+
+// An action of one and of several asks its gate before it is counted among what runs, or looks at whether its batch is stopped after: an end that has its
+// yes while the gate is asked for the first send keeps it back too.
+func TestAnEndThatHoldsItsScopeWhileTheFirstSendIsAskedSendsNothing(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, members := range []int{1, 2} {
+			t.Run(fmt.Sprintf("of %d, stream %t", members, stream), func(t *testing.T) {
+				f, windows := newBulkTestFixture(t, members, stream, nil), newTestWindows(t)
+				f.approve()
+				calls := refusesAsItsCatalogMoves(f, func(*registryFixture) {}, nil, false)
+				f.hub.WriteGate().Use(&gateAt{at: 1, during: func() {
+					f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin, ConnectionID: f.input.Requests[0].Route.Connection})
+				}})
+				switch {
+				case members > 1:
+					result := receiveConsentTest(t, f.start(windows.caller(1)))
+					require.NoError(t, result.err)
+					f.terminal(t, result.record)
+				case stream:
+					_, err := f.hub.StreamAction(windows.caller(1), pipelineGuardPlugin, f.input.Requests[0])
+					require.Error(t, err)
+				default:
+					_, err := f.hub.Action(windows.caller(1), pipelineGuardPlugin, f.input.Requests[0])
+					require.Error(t, err)
+				}
+				require.Zero(t, calls.Load())
+			})
+		}
 	}
 }
 

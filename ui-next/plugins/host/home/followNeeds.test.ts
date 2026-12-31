@@ -4,6 +4,7 @@ import { createOperations } from '../../../shell/panel/operations';
 import * as homeModel from './homeModel';
 import { putAway } from './putAway';
 import { followNeeds } from './followNeeds';
+import type { LoadFailure } from '../../loader/failure';
 import {
   connection,
   connectionStore,
@@ -61,4 +62,37 @@ it('counts what Home says that needs the person, once for all that changes at on
   states('connected');
   vi.runAllTimers();
   expect(tell).toHaveBeenCalledTimes(3);
+});
+
+it('tells of a plugin that fails again however soon after it was started again, though its line was put away', () => {
+  const operations = createOperations({
+    feed: createActivityFeed({ cancel: done, markRead: done, clear: done, restore: done }).feed,
+    resolve: { plugin: (id) => ({ id: id ?? 'host', name: 'Beta' }), connection: () => undefined },
+  });
+  const broken: LoadFailure = { kind: 'broken', message: '', detail: '' };
+  const again: LoadFailure = { kind: 'unloaded', cause: 'reloaded', message: '' };
+  const beta = (failure: LoadFailure) => [
+    { id: 'beta', name: 'Beta', phase: 'failed', failure } as const,
+  ];
+  const plugins = pluginSource(beta(broken));
+  const tell = vi.fn<(count: number) => void>();
+  const stop = followNeeds(plugins, undefined, operations)(tell);
+  vi.runAllTimers();
+  putAway.add([{ of: 'load:beta', as: '', here: true }], () => true);
+  vi.runAllTimers();
+  expect(tell.mock.calls).toEqual([[1], [0]]);
+  plugins.set(beta(again));
+  plugins.set(beta(broken));
+  vi.runAllTimers();
+  expect(tell.mock.calls).toEqual([[1], [0], [1]]);
+  // Put away while it starts, it goes at once, and the failure after that is another one.
+  plugins.set(beta(again));
+  vi.runAllTimers();
+  putAway.add([{ of: 'load:beta', as: '', here: true }], () => true);
+  vi.runAllTimers();
+  expect(tell.mock.calls.slice(3)).toEqual([[0]]);
+  plugins.set(beta(broken));
+  vi.runAllTimers();
+  expect(tell.mock.calls.slice(4)).toEqual([[1]]);
+  stop();
 });

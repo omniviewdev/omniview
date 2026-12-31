@@ -36,6 +36,7 @@ import type { HomePart } from './parts';
 import { chosenWords, useSelected } from './selection';
 import { useLook } from './useLook';
 import { useLongWork } from './useLongWork';
+import { useSteady } from './useSteady';
 import type HomeLeftOpen from '../leftopen/HomeLeftOpen';
 import type HomeResolved from '../problems/HomeResolved';
 import type { resolvedOf } from '../problems/resolved';
@@ -164,7 +165,8 @@ export function HomeContent({
     organized.home,
     organization?.setLook,
   );
-  const model = useMemo(() => withFolds(said, look), [said, look]);
+  const steady = useSteady(said, look.by ?? said.by);
+  const model = useMemo(() => withFolds(steady, look), [steady, look]);
   // The host lists what the window does not hold: the window reads again, at once for each thing that the host says, and then as for an app that does not answer.
   const changed = connections?.store.changed;
   const missed = state.loaded && !state.failed && model.missed;
@@ -321,8 +323,11 @@ export function HomeContent({
       case 'start':
         void connections?.store.startOver(act.plugin, act.key).then((outcome) => {
           if (outcome.status === 'failed' && outcome.cancelled !== true) {
+            const name = model.rows.get(homeIdOf(act.plugin, act.key))?.name ?? 'It';
             tell(
-              `${model.rows.get(homeIdOf(act.plugin, act.key))?.name ?? 'It'} failed again. ${outcome.reason}`,
+              outcome.moved === true
+                ? `${name} reaches another system now and was not started. Review it first.`
+                : `${name} failed again. ${outcome.reason}`,
             );
           }
         });
@@ -341,7 +346,9 @@ export function HomeContent({
         break;
       case 'confirm':
         // One that the host refuses leaves the line where it is.
-        organization?.confirm(act.noted).catch(() => undefined);
+        organization?.confirm(act.noted).catch(() => {
+          tell('That could not be saved. Try again.');
+        });
         break;
     }
   };
@@ -724,7 +731,13 @@ export function HomeContent({
                   connections?.cards?.edit(row.plugin, row.key);
                 },
               },
-              { kind: 'action', id: 'favourite', label: star!.label, onSelect: star!.run },
+              {
+                kind: 'action',
+                id: 'favourite',
+                label: star!.label,
+                disabled: star!.why ?? false,
+                onSelect: star!.run,
+              },
             ];
     const card = [...marks, ...filing];
     const disconnect = row.runs === true ? connections?.disconnect : undefined;

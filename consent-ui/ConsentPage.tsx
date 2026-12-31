@@ -104,15 +104,18 @@ export type ConnectionTile = {
 /** The word of a connection for its environment, by the host's own record of it: access.ConnectionEnvironment. */
 export type ConnectionEnvironment = {
   readonly word: string;
+  /** All of the word, where `word` is cut. */
+  readonly whole?: string;
   readonly production?: boolean;
   readonly doubt?: 'replaced' | 'unconfirmed' | 'unread';
 };
 
 const isEnvironment = (value: unknown): value is ConnectionEnvironment =>
   isJsonObject(value) &&
-  hasOnly(value, ['word', 'production', 'doubt']) &&
+  hasOnly(value, ['word', 'whole', 'production', 'doubt']) &&
   isText(value.word) &&
   value.word !== '' &&
+  (value.whole === undefined || isText(value.whole)) &&
   (value.production === undefined || typeof value.production === 'boolean') &&
   (value.doubt === undefined ||
     value.doubt === 'replaced' ||

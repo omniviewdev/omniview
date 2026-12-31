@@ -473,3 +473,14 @@ func TestWhatTheWindowsShowOfAConnectionIsToldWhenItChanges(t *testing.T) {
 	assert.Greater(t, told, before)
 	assert.Empty(t, shown())
 }
+
+func TestAListingTellsWhereAConnectionIsAndNoOtherLabel(t *testing.T) {
+	placed := profileTestConnection("placed", "A")
+	placed.Labels = map[string]any{"cloud.provider": "aws", "cloud.account.id": "1", "cloud.region": "eu", "connection.kind": "cloud-account", "server": "https://secret"}
+	odd := profileTestConnection("odd", "A")
+	odd.Labels = map[string]any{"cloud.account.id": 1}
+	out := listedOf(nil, []types.Connection{placed, odd}, nil)
+	assert.Equal(t, Facts{Provider: "aws", Account: "1", Region: "eu", Kind: "cloud-account"}, out[0].Facts)
+	assert.NotContains(t, fmt.Sprintf("%+v", out[0]), "secret")
+	assert.Equal(t, Facts{}, out[1].Facts, "a label that is no text says nothing")
+}

@@ -2125,6 +2125,7 @@ describe('next consent window', () => {
     { production: true },
     { word: 'Production', production: 'yes' },
     { word: 'Production', doubt: 'some' },
+    { word: 'Production', whole: 7 },
     { word: 'Production', extra: true },
   ])('shows no question with the environment %j', async (connectionEnvironment) => {
     privateChannel(Response.json({ request: { ...request, connectionEnvironment }, challenge }));
@@ -2657,6 +2658,10 @@ it.each([
   [
     { word: 'Production', production: true, doubt: 'replaced' },
     'Production? May be another system now',
+  ],
+  [
+    { word: 'customer-facing-cluster…', whole: 'customer-facing-cluster-production' },
+    'customer-facing-cluster-production',
   ],
 ])('says the environment of the lender before a run is stopped: %j', async (word, said) => {
   const { prompt } = await showWire({

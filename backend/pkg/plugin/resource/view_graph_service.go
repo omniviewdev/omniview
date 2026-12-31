@@ -106,7 +106,7 @@ func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
 		taps = feed.windows
 	}
 	arm := newGraphViewArm(queries, c.sources.delivery, taps, time.Now, viewdata.AfterFunc)
-	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, viewsOf: arm.ViewsOf, resync: arm.ResyncOwner, announce: arm.AnnounceOwner})
+	c.viewOwners.join(viewOwnerHooks{retire: arm.RetireOwner, viewsOf: arm.ViewsOf, resync: arm.ResyncOwner, announce: arm.AnnounceOwner, connections: nil})
 	return arm
 }
 

@@ -30,6 +30,16 @@
     color: var(--ov-fill);
   }
 
+  /* In a question it is not cut: two words that begin alike are two environments. */
+  .plate[data-whole] {
+    flex: 0 1 auto;
+    block-size: auto;
+    min-block-size: 13px;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .words {
     display: inline-flex;
     flex-wrap: wrap;

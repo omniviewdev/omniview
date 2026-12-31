@@ -1,6 +1,7 @@
 import type { IdentityRef } from '@omniviewdev/kit';
 import { hasRun } from '../../../shell/activity/unseen';
 import { isOpenFailure, nameOf } from '../../../shell/activity/model';
+import { isMember } from '../../../shell/activity/notice/model';
 import { isCredentialRefusal } from '../../../shell/connections/words';
 import type { HostConnection } from '../../../shell/connections/types';
 import type { SaidAsk } from '../../../shell/organization/types';
@@ -70,9 +71,11 @@ export function waitingRuns(
       const batches = new Set(
         rows.flatMap(({ id, batch }) => (batch?.kind === 'parent' ? [id] : [])),
       );
-      // A member of a batch is told with it.
+      // A member of a batch is told with it, unless it went on after it.
       const next = rows.filter(
-        (row) => waits(row) && !(row.batch?.kind === 'child' && batches.has(row.batch.parentId)),
+        (row) =>
+          waits(row) &&
+          !(isMember(row) && row.batch?.kind === 'child' && batches.has(row.batch.parentId)),
       );
       if (next.length !== found.length || next.some((row, at) => row !== found[at])) {
         found = next;
@@ -176,10 +179,19 @@ const LOAD = 'load:';
 /** What is put away of a plugin that did not load. Each window loads it for itself. */
 const loadOf = (plugin: string): Mark => ({ of: `${LOAD}${plugin}`, as: '', here: true });
 
+/** Whether a plugin starts again, by itself or for the person: it is not failed for now. */
+const startsAgain = (entry: PluginEntry): boolean =>
+  entry.phase === 'loading' ||
+  (entry.phase === 'failed' &&
+    entry.failure.kind === 'unloaded' &&
+    entry.failure.cause === 'reloaded');
+
 /** Whether a mark of a plugin that did not load is over: one that loads, or is there, did not fail. When it does so next, that is new. */
 export function loadedIn(entries: readonly PluginEntry[]): (of: string) => boolean {
   const failed = new Set(
-    entries.flatMap(({ id, phase }) => (phase === 'failed' ? [loadOf(id).of] : [])),
+    entries.flatMap((entry) =>
+      entry.phase === 'failed' && !startsAgain(entry) ? [loadOf(entry.id).of] : [],
+    ),
   );
   return (of) => of.startsWith(LOAD) && !failed.has(of);
 }
@@ -328,12 +340,8 @@ export function needsOf(
       return [];
     }
 
-    // One that starts again, by itself or for the person, is not failed for now.
-    if (
-      entry.phase === 'loading' ||
-      (entry.failure.kind === 'unloaded' && entry.failure.cause === 'reloaded')
-    ) {
-      return was === undefined ? [] : [{ ...was, busy: true }];
+    if (entry.phase === 'loading' || startsAgain(entry)) {
+      return was === undefined || isAway(away, loadOf(entry.id)) ? [] : [{ ...was, busy: true }];
     }
 
     const again = was?.busy === true ? now.toISOString() : was?.again;

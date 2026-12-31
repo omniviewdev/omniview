@@ -350,6 +350,17 @@ describe('several connections at once', () => {
     }
   });
 
+  it('say in the menu of a single row too that a favorite has to wait for a change that is under way', () => {
+    const { host } = several();
+    vi.mocked(host.folders.remove).mockReturnValue(new Promise(() => undefined));
+    fireEvent.keyDown(row('staging'), { key: 'Delete' });
+    fireEvent.contextMenu(row('production'));
+    const star = item('Add to favorites');
+    expect(star).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(star);
+    expect(host.cards.favourites).not.toHaveBeenCalled();
+  });
+
   it('are taken by the keys: Space, all, and Escape gives them back', () => {
     several();
     const first = row('staging');
@@ -477,6 +488,94 @@ describe('what the person puts away', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await act(async () => Promise.resolve());
     expect(announced()).toBe('one failed again. No route.');
+  });
+
+  it('is not said to have failed again where it reaches another system now, for nothing was started', async () => {
+    const { host } = mount('tab', { connections: [bad('r1')] });
+    vi.mocked(host.store.startOver).mockResolvedValue({
+      status: 'failed',
+      state: 'failed',
+      reason: 'It moved.',
+      moved: true,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await act(async () => Promise.resolve());
+    expect(announced()).toBe(
+      'one reaches another system now and was not started. Review it first.',
+    );
+  });
+
+  it('is said when the host did not take the answer to a loss', async () => {
+    const { host } = mount('tab', { connections: [] });
+    act(() => {
+      host.organization.say(saidOf([], { asks: [{ state: 'recovered', noted: 7 }] }));
+    });
+    vi.mocked(host.organization.confirm).mockRejectedValue(new Error('refused'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Keep this copy' }));
+      await Promise.resolve();
+    });
+    expect(announced()).toBe('That could not be saved. Try again.');
+  });
+});
+
+describe('the connections by region', () => {
+  const some = ['a', 'b', 'c'].map((key) => connection('acme', key, `n-${key}`));
+  const regions = (of: Readonly<Record<string, string>>, by?: 'region' | 'app') => {
+    const known = [...new Set(Object.values(of))].sort();
+    const at = (region: string | undefined) =>
+      some.flatMap(({ key }, index) => (of[key] === region ? [index] : []));
+    return saidOf(some, {
+      by: by ?? 'region',
+      look: { by: by ?? 'region' },
+      offers: ['environment', 'region'],
+      rows: Object.fromEntries(
+        Object.entries(of).map(([key, region]) => [`acme/${key}`, { region }]),
+      ),
+      headings: [
+        ...known.map((name) => ({
+          id: `region:${name}`,
+          by: 'region' as const,
+          name,
+          rows: at(name),
+        })),
+        ...(at(undefined).length === 0
+          ? []
+          : [
+              {
+                id: 'region/unknown',
+                by: 'region' as const,
+                rest: 'unknown' as const,
+                rows: at(undefined),
+              },
+            ]),
+      ],
+    });
+  };
+  const drawn = (): string[] =>
+    [...connections().querySelectorAll('tbody tr')].map((one) => {
+      const name = nameOf(one as HTMLElement);
+      const details = one.querySelector('[data-home-part="details"]')?.textContent;
+      return name == null
+        ? (one.textContent ?? '').replace(/\d.*$/, '')
+        : [name, details].filter(Boolean).join(' ');
+    });
+
+  it('stay where they stand when a plugin says another one, which their row says, until Home is opened again or the person chooses', () => {
+    const { host } = mount('tab', { connections: some });
+    const say = (home: ReturnType<typeof regions>) => {
+      act(() => {
+        host.organization.say(home);
+      });
+    };
+
+    say(regions({ a: 'mid' }));
+    expect(drawn()).toEqual(['mid', 'n-a', 'Not known', 'n-b', 'n-c']);
+    say(regions({ a: 'mid', b: 'alpha', c: 'mid' }));
+    expect(drawn()).toEqual(['mid', 'n-a', 'Not known', 'n-b region alpha', 'n-c region mid']);
+    say(regions({ a: 'mid', b: 'alpha', c: 'mid' }, 'app'));
+    say(regions({ a: 'mid', b: 'alpha', c: 'mid' }));
+    expect(drawn()).toEqual(['alpha', 'n-b', 'mid', 'n-a', 'n-c']);
   });
 });
 

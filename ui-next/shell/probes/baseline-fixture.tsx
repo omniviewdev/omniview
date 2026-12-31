@@ -366,6 +366,9 @@ const NONE = { rows: [], waiting: 0, unlisted: 0 };
 const MODEL: HomeProps['model'] = {
   by: 'none',
   loose: NONE,
+  sorted: [],
+  untold: new Set(),
+  offers: [],
   favourites: {
     ...NONE,
     rows: GROUPS[0].rows.map((row) => ({

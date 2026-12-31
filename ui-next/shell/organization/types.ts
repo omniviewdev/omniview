@@ -22,6 +22,8 @@ export type SaidRow = {
   readonly name: string;
   /** The word of its environment: a label, and nothing asks or blocks because of it. */
   readonly word?: string | undefined;
+  /** All of the word, where `word` is cut. */
+  readonly whole?: string | undefined;
   /** Whether the word counts as production. Absent: nobody said so. */
   readonly production?: boolean | undefined;
   /** The plugin that keeps the word cannot say it now: it is the one that was read last, or there is none. */
@@ -33,6 +35,12 @@ export type SaidRow = {
   readonly asOf?: string | undefined;
   /** When a person opened it last. Absent: never, or longer ago than the host noted. */
   readonly opened?: string | undefined;
+  /** The words that the person gave it. */
+  readonly tags?: readonly string[] | undefined;
+  /** Where it is, as its plugin says. */
+  readonly provider?: string | undefined;
+  readonly account?: string | undefined;
+  readonly region?: string | undefined;
 };
 
 /** `waiting` and `unlisted` count the connections of which the host knows no name: their plugin has not listed them yet, or does not. */
@@ -45,7 +53,18 @@ export type SaidShelf = {
 };
 
 /** What Home is grouped by (`backend/pkg/organization/look.go`). */
-export type HomeBy = 'folder' | 'app' | 'none';
+export type HomeBy = 'folder' | 'app' | SortedBy | 'none';
+/** What is said of a connection by which it can be grouped. */
+export type SortedBy = 'environment' | 'account' | 'region';
+
+/** A heading of the connections of which the same is said (`backend/pkg/organization/headings.go`). It has a name, or `rest` says why it has none: one connection for each account, nothing said by the person, not known, or it does not apply. */
+export type SaidHeading = SaidShelf & {
+  readonly id: string;
+  readonly by: SortedBy;
+  readonly name?: string | undefined;
+  readonly text?: string | undefined;
+  readonly rest?: 'others' | 'unset' | 'unknown' | 'none' | undefined;
+};
 
 /** What a person chooses of how Home looks: what it is grouped by, and which headings are closed. What it does not name stays. */
 export type HomeLook = {
@@ -127,6 +146,10 @@ export type SaidHome = {
   readonly folders: readonly SaidFolder[];
   /** The connections that are in no folder, app by app. */
   readonly loose: SaidShelf;
+  /** Every connection by its environment, its account and its region. */
+  readonly headings: readonly SaidHeading[];
+  /** Which of them are offered. */
+  readonly offers: readonly SortedBy[];
   readonly by: HomeBy;
   /** What of the look a person chose: the rest the host worked out. An older host does not say it. */
   readonly look: HomeLook | undefined;
@@ -185,6 +208,7 @@ export type SaidCard = {
   readonly says?:
     | {
         readonly word?: string | undefined;
+        readonly whole?: string | undefined;
         readonly production?: boolean | undefined;
         readonly doubt?: SaidRow['doubt'];
         readonly unread?: boolean | undefined;
@@ -275,6 +299,8 @@ export type CardResult = {
 /** What the environment of a connection is called, and whether it is production. `production` is absent where nobody can say it. `unread`: the word is from before, or nobody knows one, because it cannot be read now. */
 export type Environment = {
   readonly word: string;
+  /** All of the word, where `word` is cut. */
+  readonly whole?: string | undefined;
   readonly production?: boolean | undefined;
   readonly doubt?: SaidRow['doubt'] | 'unread';
 };

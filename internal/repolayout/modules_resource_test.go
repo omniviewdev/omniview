@@ -6,8 +6,12 @@ func resourceModules() moduleRules {
 		dir:   "backend/pkg/plugin/resource",
 		roots: []string{"controller", "Controller", "Service"},
 		modules: []moduleSize{
+			{name: "viewOwners", methods: 7, fields: 2},
+			{name: "inventorySubscriptions", methods: 2, fields: 3},
 			{name: "generations", methods: 26, fields: 7},
-			{name: "connectionBook", methods: 51, fields: 23},
+			// 19 more than #2750: the writes that the controller made itself, and what tells of a listing.
+			{name: "connectionBook", methods: 70, fields: 23},
+			{name: "connectionTargets", methods: 33, fields: 23},
 		},
 		interfaces: map[string]int{
 			"EventEmitter":       1,
@@ -46,7 +50,6 @@ func resourceModules() moduleRules {
 			"scopeValuesWatches",
 			"sourceCoordinator",
 			"sourceView",
-			"systemWords",
 			"unionReader",
 			"visualDemand",
 			"windowLenders",
@@ -93,6 +96,7 @@ func resourceModules() moduleRules {
 			"queuedSourceViewEvent.materialize",
 		},
 		// Most of them ask a Controller for the host's own type. They go with the functions that are given one.
-		casts: 35,
+		casts:      35,
+		writeLocks: map[string]string{"connsMu": "connectionBook", "targetsMu": "connectionTargets"},
 	}
 }

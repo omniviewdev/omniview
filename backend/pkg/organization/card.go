@@ -37,6 +37,8 @@ type Card struct {
 // KeptWord is the word of a connection for its environment, by the plugin that keeps the card. No word: the plugin has none for it.
 type KeptWord struct {
 	Word string `json:"word,omitempty"`
+	// Whole is all of the word, where Word is cut: what it is compared and found by.
+	Whole string `json:"whole,omitempty"`
 	// Production says whether the word counts as production. Nothing says it of a word of the plugin's own.
 	Production *bool `json:"production,omitempty"`
 	Doubt      Doubt `json:"doubt,omitempty"`

@@ -125,6 +125,10 @@ export async function openAnswerView(
   let attempts: number[] = [];
   let unsubscribe: (() => void) | undefined;
   let recovery: Promise<void> | undefined;
+  /** What a recovery that asks with another binding goes back to when that is refused: the request of before, and then what refused it. */
+  let standing:
+    | { readonly before: typeof asked; refused?: { readonly error: unknown } }
+    | undefined;
   let closing: Promise<void> | undefined;
   const listeners = new Set<() => void>();
 
@@ -294,7 +298,19 @@ export async function openAnswerView(
         return;
       } catch (error) {
         if (closed || denied) return;
+        const delay = retryWait(
+          error,
+          attempt,
+          !!replacement && parseAppError(error).code === 'NOT_FOUND',
+        );
         const refusal = openSourceDenial(error);
+        if (standing && !standing.refused && (refusal || delay === undefined)) {
+          standing.refused = { error };
+          request = standing.before;
+          void stop();
+          attempt = -1;
+          continue;
+        }
         if (refusal) {
           deny(
             refusal.notLent
@@ -304,11 +320,6 @@ export async function openAnswerView(
           return;
         }
         void stop();
-        const delay = retryWait(
-          error,
-          attempt,
-          !!replacement && parseAppError(error).code === 'NOT_FOUND',
-        );
         if (delay === undefined) {
           lostOpens.set(client, error);
           fail();
@@ -336,13 +347,18 @@ export async function openAnswerView(
     return recovery;
   }
 
-  /** Opens the view again with another binding. When that fails the change is not done, and the next opening asks for the binding of before. */
+  /** Opens the view again with another binding. When that is refused the change is not done, and a view that stood is opened as it was, without a word of a failure between the two. */
   async function replace(binding: string) {
     const before = request;
+    const turn: typeof standing = failed || denied ? undefined : { before };
+    standing = turn;
     request = { ...request, binding };
     denied = false;
     await reopen(true);
-    if (closed || (!failed && !denied)) return;
+    standing = undefined;
+    if (closed) return;
+    if (turn?.refused) throw turn.refused.error;
+    if (!failed && !denied) return;
     request = before;
     throw lostOpens.get(client) ?? new Error('The view could not be opened again.');
   }

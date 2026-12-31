@@ -14,6 +14,10 @@ type By string
 const (
 	ByFolder By = "folder"
 	ByApp    By = "app"
+	// ByEnvironment is by what the person said, and the two others by what a plugin says of where its connections are.
+	ByEnvironment By = "environment"
+	ByAccount     By = "account"
+	ByRegion      By = "region"
 	// ByNone: one list without headings.
 	ByNone By = "none"
 )
@@ -33,8 +37,10 @@ const (
 	openConnections = 30
 	// mostOf is the share, in hundredths, above which a heading holds most of the connections. It is open then, or there is nothing to see.
 	mostOf = 60
-	// maxFolds is how many headings are remembered, the ones used last.
+	// maxFolds is how many headings are remembered beyond those that are there: a limit takes nothing from a person that they can still see.
 	maxFolds = 512
+	// maxSaidFolds is far more headings than there can be.
+	maxSaidFolds = 1 << 16
 	// maxHeadingBytes is what the longest key of a folder that a plugin keeps takes.
 	maxHeadingBytes = 1024
 )
@@ -73,7 +79,7 @@ func heading(id string) bool {
 	}
 	folder, isFolder := strings.CutPrefix(id, headingFolder)
 	plugin, isApp := strings.CutPrefix(id, headingApp)
-	return id == HeadingFavourites || id == HeadingLoose || isFolder && folder != "" || isApp && plugin != ""
+	return id == HeadingFavourites || id == HeadingLoose || isFolder && folder != "" || isApp && plugin != "" || sortedHeading(id)
 }
 
 // SetLook keeps how a person wants Home to look, for all windows. It changes nothing that they organized, so there is no undo, and like all that the cache holds it may be lost.
@@ -81,9 +87,10 @@ func (s *Service) SetLook(ctx context.Context, of Look) error {
 	if _, err := actorOf(ctx); err != nil {
 		return err
 	}
-	if of.By != "" && !of.By.known() || len(of.Folds) > maxFolds || slices.ContainsFunc(of.Folds, func(f Fold) bool { return !heading(f.Heading) }) {
+	if of.By != "" && !of.By.known() || len(of.Folds) > maxSaidFolds || slices.ContainsFunc(of.Folds, func(f Fold) bool { return !heading(f.Heading) }) {
 		return errLook
 	}
+	home := s.Home()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
@@ -97,12 +104,38 @@ func (s *Service) SetLook(ctx context.Context, of Look) error {
 			named[one.Heading], next.folds = true, append(next.folds, one)
 		}
 	}
-	next.folds = next.folds[:min(len(next.folds), maxFolds)]
+	next.folds = home.remembered(next.folds)
 	changed := next.by != was.by || !slices.Equal(next.folds, was.folds)
 	if changed {
 		s.learn(func(k *known) { k.look = next })
 	}
 	return nil
+}
+
+// remembered are the folds that are kept: of every heading that is there, and as many others as there is room for, folders before the rest. A folder that a plugin has not said again may still be there.
+func (h *Home) remembered(folds []Fold) []Fold {
+	if len(folds) <= maxFolds {
+		return folds
+	}
+	there := map[string]bool{HeadingFavourites: true, HeadingLoose: true}
+	for i := range h.Folders {
+		there[headingFolder+h.Folders[i].Key] = true
+	}
+	for i := range h.Apps {
+		there[headingApp+h.Apps[i].Plugin] = true
+	}
+	for i := range h.Headings {
+		there[h.Headings[i].ID] = true
+	}
+	room := maxFolds
+	for _, foldersOnly := range []bool{true, false} {
+		for _, one := range folds {
+			if room > 0 && !there[one.Heading] && (!foldersOnly || strings.HasPrefix(one.Heading, headingFolder)) {
+				there[one.Heading], room = true, room-1
+			}
+		}
+	}
+	return slices.DeleteFunc(folds, func(one Fold) bool { return !there[one.Heading] })
 }
 
 // loose has the connections that are in no folder that is shown, app by app.
@@ -132,6 +165,7 @@ func (m *making) looks() {
 	if by := m.known.look.by; by.known() {
 		m.Look.By, m.By = by, by
 	}
+	m.offers()
 	said := make(map[string]Fold, len(m.known.look.folds))
 	for _, one := range m.known.look.folds {
 		said[one.Heading] = one
@@ -146,7 +180,7 @@ func (m *making) looks() {
 }
 
 // known says that it is not the word of a later build.
-func (b By) known() bool { return b == ByFolder || b == ByApp || b == ByNone }
+func (b By) known() bool { return b == ByFolder || b == ByApp || b == ByNone || b.sorts() }
 
 func (l *Look) weight() int {
 	out := 0
@@ -169,6 +203,9 @@ func (m *making) headings() []headed {
 	}
 	for i := range m.Apps {
 		out = append(out, headed{headingApp + m.Apps[i].Plugin, &m.Apps[i].Shelf})
+	}
+	for i := range m.Headings {
+		out = append(out, headed{m.Headings[i].ID, &m.Headings[i].Shelf})
 	}
 	return out
 }

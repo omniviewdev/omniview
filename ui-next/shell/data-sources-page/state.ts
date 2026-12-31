@@ -1,6 +1,6 @@
 import { draftHold } from '../core/drafts';
-import type { SignIn, TestResult } from './types';
-import { holdsUser, type Asked } from './model';
+import type { Binding, Saved, SignIn, Target, TestResult } from './types';
+import { holdsUser, keyOf, type Asked } from './model';
 import type { Refused } from './parts/refusal';
 import { addListener, tellAll } from '../../listen';
 
@@ -109,6 +109,29 @@ export type Edit = {
 export const typedInEdit = ({ name, values, slot }: Edit): string =>
   JSON.stringify([name, filledOf(values), slot]);
 
+/** What a binding calls the connection, as it is saved; empty for none. */
+export const savedName = (binding: Binding | undefined, input: string): string =>
+  nameIn(binding?.values ?? [], input);
+
+/** One of the names that a binding holds or is to hold; empty for none. */
+export const nameIn = (values: Binding['values'], input: string): string =>
+  values.find((each) => each.name === input)?.value ?? '';
+
+/** What a connection is called in a source, typed and not saved. */
+export type TypedName = {
+  readonly value: string;
+  /** What was saved as it was first typed. */
+  readonly over: string;
+  /** What the window calls it when it asks. */
+  readonly title: string;
+};
+/** By what is named. */
+export type TypedNames = ReadonlyMap<string, TypedName>;
+
+/** A connection that reads a source, as the key of what is typed of it. */
+export const bindingKey = (provider: Target, datasource: string, about: Target): string =>
+  JSON.stringify([keyOf(provider), datasource, keyOf(about)]);
+
 export type Tab = 'sources' | 'coverage';
 
 export type PageState = {
@@ -120,6 +143,10 @@ export type PageState = {
   readonly draft: Draft | undefined;
   /** The changes of saved sources that are not saved, by their keys: each stays until it is saved or given up. */
   readonly edits: ReadonlyMap<string, Edit>;
+  /** By [bindingKey]: each stays until it is saved, or its field is gone (`names.ts`). */
+  readonly names: ReadonlyMap<string, TypedNames>;
+  /** The connection whose binding was changed last: a page opened meanwhile reads it again. */
+  readonly rebound: { readonly about: Target } | undefined;
   /** The last test of each saved source made in this window, by its key. */
   readonly tests: ReadonlyMap<string, Tried>;
   /** The ids of sources that were saved after a test that failed. */
@@ -135,6 +162,12 @@ export type PageStore = {
   readonly write: (next: (draft: Draft) => Partial<Draft>) => void;
   /** Changes what is edited of one source; `undefined` gives the changes up. */
   readonly edit: (key: string, next: Edit | undefined) => void;
+  /** Changes the typed names of a binding. */
+  readonly name: (key: string, next: (typed: TypedNames) => TypedNames) => void;
+  /**
+   * The bindings, by [bindingKey], whose typed names no list can answer for: `running` while they are saved, and then, where the list could not be read after it, the last one that was. Nothing is drawn from it.
+   */
+  readonly saving: Map<string, 'running' | Saved['bindings'] | undefined>;
   /** How far each view was scrolled, by what it shows: the same in every layout. Nothing is drawn from it. */
   readonly scrolls: Map<string, number>;
 };
@@ -147,6 +180,8 @@ export function createPageStore(): PageStore {
     view: { kind: 'overview' },
     draft: undefined,
     edits: new Map(),
+    names: new Map(),
+    rebound: undefined,
     tests: new Map(),
     untested: new Set(),
     search: '',
@@ -156,7 +191,7 @@ export function createPageStore(): PageStore {
   const holds = new Map<string, ReturnType<typeof draftHold>>();
   const hold = (): void => {
     const unsaved = new Map<string, string>();
-    const { draft, edits } = state;
+    const { draft, edits, names } = state;
     // A draft with a typed secret is the tab's to ask about (`DataSourcesPage.tsx`): a close of the tab loses the secret too.
     if (draft !== undefined && !holdsTypedSecret(draft) && isTyped(draft)) {
       unsaved.set('', draft.name.trim() === '' ? 'New data source' : draft.name.trim());
@@ -165,6 +200,12 @@ export function createPageStore(): PageStore {
     for (const [key, edit] of edits) {
       if (typedInEdit(edit) !== edit.opened) {
         unsaved.set(key, edit.name.trim() === '' ? 'Data source' : edit.name.trim());
+      }
+    }
+
+    for (const [key, typed] of names) {
+      for (const [input, { title }] of typed) {
+        unsaved.set(JSON.stringify([key, input]), title);
       }
     }
 
@@ -200,6 +241,10 @@ export function createPageStore(): PageStore {
         return { edits };
       });
     },
+    name: (key, next) => {
+      set(({ names }) => ({ names: new Map(names).set(key, next(names.get(key) ?? new Map())) }));
+    },
+    saving: new Map(),
     scrolls: new Map(),
   };
 }

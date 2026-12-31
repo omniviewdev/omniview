@@ -225,6 +225,20 @@ describe('a question about a connection', () => {
     expect(await show(QUESTIONS['an action on one object'](), environment)).toHaveTextContent(said);
   });
 
+  it('says a long word whole on its plate, for two that begin alike look the same where it is cut', async () => {
+    const word = 'customer-facing-cluster…';
+    const whole = 'customer-facing-cluster-production';
+    const dialog = await show(QUESTIONS['any other question'](), { word, whole });
+    expect(plates(dialog)).toEqual([whole]);
+    expect(dialog.querySelector('[data-shell-part="plate"]')).toHaveAttribute('data-whole');
+    expect(dialog).toHaveAccessibleDescription(new RegExp(whole, 'u'));
+    cleanup();
+    const doubted = { word, whole, doubt: 'unread' } as const;
+    expect(await show(QUESTIONS['an action on one object'](), doubted)).toHaveTextContent(
+      `${whole}? Cannot be read now`,
+    );
+  });
+
   it('says of a run that names no connection that it is not known, and nothing of work of the app', async () => {
     const asked = (row: Partial<Operation>) => (
       <StopQuestion

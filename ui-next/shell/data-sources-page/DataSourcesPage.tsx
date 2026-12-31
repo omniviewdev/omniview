@@ -59,8 +59,12 @@ import { SourceWorkbench } from './workbench/SourceWorkbench';
 import { bindingOf, readersOf, type UsedByActions } from './parts/UsedBy';
 import { createReader } from './reader';
 import { onAsk, takeAsk } from './needs/ask';
+import { changedElsewhere, drawnBinding, isUnsettled, openNames, titleOf } from './names';
 import { DATA_SOURCES_PAGE } from './route';
 import {
+  bindingKey,
+  nameIn,
+  savedName,
   createPageStore,
   forgetSecrets,
   holdsTypedSecret,
@@ -227,6 +231,25 @@ function DataSourcesView({
     void reader.load(source.getSnapshot().connections);
   }, [reader, source, shape, turn]);
   useEffect(() => reader.follow(), [reader]);
+  // Also run when a save is over: its page may be hidden or closed by then, and the window must not ask about what is saved.
+  const settle = useCallback((): void => {
+    const now = reader.getSnapshot();
+    if (now.bindings !== undefined && store.getSnapshot().names.size > 0) {
+      store.set(({ names }) => ({
+        names: openNames(names, store.saving, now, source.getSnapshot().connections),
+      }));
+    }
+  }, [reader, store, source]);
+  useEffect(settle, [settle, snapshot, listed]);
+  // A page that was closed can still save. The one opened since has read its list before that.
+  const { rebound } = state;
+  const heard = useRef(rebound);
+  useEffect(() => {
+    if (rebound !== undefined && heard.current !== rebound) {
+      heard.current = rebound;
+      void reader.reroute(rebound.about);
+    }
+  }, [reader, rebound]);
   // A plugin that stops or starts is told to every window. Another window's deleting and sharing is told to none, so the page looks again when the person does.
   useEffect(
     () =>
@@ -508,19 +531,105 @@ function DataSourcesView({
           },
   };
 
-  const route = (call: () => Promise<void>, about: Target) => {
+  const route = (call: () => Promise<void>, about: Target, key?: string) => {
     act(async () => {
       try {
         await call();
       } finally {
+        const before = reader.getSnapshot().bindings;
         await reader.reroute(about);
+        if (key !== undefined) {
+          const { bindings } = reader.getSnapshot();
+          if (bindings === before) {
+            store.saving.set(key, before);
+          } else {
+            store.saving.delete(key);
+          }
+        }
+
+        settle();
+        const rebinding = { about };
+        heard.current = rebinding;
+        store.set(() => ({ rebound: rebinding }));
       }
     });
   };
 
   const actionsFor = (provider: Target, datasource: string): UsedByActions => ({
     bind: (about, values) => {
-      route(async () => client.addBinding(about, provider, datasource, values, true), about);
+      const key = bindingKey(provider, datasource, about);
+      const drawn = () =>
+        drawnBinding(
+          reader.getSnapshot().bindings ?? [],
+          keyOf(provider),
+          datasource,
+          keyOf(about),
+        );
+      const seen = drawn();
+      route(
+        async () => {
+          store.saving.set(key, 'running');
+          // What another window changed since is shown before it is replaced.
+          if (values !== undefined) {
+            await reader.resave();
+            const now = drawn();
+            const lost = changedElsewhere(
+              seen,
+              now,
+              values,
+              store.getSnapshot().names.get(key),
+              nameOf(
+                listed.find((each) => each.plugin === about.plugin && each.key === about.connection)
+                  ?.name ?? about.connection,
+              ),
+            );
+            if (lost !== undefined) {
+              setRefused(lost === '' ? undefined : lost);
+              return;
+            }
+
+            // Another window saved the same.
+            if (
+              [...values, ...(now?.values ?? [])].every(
+                ({ name }) => nameIn(values, name) === savedName(now, name),
+              )
+            ) {
+              return;
+            }
+          }
+
+          await client.addBinding(about, provider, datasource, values, true);
+        },
+        about,
+        key,
+      );
+    },
+    name: (about, input, value, saved) => {
+      const key = bindingKey(provider, datasource, about);
+      const settled = !isUnsettled(store.saving, key, snapshot.bindings);
+      store.name(key, (typed) => {
+        const next = new Map(typed);
+        if (value === saved && settled) {
+          next.delete(input);
+        } else {
+          const reader = listed.find(
+            (each) => each.plugin === about.plugin && each.key === about.connection,
+          );
+          next.set(input, {
+            value,
+            over: typed.get(input)?.over ?? saved,
+            title: titleOf(
+              snapshot,
+              provider,
+              datasource,
+              nameOf(reader?.name ?? about.connection),
+              input,
+            ),
+          });
+        }
+
+        return next;
+      });
     },
     unbind: (about, bound) => {
       route(

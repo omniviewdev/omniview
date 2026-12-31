@@ -9,30 +9,33 @@ const isProduction = ({ word, production }: Environment): boolean =>
 
 type PlateProps = { readonly environment: Environment | undefined };
 
-/** The word of a connection's environment, beside its name: in capitals on a plate where the environment is production, with an edge alone where nobody says that it is and its word is another. A word that is certainly harmless is not drawn. */
-export function Plate({ environment }: PlateProps) {
+/** The word of a connection's environment, beside its name: in capitals on a plate where the environment is production, with an edge alone where nobody says that it is and its word is another. A word that is certainly harmless is not drawn. `isWhole`: a long word takes the lines that it needs, and is not cut. */
+export function Plate({
+  environment,
+  isWhole = false,
+}: PlateProps & { readonly isWhole?: boolean }) {
   const said = saidOf(environment);
   return environment === undefined || said === undefined ? null : (
     <span
       className={styles.plate}
       data-shell-part="plate"
       data-production={isProduction(environment) ? '' : undefined}
-      data-ov-clip=""
+      {...(isWhole ? { 'data-whole': '' } : { 'data-ov-clip': '' })}
       {...doubtTip(said)}
     >
-      {said.word}
+      {isWhole ? (said.whole ?? said.word) : said.word}
     </span>
   );
 }
 
-/** The plate in a question, with why its word may not hold in words: nobody has to point at it. */
+/** The plate in a question, whole and with why its word may not hold in words: nobody has to point at it. */
 export function PlateInWords({ environment }: PlateProps) {
   const doubt = saidOf(environment)?.doubt;
   return doubt === undefined ? (
-    <Plate environment={environment} />
+    <Plate environment={environment} isWhole />
   ) : (
     <span className={styles.words}>
-      <Plate environment={environment} />{' '}
+      <Plate environment={environment} isWhole />{' '}
       <Text variant="caption" tone="muted">
         {doubt}
       </Text>

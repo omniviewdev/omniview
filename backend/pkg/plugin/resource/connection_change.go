@@ -438,28 +438,15 @@ func (c *controller) settleFailedList(pluginID string, generation *pluginState, 
 		return
 	}
 	c.keepRefusedLogins(pluginID)
-	c.connsMu.Lock()
 	if keep {
-		now := slices.Clip(c.connections[pluginID])
-		for _, connection := range held {
-			if !slices.ContainsFunc(now, hasID(connection.ID)) && slices.ContainsFunc(listed, hasID(connection.ID)) {
-				now = append(now, connection)
-			}
-		}
-		if len(now) == len(c.connections[pluginID]) {
-			c.connsMu.Unlock()
+		if !c.putBackRows(pluginID, held, listed) {
 			return
 		}
-		c.connections[pluginID] = now
-		c.giveRefusedLoginsLocked(pluginID)
 	} else {
-		c.keepBaselineLocked(pluginID)
-		c.connections[pluginID] = nil
-	}
-	c.pruneStartFailuresLocked(pluginID)
-	c.connsMu.Unlock()
-	if !keep && c.evidence.unread != nil {
-		c.evidence.unread(pluginID)
+		c.emptyFailedList(pluginID)
+		if c.evidence.unread != nil {
+			c.evidence.unread(pluginID)
+		}
 	}
 	c.connectionListChanged(pluginID)
 }
@@ -673,11 +660,7 @@ func (c *controller) publishListedConnections(ctx context.Context, pluginID stri
 			close(generation.published)
 		}
 	}
-	c.connsMu.Lock()
-	delete(c.lostConnections, pluginID)
-	// The list says what the plugin owns now: what it listed when it last stopped says nothing more.
-	delete(c.stoppedOwners, pluginID)
-	c.connsMu.Unlock()
+	c.forgetEarlierLists(pluginID)
 	c.tellDroppedConnections(pluginID, listed, dropped)
 	return nil
 }
@@ -692,12 +675,7 @@ func (c *controller) publishProfileConnections(ctx context.Context, pluginID str
 	if generation == nil || c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
 		return resourcev2.NewError("RESET_REQUIRED", "Provider generation retired during connection publication.")
 	}
-	c.connsMu.Lock()
-	c.profileNative.set(pluginID, native)
-	c.connections[pluginID] = effective
-	c.giveRefusedLoginsLocked(pluginID)
-	c.pruneStartFailuresLocked(pluginID)
-	c.connsMu.Unlock()
+	c.setList(pluginID, native, effective)
 	c.connectionListChanged(pluginID)
 	return nil
 }
@@ -732,9 +710,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	if err != nil {
-		c.connsMu.Lock()
-		c.keepBaselineLocked(pluginID)
-		c.connsMu.Unlock()
+		c.keepBaseline(pluginID)
 		if publishErr := c.publishProfileConnections(
 			ctx,
 			pluginID,
@@ -802,32 +778,12 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 // answers). What the publication before listed counts as well: a reload or a profile removal takes a connection out of what the host holds
 // before it publishes.
 func (c *controller) tellDroppedConnections(pluginID string, listed []types.Connection, dropped []string) {
-	c.connsMu.Lock()
-	published := c.publishedConnections[pluginID]
-	if published == nil {
-		if c.publishedConnections == nil {
-			c.publishedConnections = make(map[string]map[string]bool)
-		}
-		published = make(map[string]bool, len(listed))
-		c.publishedConnections[pluginID] = published
+	back, gone := c.notePublished(pluginID, listed, dropped)
+	for _, id := range back {
+		c.tellClientEnded(pluginID, id, types.ConnectionStatusDisconnected)
 	}
-	c.connsMu.Unlock()
-	for _, id := range dropped {
-		published[id] = true
-	}
-	now := make(map[string]bool, len(listed))
-	for _, connection := range listed {
-		now[connection.ID] = true
-		if there, known := published[connection.ID]; known && !there {
-			c.tellClientEnded(pluginID, connection.ID, types.ConnectionStatusDisconnected)
-		}
-		published[connection.ID] = true
-	}
-	for id, there := range published {
-		if there && !now[id] {
-			published[id] = false
-			c.tellClientEnded(pluginID, id, types.ConnectionStatusNotFound)
-		}
+	for _, id := range gone {
+		c.tellClientEnded(pluginID, id, types.ConnectionStatusNotFound)
 	}
 }
 

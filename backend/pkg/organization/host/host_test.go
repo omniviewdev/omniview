@@ -227,6 +227,13 @@ func TestAQuestionSaysTheEnvironmentOfItsConnection(t *testing.T) {
 	assert.Equal(t, "Production true unread", of("kubernetes", "a"), "the last word stays, with its doubt")
 	assert.Equal(t, "Not known here ? unread", of("kubernetes", "c"))
 
+	long := "customer-facing-cluster-production"
+	service.Lay("laid", organization.Rows{Words: []organization.Word{{ID: "w", Label: long}}, Marks: map[string]organization.Marks{"l": {Environment: organization.Field[organization.WordID]{Set: true, Value: "w"}}}}, nil)
+	cut := environments(access.ConnectionRef{Plugin: "laid", Connection: "l"})
+	assert.NotEqual(t, long, cut.Word)
+	assert.Equal(t, long, cut.Whole)
+	assert.Equal(t, long, cut.Said(), "the dialog of the system has room for all of it")
+
 	was := uint64(0)
 	_, err := service.Change(organization.As(t.Context(), "person"), organization.Change{Operation: "x", Seen: 0, Steps: []organization.Step{{
 		Do: organization.Set, At: &organization.AddressKey{Plugin: "acme", Connection: "c"}, Field: "environment", Value: jsontext.Value(`"production"`), Was: &was,
@@ -373,4 +380,15 @@ func TestHomeSaysHowThePluginOfAConnectionRuns(t *testing.T) {
 	plugins.Stand(ranPlugins{"acme": {PluginInfo: sdktypes.PluginInfo{Enabled: true, Phase: string(lifecycle.PhaseInstalled)}}})
 	assert.Equal(t, organization.PlaceNotStarted, service.Home().Rows[0].Place, "turned on, and nobody started it")
 	NewPlugins(nil, nil).Settled(ranPlugins{})
+}
+
+func TestOfTheLabelsOfAConnectionTheFactsAloneAreTaken(t *testing.T) {
+	service := Open(t.TempDir(), "stable", nil, Names{}, logging.NewNop())
+	require.NotNil(t, service)
+	defer service.Close()
+	resources := &toldSystems{}
+	Follow(resources, resources, service, logging.NewNop())
+	resources.listed("acme", []resource.Listed{{ID: "c", Name: "prod", Facts: resource.Facts{Provider: "aws", Account: "1", Region: "eu"}}})
+	row := service.Home().Rows[0]
+	assert.Equal(t, []string{"aws", "1", "eu"}, []string{row.Provider, row.Account, row.Region})
 }
