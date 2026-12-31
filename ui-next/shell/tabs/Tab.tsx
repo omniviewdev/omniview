@@ -11,6 +11,7 @@ import {
   tip,
 } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
+import { pressRepeats } from '../doublePress';
 import { kindOf, splitName, splitTitle } from '../core/title';
 import { CutParts } from '../CutName';
 import type { TabId, TabMark, VisualSubject } from '../core/tabs';
@@ -278,7 +279,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
       <button
         type="button"
         className={styles.close}
-        data-press-repeats=""
+        {...pressRepeats('tab')}
         tabIndex={-1}
         aria-hidden="true"
         data-slide-part="end"

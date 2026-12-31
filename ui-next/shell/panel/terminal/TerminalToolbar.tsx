@@ -1,5 +1,6 @@
 import { IconButton, RovingGroup, tip } from '@omniviewdev/kit';
 import type { Platform } from '../../core/chords';
+import { pressRepeats } from '../../doublePress';
 import { chordGlyphs } from '@omniviewdev/kit';
 import type { TerminalMenu } from './menu/useTerminalMenu';
 
@@ -113,6 +114,7 @@ export function TerminalToolbar({
               variant="ghost"
               disabledReason={onSplit === undefined ? splitReason : undefined}
               data-terminal-tool="split"
+              {...pressRepeats('split')}
               {...tip(
                 onSplit === undefined
                   ? `Split terminal\n${splitReason ?? NO_PANES}`

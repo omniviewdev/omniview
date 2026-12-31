@@ -18,10 +18,13 @@ afterEach(() => {
   Reflect.deleteProperty(document, 'elementFromPoint');
 });
 
-const button = (name: string, repeats = false) => {
+const button = (name: string, repeats?: string) => {
   const made = document.createElement('button');
   made.textContent = name;
-  made.toggleAttribute('data-press-repeats', repeats);
+  if (repeats !== undefined) {
+    made.dataset.pressRepeats = repeats;
+  }
+
   page.append(made);
   const heard = vi.fn();
   for (const type of ['pointerdown', 'click']) {
@@ -33,10 +36,15 @@ const button = (name: string, repeats = false) => {
   return { made, heard };
 };
 
-const press = (on: Element, at: number, x = 100): void => {
+const press = (on: Element, at: number, x = 100, to = x): void => {
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
     const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent;
-    const event = new Kind(type, { bubbles: true, cancelable: true, clientX: x, detail: 1 });
+    const event = new Kind(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: /up|click/.test(type) ? to : x,
+      detail: 1,
+    });
     Object.defineProperty(event, 'timeStamp', { value: at });
     on.dispatchEvent(event);
   }
@@ -72,8 +80,8 @@ it('hears a second press on what stays, and one beside it, and what a key or a s
 });
 
 it('hears each press on the crosses that follow one another into one place', () => {
-  const first = button('Close one', true);
-  const next = button('Close two', true);
+  const first = button('Close one', 'tab');
+  const next = button('Close two', 'tab');
   press(first.made, 1000);
   first.made.remove();
   under = next.made;
@@ -81,31 +89,33 @@ it('hears each press on the crosses that follow one another into one place', () 
   expect(next.heard).toHaveBeenCalledTimes(2);
 });
 
-it('hears each press on a control that is drawn anew in its place: the same one, with the same name', () => {
-  const first = button('Split terminal');
-  const next = button('Split terminal');
+it('does not hear a second press on another one that only has the same name, or another mark', () => {
+  const first = button('Next');
+  const writes = button('Next');
   press(first.made, 1000);
-  under = next.made;
-  press(next.made, 1100);
-  expect(next.heard).toHaveBeenCalledTimes(2);
+  first.made.remove();
+  under = writes.made;
+  press(writes.made, 1100);
+  expect(writes.heard).not.toHaveBeenCalled();
+
+  const cross = button('Close', 'tab');
+  const split = button('Split terminal', 'split');
+  press(cross.made, 3000);
+  under = split.made;
+  press(split.made, 3100);
+  expect(split.heard).not.toHaveBeenCalled();
+  const again = button('Split terminal', 'split');
+  press(split.made, 5000);
+  under = again.made;
+  press(again.made, 5100);
+  expect(again.heard).toHaveBeenCalledTimes(2);
 });
 
-it('does not hear it on one of the same name that the first press opened over it, or that destroys', () => {
-  const first = button('Delete');
-  const asked = button('Delete');
-  const dialog = document.createElement('dialog');
-  dialog.append(asked.made);
-  page.append(dialog);
-  press(first.made, 1000);
-  under = asked.made;
-  press(asked.made, 1100);
-  expect(asked.heard).not.toHaveBeenCalled();
-
-  const armed = button('Remove');
-  const sure = button('Remove');
-  sure.made.dataset.ovTone = 'danger';
-  press(armed.made, 3000);
-  under = sure.made;
-  press(sure.made, 3100);
-  expect(sure.heard).not.toHaveBeenCalled();
+it('hears a press where a drag began a moment ago', () => {
+  const dragged = button('Page 1');
+  const now = button('Page 2');
+  press(dragged.made, 1000, 100, 300);
+  under = now.made;
+  press(now.made, 1200);
+  expect(now.heard).toHaveBeenCalledTimes(2);
 });

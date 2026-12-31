@@ -4,14 +4,17 @@ const NEAR = 5;
 /** What a person presses. Text and room inside one are the same thing, and a row of a table is one too. */
 const CONTROL =
   'a[href], button, input, select, textarea, summary, label, tr, [tabindex], [role="button"], [role="link"], [role="tab"], [role="option"], [role="treeitem"], [role^="menuitem"]';
-/** On a control that is pressed several times in one place, each time for the next of its kind, which moves there: a tab's cross. */
 const REPEATS = 'data-press-repeats';
-
-/** What opens over the rest: a control in one that the first press opened is another control, whatever its name. */
-const OVER = 'dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [popover]';
-
-/** What a control is to a person: what it is called, what it is, and what it stands in. */
-type Face = { readonly name: string; readonly kind: string; readonly over: Element | null };
+/**
+ * What is pressed several times in one place although it is another element each time, and what is said on it. Only the author of a control knows this: two that have the same name can do another thing (a Next, and a Next that writes), so no other
+ * is ever taken for the one before. What stays the same element (`+`, Back, a stepper, the next match) needs no mark.
+ *
+ * - `tab`, `session`: the cross of one that closes, and of the next, which moves there.
+ * - `split`: Split terminal, of the pane that the first press made.
+ */
+export const pressRepeats = (as: 'tab' | 'session' | 'split'): { readonly [REPEATS]: string } => ({
+  [REPEATS]: as,
+});
 
 type Press = {
   readonly at: number;
@@ -19,33 +22,14 @@ type Press = {
   readonly y: number;
   /** What was pressed first, however many presses came after it. */
   readonly on: Element;
-  readonly face: Face;
 };
 
 const controlOf = (target: EventTarget | null | undefined): Element | undefined =>
   target instanceof Element ? (target.closest(CONTROL) ?? target) : undefined;
 
-const faceOf = (control: Element): Face => ({
-  name: (control.getAttribute('aria-label') ?? control.textContent).trim(),
-  kind: control.getAttribute('role') ?? control.localName,
-  over: control.closest(OVER),
-});
-
-/** Whether a control that is another element is the one that was pressed, drawn anew: a person who presses it twice wants it twice. One that destroys is never taken for it. */
-const isSame = (was: Face, now: Element): boolean => {
-  const { name, kind, over } = faceOf(now);
-  return (
-    name !== '' &&
-    name === was.name &&
-    kind === was.kind &&
-    over === was.over &&
-    now.getAttribute('data-ov-tone') !== 'danger'
-  );
-};
-
 /**
  * A name opens with one press, and many people press twice. What the first press drew, a page or a dialog, can have a control in the place that was pressed, and the second press was never meant for it: it is not heard. A press is the
- * second of a double press where it comes in the time and the place of the first, and what was pressed then is not there any more, nor drawn anew there. Everything else acts: a double press on what stays (a row, a word, a switch), a quick press beside it,
+ * second of a double press where it comes in the time and the place of the first, and what was pressed then is not there any more. Everything else acts: a double press on what stays (a row, a word, a switch), a quick press beside it,
  * and every key. Returns the way to stop.
  */
 export function guardDoublePress(win: Window): () => void {
@@ -58,8 +42,10 @@ export function guardDoublePress(win: Window): () => void {
     return (
       now !== undefined &&
       now !== press.on &&
-      !isSame(press.face, target) &&
-      !(press.on.hasAttribute(REPEATS) && target.hasAttribute(REPEATS))
+      !(
+        press.on.hasAttribute(REPEATS) &&
+        press.on.getAttribute(REPEATS) === target.getAttribute(REPEATS)
+      )
     );
   };
 
@@ -85,15 +71,22 @@ export function guardDoublePress(win: Window): () => void {
       at - first.at < TIME &&
       Math.hypot(x - first.x, y - first.y) <= NEAR &&
       isReplaced(first, target);
-    const { on, face } =
-      isDropped && first !== undefined ? first : { on: target, face: faceOf(target) };
-    first = { at, x, y, on, face };
+    first = { at, x, y, on: isDropped && first !== undefined ? first.on : target };
     if (isDropped) {
       drop(event);
     }
   };
 
   const rest = (event: MouseEvent): void => {
+    // One that went somewhere was a drag and no first press: the next one is its own, where it began too.
+    if (
+      event.type === 'pointerup' &&
+      first !== undefined &&
+      Math.hypot(event.clientX - first.x, event.clientY - first.y) > NEAR
+    ) {
+      first = undefined;
+    }
+
     // A click that a key or a script makes has no press before it.
     if (isDropped && (event.type !== 'click' || event.detail > 0)) {
       drop(event);
