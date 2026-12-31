@@ -11632,13 +11632,19 @@ async function checkSession(browser, getHost, restart, engine) {
     ['Seam Fixture'],
     `${engine}: choosing the first tab makes its plugin current again`,
   );
+  // The disk has to hold the first tab before the second is chosen: it held the second already, and would say so at once.
+  const onDisk = async () =>
+    JSON.parse(await readFile(path.join(stateRoot(work), 'windows.json'), 'utf8')).states?.main
+      ?.session;
+  await until(
+    'the first tab on disk',
+    onDisk,
+    (text) => typeof text === 'string' && JSON.parse(text)?.tabs?.active === saved.tabs.tabs[0]?.id,
+  );
   await strip(page).getByRole('tab').nth(1).click();
   await page.getByRole('alert').waitFor();
 
   // The app's restart: the host is stopped (the window service writes `windows.json` into the state root) and started again over the same state root, and a new page finds the window as it was left.
-  const onDisk = async () =>
-    JSON.parse(await readFile(path.join(stateRoot(work), 'windows.json'), 'utf8')).states?.main
-      ?.session;
   await until(
     'the session on disk',
     onDisk,
