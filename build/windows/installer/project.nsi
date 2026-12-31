@@ -2,10 +2,12 @@
 #
 # Omniview updates itself by renaming Omniview.exe aside and moving the new
 # executable into the same folder without elevation, so the installer puts it in
-# a folder the user owns (%LOCALAPPDATA%\Programs\Omniview) and never asks for admin.
+# a folder the user owns (%LOCALAPPDATA%\Programs\<name>) and never asks for admin.
+# <name> is "Omniview", or "Omniview (<channel>)" for a feature channel, which
+# installs beside it.
 #
 # Build it with build/windows/installer/build-installer.sh, which supplies:
-#   makensis -WX -DOMNIVIEW_EXE=<Omniview.exe> -DOMNIVIEW_VERSION=<version> \
+#   makensis -WX -DOMNIVIEW_EXE=<Omniview.exe> -DOMNIVIEW_NAME=<name> -DOMNIVIEW_VERSION=<version> \
 #     -DOMNIVIEW_FILE_VERSION=<a.b.c.d> -DWEBVIEW2_BOOTSTRAPPER=<MicrosoftEdgeWebview2Setup.exe> \
 #     -DOUTFILE=<setup.exe> build/windows/installer/project.nsi
 
@@ -13,12 +15,12 @@ Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
 
-!ifndef OMNIVIEW_EXE | OMNIVIEW_VERSION | OMNIVIEW_FILE_VERSION | WEBVIEW2_BOOTSTRAPPER | OUTFILE
-  !error "Define OMNIVIEW_EXE, OMNIVIEW_VERSION, OMNIVIEW_FILE_VERSION, WEBVIEW2_BOOTSTRAPPER and OUTFILE"
+!ifndef OMNIVIEW_EXE | OMNIVIEW_NAME | OMNIVIEW_VERSION | OMNIVIEW_FILE_VERSION | WEBVIEW2_BOOTSTRAPPER | OUTFILE
+  !error "Define OMNIVIEW_EXE, OMNIVIEW_NAME, OMNIVIEW_VERSION, OMNIVIEW_FILE_VERSION, WEBVIEW2_BOOTSTRAPPER and OUTFILE"
 !endif
 
-!define INSTALL_DIR "$LOCALAPPDATA\Programs\Omniview"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Omniview"
+!define INSTALL_DIR "$LOCALAPPDATA\Programs\${OMNIVIEW_NAME}"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OMNIVIEW_NAME}"
 !define WEBVIEW2_CLIENT "Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 !include "MUI2.nsh"
@@ -27,16 +29,16 @@ SetCompressor /SOLID lzma
 !include "WinVer.nsh"
 !include "x64.nsh"
 
-Name "Omniview"
+Name "${OMNIVIEW_NAME}"
 OutFile "${OUTFILE}"
 RequestExecutionLevel user
 
 VIProductVersion "${OMNIVIEW_FILE_VERSION}"
 VIFileVersion "${OMNIVIEW_FILE_VERSION}"
-VIAddVersionKey "ProductName" "Omniview"
+VIAddVersionKey "ProductName" "${OMNIVIEW_NAME}"
 VIAddVersionKey "CompanyName" "Omniview"
 VIAddVersionKey "LegalCopyright" "(c) Omniview"
-VIAddVersionKey "FileDescription" "Omniview Setup"
+VIAddVersionKey "FileDescription" "${OMNIVIEW_NAME} Setup"
 VIAddVersionKey "ProductVersion" "${OMNIVIEW_VERSION}"
 VIAddVersionKey "FileVersion" "${OMNIVIEW_VERSION}"
 
@@ -44,7 +46,7 @@ VIAddVersionKey "FileVersion" "${OMNIVIEW_VERSION}"
 !define MUI_UNICON "../icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\Omniview.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Run Omniview"
+!define MUI_FINISHPAGE_RUN_TEXT "Run ${OMNIVIEW_NAME}"
 
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -104,10 +106,10 @@ Section "Omniview"
 
   # Omniview.exe carries no icon resource and the updater replaces it, so the
   # shortcut and the uninstall entry take the icon from uninstall.exe.
-  CreateShortcut "$SMPROGRAMS\Omniview.lnk" "$INSTDIR\Omniview.exe" "" "$INSTDIR\uninstall.exe" 0
+  CreateShortcut "$SMPROGRAMS\${OMNIVIEW_NAME}.lnk" "$INSTDIR\Omniview.exe" "" "$INSTDIR\uninstall.exe" 0
 
   # No DisplayVersion: the updater replaces Omniview.exe, so a version written here would go stale.
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Omniview"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${OMNIVIEW_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Omniview"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\uninstall.exe,0"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
@@ -133,11 +135,11 @@ Section "Uninstall"
   ClearErrors
   Delete "$INSTDIR\Omniview.exe"
   ${If} ${Errors}
-    MessageBox MB_OK|MB_ICONSTOP "Close Omniview, then uninstall again." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Close ${OMNIVIEW_NAME}, then uninstall again." /SD IDOK
     SetErrorLevel 67
     Abort
   ${EndIf}
   RMDir /r "$INSTDIR"
-  Delete "$SMPROGRAMS\Omniview.lnk"
+  Delete "$SMPROGRAMS\${OMNIVIEW_NAME}.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
 SectionEnd

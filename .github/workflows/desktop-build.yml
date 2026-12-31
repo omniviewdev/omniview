@@ -579,12 +579,19 @@ jobs:
           choco install nsis --no-progress -y
           Add-Content -Path $env:GITHUB_PATH -Value "${env:ProgramFiles(x86)}\NSIS"
 
+      # A feature channel's setup installs beside the app, under the channel's name; stable and nightly install as Omniview.
+      # The second setup, of the other kind, is for the smoke test alone and is not uploaded.
       - name: Build setup
         shell: bash
-        run: bash build/windows/installer/build-installer.sh "bin/Omniview_${{ inputs.version }}_windows_amd64.exe" "${{ inputs.version }}" bin
+        run: |
+          exe="bin/Omniview_${BUILD_VERSION}_windows_amd64.exe"
+          bash build/windows/installer/build-installer.sh "$exe" "$BUILD_VERSION" bin "$CHANNEL"
+          case "$CHANNEL" in feature-*) beside=stable ;; *) beside=feature-smoke ;; esac
+          bash build/windows/installer/build-installer.sh "$exe" "$BUILD_VERSION" bin/beside "$beside"
+          echo "BESIDE_CHANNEL=$beside" >> "$GITHUB_ENV"
 
       - name: Smoke-test setup
-        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe" -ExpectedExe "bin/Omniview_${{ inputs.version }}_windows_amd64.exe"
+        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_${{ inputs.version }}_windows_amd64_setup.exe" -ExpectedExe "bin/Omniview_${{ inputs.version }}_windows_amd64.exe" -Channel $env:CHANNEL -BesideSetup "bin/beside/Omniview_${{ inputs.version }}_windows_amd64_setup.exe" -BesideChannel $env:BESIDE_CHANNEL
 
       # The updater installs the bare .exe; the setup is published for download, to the update service and GitHub Releases.
       - name: Upload artifact
