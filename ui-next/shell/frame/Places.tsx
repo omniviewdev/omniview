@@ -31,7 +31,7 @@ import { worstOf } from './marks';
 import type { Place, PlaceMark, PlacesSource, PlaceUnit } from './types';
 import { useSlide } from './useSlide';
 import { useTextWidth, useWindowControls, useWindowWidth } from './useRoom';
-import { inPage } from '../tabs/pageFocus';
+import { focusShownPage, inPage } from '../tabs/pageFocus';
 
 // The metrics of the row, which the stylesheet draws and the fit counts with.
 const NARROW = 1100;
@@ -109,8 +109,15 @@ const saidOf = ({ name, full = name, app, word, mark }: Place): readonly string[
 ];
 
 /** A press of the main button of a mouse acts at once, as on a tab; a touch and the keyboard act on the click. */
-function usePress(act: () => void) {
+function usePress(choose: () => void, chosen: boolean) {
   const pressed = useRef(false);
+  const act = () => {
+    choose();
+    // No page comes that would take the keyboard.
+    if (chosen) {
+      focusShownPage();
+    }
+  };
   return {
     onPointerDown: (event: React.PointerEvent) => {
       pressed.current =
@@ -163,7 +170,7 @@ function Chip({
 }) {
   const press = usePress(() => {
     onChoose(place.id);
-  });
+  }, chosen);
   return (
     <button
       type="button"
@@ -362,7 +369,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   const which = JSON.stringify(
     units.map(({ id, places: of }) => [id, of.map((place) => place.id)]),
   );
-  const home = usePress(places.home);
+  const home = usePress(places.home, chosen === undefined);
   const ways = useMenu(homeMenu);
   const shown = units.filter(({ id }) => !fit.gone.has(id));
   const gone = units.filter(({ id }) => fit.gone.has(id));

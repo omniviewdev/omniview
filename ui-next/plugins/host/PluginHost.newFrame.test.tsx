@@ -153,6 +153,16 @@ describe('the window with its new frame', () => {
     });
   });
 
+  it('gives the keyboard to the page of the place that is on screen when it is pressed again', async () => {
+    const { user } = await mount(TABS);
+    const inPage = () => document.activeElement?.closest('[data-shell-region="island"]');
+    await user.click(place('prod-eu'));
+    expect(inPage()).not.toBeNull();
+    await user.click(place('Home'));
+    await user.click(place('Home'));
+    expect(inPage()).not.toBeNull();
+  });
+
   it('gives the keyboard to the page once the last tab of the window was closed in the list of all tabs', async () => {
     // jsdom does not apply the browser's `:popover-open` display rule, and what is not shown takes no focus.
     const shown = document.createElement('style');
