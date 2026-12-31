@@ -13,6 +13,8 @@ type Places = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly here: () => string;
   readonly has: (id: string) => boolean;
+  readonly maybe?: () => string;
+  readonly all: ReadonlyArray<() => string>;
   readonly several?: { readonly label: () => string };
   readonly rows: Readonly<Record<string, { readonly label: () => string }>>;
 };
@@ -81,6 +83,20 @@ test('a store that is asked by a name in brackets is reported', () => {
   );
 });
 
+test('a store that is asked by a call that is wrapped, or by a name that is put together, is reported', () => {
+  assert.deepEqual(
+    reported(`export function Part({ places, open }: { places: Places; open: boolean }) {
+      const name = 'here';
+      const maybe = places.maybe!();
+      const at = (places.here)();
+      const known = open ? places[name]() : '';
+      const first = open ? places.all[0]!() : '';
+      return <p title={maybe} lang={at}>{known}{first}</p>;
+    }`),
+    ['places.maybe!()', '(places.here)()', 'places[name]()', 'places.all[0]!()'],
+  );
+});
+
 test('a part of a store that is found by its key is reported', () => {
   assert.deepEqual(
     reported(`export function Part({ places, id }: { places: Places; id: string }) {
@@ -96,7 +112,7 @@ test('a store whose type is not known ends the run: it could be any object', () 
       reported(
         'export function Part({ places }: { places: any }) {\n  return <p>{places.here()}</p>;\n}',
       ),
-    /Part\.tsx:\d+ `places` has no type/,
+    /Part\.tsx:\d+ `places` is `any`, .*: give it a type\.$/,
   );
 });
 

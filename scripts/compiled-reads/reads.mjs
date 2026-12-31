@@ -4,8 +4,9 @@
 // The components and hooks are compiled as the app's build compiles them (vite.config.ts), and each call that the compiler keeps is looked up in the source with its types. A call is reported when it is made on an object that can be followed, or on a part of
 // one: its type has a `subscribe`. What `useSyncExternalStore` reads is not kept this way, and a component with 'use no memo' is not compiled, so neither is reported.
 //
-// NOT SEEN: a function that reads the store and is called by its name, one of the component (`const at = () => places.here(); at()`) as well as one that is handed the store; a method taken off the store (`const { here } = places`, `ids.filter(places.has)`); and
-// an object whose type does not say that it can be followed, by `subscribe` and no other name (`follow`, `onListed`), in every member where it is a union.
+// NOT SEEN: a function that reads the store and is called by its name, one of the component (`const at = () => places.here(); at()`) as well as one that is handed the store; a method taken off the store (`const { here } = places`,
+// `ids.filter(places.has)`) or called through a cast (`(places.here as Read)()`); a template or a function that is called where it is written (places.here`…`, `(() => places.here())()`); and an object whose type does not say that it can be followed,
+// by `subscribe` and no other name (`follow`, `onListed`), in every member where it is a union.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,14 +33,16 @@ function nodeAt(source, start, end) {
   return found;
 }
 
-/** The name of the method that is called, also in brackets: undefined where it is known only as the app runs (`store[name]()`). */
-const nameOf = ({ expression }) =>
-  ts.isPropertyAccessExpression(expression)
-    ? expression.name.text
-    : ts.isElementAccessExpression(expression) &&
-        ts.isStringLiteralLike(expression.argumentExpression)
-      ? expression.argumentExpression.text
-      : undefined;
+/** What is called, without what only its type needs: `store.read` of `store.read!()` and `(store.read)()`. */
+const calleeOf = (call) => ts.skipOuterExpressions(call.expression);
+/** The name of the method that is called, also in brackets: undefined where the source does not spell it (`store[name]()`). */
+const nameOf = (call) => {
+  const callee = calleeOf(call);
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+  return ts.isElementAccessExpression(callee) && ts.isStringLiteralLike(callee.argumentExpression)
+    ? callee.argumentExpression.text
+    : undefined;
+};
 
 const AT_ONCE = new Set(
   'map flatMap filter find findIndex findLast findLastIndex some every reduce reduceRight sort toSorted forEach'.split(
@@ -69,18 +72,18 @@ const placeOf = (source, node) =>
 
 /** Whether what a call is made on, or what holds that, can be followed. */
 function isFollowed(checker, call) {
-  let at = call.expression;
-  while (isMember(at) || ts.isNonNullExpression(at)) {
-    at = at.expression;
-    const type = checker.getNonNullableType(checker.getTypeAtLocation(at));
+  let at = calleeOf(call);
+  while (isMember(at)) {
+    const type = checker.getNonNullableType(checker.getTypeAtLocation(at.expression));
     if (type.flags & ts.TypeFlags.Any) {
       const source = call.getSourceFile();
       throw new Error(
-        `${path.basename(source.fileName)}:${placeOf(source, at)} \`${inline(at.getText(source))}\` has no type, so nobody can tell whether it is a store: are the packages built (\`task packages\`)?`,
+        `${path.basename(source.fileName)}:${placeOf(source, at.expression)} \`${inline(at.expression.getText(source))}\` is \`any\`, so nobody can tell whether it is a store: give it a type.`,
       );
     }
 
     if (type.getProperty('subscribe')) return true;
+    at = ts.skipOuterExpressions(at.expression);
   }
   return false;
 }
@@ -120,15 +123,15 @@ export function keptReads(program, files, root = REPO) {
               throw new Error(
                 `${file}:${node.loc.start.line} a call of \`${name ?? 'a member'}\` is not found in the source.`,
               );
-            // A call in `a ? b : c` or `a ?? b` has the place of the whole expression.
+            // A call in `a ? b : c` or `a ?? b` has the place of the whole expression. The compiler may know a name that the source does not spell.
             const calls = ts.isCallExpression(at)
               ? [at]
-              : callsOf(at).filter((call) => isMember(call.expression) && nameOf(call) === name);
+              : callsOf(at).filter((call) => [name, undefined].includes(nameOf(call)));
             for (const call of calls.flatMap((each) => [
               each,
               ...(runsAtOnce(each) ? each.arguments.flatMap(callsOf) : []),
             ]))
-              if (isMember(call.expression) && isFollowed(checker, call)) kept.add(call);
+              if (isFollowed(checker, call)) kept.add(call);
           },
         });
       },

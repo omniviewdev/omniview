@@ -1403,6 +1403,60 @@ describe('registry', () => {
     },
   );
 
+  it('says of a plugin beside the shown one that a newer release is out, as soon as its copy comes from that registry', async () => {
+    const configured = (id: string, builtin: boolean) => ({
+      id,
+      name: id,
+      url: `https://${id}.example`,
+      publicKey: '',
+      hasToken: false,
+      builtin,
+      source: id,
+    });
+    const installed = (plugin: string, id: string) =>
+      inventoryEntry(plugin, {
+        metadata: { version: '1.0.0' },
+        archiveProvenance: {
+          kind: 'registry',
+          registryID: id,
+          registryURL: `https://${id}.example`,
+        },
+      });
+    const newer = 'Newer release published';
+    const client = registryFixture({
+      catalog: async () => [catalogEntry('alpha'), catalogEntry('berry')],
+    });
+    // Alpha comes first in the list, so it is the one that is shown.
+    const { h } = await mount([installed('alpha', 'one'), installed('berry', 'two')], {
+      entries: [ALPHA_ENTRY, { ...ALPHA_ENTRY, id: 'berry' }],
+      registry: client,
+      registries: {
+        list: async () => ({
+          registries: [configured('one', true), configured('two', false)],
+          canStoreTokens: true,
+          shared: { registry: null, username: '', signIn: null, unavailable: '', message: '' },
+        }),
+        client: (registry) => ({ ...client, registry }),
+      },
+    });
+    await waitFor(() => {
+      expect(rowOf('Alpha')).toHaveTextContent(newer);
+    });
+    expect(rowOf('Berry')).not.toHaveTextContent(newer);
+
+    for (const [id, said] of [
+      ['one', true],
+      ['two', false],
+    ] as const) {
+      h.list.current = [installed('alpha', 'one'), installed('berry', id)];
+      await act(async () => {
+        h.events.emit('plugin/inventory_changed', { pluginID: 'berry' });
+        await settle();
+      });
+      expect(rowOf('Berry').textContent.includes(newer)).toBe(said);
+    }
+  });
+
   it('says that the registry a plugin came from is not set up here', async () => {
     const archiveProvenance = {
       kind: 'registry' as const,
