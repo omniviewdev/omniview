@@ -80,3 +80,32 @@ it('hears each press on the crosses that follow one another into one place', () 
   press(next.made, 1100);
   expect(next.heard).toHaveBeenCalledTimes(2);
 });
+
+it('hears each press on a control that is drawn anew in its place: the same one, with the same name', () => {
+  const first = button('Split terminal');
+  const next = button('Split terminal');
+  press(first.made, 1000);
+  under = next.made;
+  press(next.made, 1100);
+  expect(next.heard).toHaveBeenCalledTimes(2);
+});
+
+it('does not hear it on one of the same name that the first press opened over it, or that destroys', () => {
+  const first = button('Delete');
+  const asked = button('Delete');
+  const dialog = document.createElement('dialog');
+  dialog.append(asked.made);
+  page.append(dialog);
+  press(first.made, 1000);
+  under = asked.made;
+  press(asked.made, 1100);
+  expect(asked.heard).not.toHaveBeenCalled();
+
+  const armed = button('Remove');
+  const sure = button('Remove');
+  sure.made.dataset.ovTone = 'danger';
+  press(armed.made, 3000);
+  under = sure.made;
+  press(sure.made, 3100);
+  expect(sure.heard).not.toHaveBeenCalled();
+});
