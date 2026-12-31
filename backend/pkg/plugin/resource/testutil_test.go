@@ -672,6 +672,15 @@ func TestRecordingEmitter_Reset(t *testing.T) {
 // Test helpers
 // ============================================================================
 
+// logTo has the controller and each of its modules log there: every one of them has the logger itself.
+func logTo(ctrl *controller, logger logging.Logger) {
+	ctrl.logger = logger
+	ctrl.generations.logger = logger
+	ctrl.connectionBook.logger = logger
+	ctrl.connectionTargets.logger = logger
+	ctrl.connectionLife.logger = logger
+}
+
 // newJoinedController is a controller with its modules and nothing else of what NewController makes. A test fills the modules after this:
 // joining makes each of them anew.
 func newJoinedController() *controller {

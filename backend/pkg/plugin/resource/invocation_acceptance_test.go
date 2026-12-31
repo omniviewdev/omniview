@@ -549,7 +549,7 @@ func TestConnectionStateAggregateCancellationStopsNativeRead(t *testing.T) {
 func TestConnectionStateAggregateLeavesOutAPluginThatIsGone(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	sink, logger := recordingLogger()
-	ctrl.logger = logger
+	logTo(ctrl, logger)
 	registerMockPlugin(ctrl, "p1", &mockProvider{})
 	ctrl.connections["p1"] = []types.Connection{{ID: "conn"}}
 	ctrl.connections["missing"] = []types.Connection{{ID: "conn"}}

@@ -46,7 +46,7 @@ func newApplyFixture(t *testing.T) *applyFixture {
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
 	f := &applyFixture{ctrl: ctrl, provider: finiteTestProvider("native"), approve: true, logs: &logtest.RecordingSink{}}
-	ctrl.logger = logging.New(logging.Config{Backend: logging.NewSinkBackend(f.logs), Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(ctrl, logging.New(logging.Config{Backend: logging.NewSinkBackend(f.logs), Level: logging.NewLevelController(logging.LevelDebug)}))
 	f.activity = newTestActionRecorder(t, ctrl)
 	f.history = observeDeleteHistory(ctrl, f.activity)
 	ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(_ context.Context, confirmation access.Confirmation) (bool, error) {

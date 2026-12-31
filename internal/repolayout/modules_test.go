@@ -24,6 +24,8 @@ type moduleRules struct {
 	roots []string
 	// modules stand in the order in which they may name each other: each only those before it.
 	modules []moduleSize
+	// anyAllowed are the types that may hold a value of any type, because it comes from outside the host and cannot be the root.
+	anyAllowed []string
 	// interfaces are the methods of each interface that a module can reach.
 	interfaces map[string]int
 	// assertions are the type assertions that the methods of a module make, by method.
@@ -83,11 +85,11 @@ func TestModulesAreClosedCatchesEachWayRound(t *testing.T) {
 
 		"an interface without a name, one type away": {
 			"type connectionLooks struct{ all interface{ ServiceShutdown() error } }",
-			"connectionLooks has an interface without a name or without a method, which could hold the root: name what it is used for",
+			"connectionLooks has an interface without a name or without a method, which could hold the root: name what it is used for, or list the type in anyAllowed",
 		},
 		"a field of any type, one type away": {
 			"type connectionLooks struct{ all any }",
-			"connectionLooks has an interface without a name or without a method, which could hold the root: name what it is used for",
+			"connectionLooks has an interface without a name or without a method, which could hold the root: name what it is used for, or list the type in anyAllowed",
 		},
 		"an assertion of what is behind an interface": {
 			"func (b *connectionBook) tried() { _ = b.history().(*GraphIngest).ctrl }",
@@ -149,8 +151,10 @@ func TestModulesAreClosedCatchesAnEntryForNothing(t *testing.T) {
 	rules := resourceModules()
 	rules.holders, rules.takers = append(rules.holders, "gone"), append(rules.takers, "gone")
 	rules.interfaces["connectionHistory"]++
+	rules.anyAllowed = append(rules.anyAllowed, "gone")
 	faults := rules.faults(readPackage(t, filepath.Join("..", "..", rules.dir)))
 	want := []string{
+		"gone holds no value of any type any more: take it off anyAllowed",
 		"interface connectionHistory, which a module can reach, has 2 methods, its entry says 3. List it if it has only what the module uses",
 		"gone no longer holds the root: take it off the list",
 		"gone no longer takes or answers the root: take it off the list",
@@ -210,9 +214,16 @@ func (rules moduleRules) interfaceFaults(pkg sourcePackage) []string {
 			if is {
 				methods[name] = pkg.methodsOf(name, map[string]bool{})
 			}
-			if is && methods[name] == 0 || !is && slices.Contains(typeNames(declared), "any") {
-				faults = append(faults, name+" has an interface without a name or without a method, which could hold the root: name what it is used for")
+			anyValue := slices.Contains(typeNames(declared), "any") && !slices.Contains(rules.anyAllowed, name)
+			if is && methods[name] == 0 || !is && anyValue {
+				faults = append(faults, name+" has an interface without a name or without a method, which could hold the root: name what it is used for, "+
+					"or list the type in anyAllowed if the value comes from outside the host")
 			}
+		}
+	}
+	for _, name := range rules.anyAllowed {
+		if !slices.ContainsFunc(pkg.types[name], func(declared ast.Expr) bool { return slices.Contains(typeNames(declared), "any") }) {
+			faults = append(faults, name+" holds no value of any type any more: take it off anyAllowed")
 		}
 	}
 	return append(faults, changedCounts(

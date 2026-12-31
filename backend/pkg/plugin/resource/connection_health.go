@@ -141,7 +141,7 @@ func (e *healthEntry) wait(read bool) time.Duration {
 func (e *healthEntry) needsPerson() bool { return e.refusals >= healthFailuresShown }
 
 // arm schedules the entry's next check. The caller holds m.mu, and asked before whether a window reads the connection.
-func (c *controller) healthArm(key healthKey, entry *healthEntry, read bool) {
+func (l *connectionLife) healthArm(key healthKey, entry *healthEntry, read bool) {
 	if entry.needsPerson() {
 		if entry.stop != nil {
 			entry.stop()
@@ -149,26 +149,26 @@ func (c *controller) healthArm(key healthKey, entry *healthEntry, read bool) {
 		}
 		return
 	}
-	c.healthArmAfter(key, entry, entry.wait(read))
+	l.healthArmAfter(key, entry, entry.wait(read))
 }
 
-func (c *controller) healthArmAfter(key healthKey, entry *healthEntry, wait time.Duration) {
+func (l *connectionLife) healthArmAfter(key healthKey, entry *healthEntry, wait time.Duration) {
 	if entry.stop != nil {
 		entry.stop()
 	}
-	m := &c.health
+	m := &l.connectionBook.health
 	m.seq++
 	token := m.seq
 	entry.token = token
 	entry.due = m.clock().Add(wait)
-	entry.stop = m.schedule(wait, func() { c.healthProbe(key, token) })
+	entry.stop = m.schedule(wait, func() { l.healthProbe(key, token) })
 }
 
 // healthSooner brings the next check of a connection that is healthy, or that fails, forward to be made after wait, unless one runs
 // or is due by then. The monitor's lock is the last that it takes, so a source calls it under its own.
-func (c *controller) healthSooner(pluginID, connectionID string, failing bool, wait func(entry *healthEntry, now time.Time) time.Duration) {
+func (l *connectionLife) healthSooner(pluginID, connectionID string, failing bool, wait func(entry *healthEntry, now time.Time) time.Duration) {
 	key := healthKey{pluginID, connectionID}
-	m := &c.health
+	m := &l.connectionBook.health
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	entry := m.entries[key]
@@ -177,14 +177,14 @@ func (c *controller) healthSooner(pluginID, connectionID string, failing bool, w
 	}
 	now := m.clock()
 	if after := wait(entry, now); entry.stop == nil || entry.due.After(now.Add(after)) {
-		c.healthArmAfter(key, entry, after)
+		l.healthArmAfter(key, entry, after)
 	}
 }
 
 // healthSuspect says that a source of the connection lost its server: the check that says whether the others did too is made now, and
 // at most once in healthSuspectSpacing, however many sources say so.
-func (c *controller) healthSuspect(pluginID, connectionID string) {
-	c.healthSooner(pluginID, connectionID, false, func(entry *healthEntry, now time.Time) time.Duration {
+func (l *connectionLife) healthSuspect(pluginID, connectionID string) {
+	l.healthSooner(pluginID, connectionID, false, func(entry *healthEntry, now time.Time) time.Duration {
 		entry.suspected = true
 		return max(0, entry.asked.Add(healthSuspectSpacing).Sub(now))
 	})
@@ -192,8 +192,8 @@ func (c *controller) healthSuspect(pluginID, connectionID string) {
 
 // healthReturned says that a source of the connection found its server again: the pages of a connection that fails need not wait for
 // the next check.
-func (c *controller) healthReturned(pluginID, connectionID string) {
-	c.healthSooner(pluginID, connectionID, true, func(entry *healthEntry, now time.Time) time.Duration {
+func (l *connectionLife) healthReturned(pluginID, connectionID string) {
+	l.healthSooner(pluginID, connectionID, true, func(entry *healthEntry, now time.Time) time.Duration {
 		return max(0, entry.asked.Add(healthRetryFirst).Sub(now))
 	})
 }
@@ -210,8 +210,8 @@ func (b *connectionBook) healthShown(pluginID, connectionID string) {
 }
 
 // healthRead says that a window began to show a source of the connection that is kept current.
-func (c *controller) healthRead(pluginID, connectionID string) {
-	c.healthSooner(pluginID, connectionID, false, func(*healthEntry, time.Time) time.Duration { return healthIntervalRead })
+func (l *connectionLife) healthRead(pluginID, connectionID string) {
+	l.healthSooner(pluginID, connectionID, false, func(*healthEntry, time.Time) time.Duration { return healthIntervalRead })
 }
 
 // healthStanding is what the checks of a connection say of it.
@@ -242,10 +242,10 @@ func (b *connectionBook) healthNow(pluginID, connectionID string) healthStanding
 // healthTrack starts watching a connection that a start has just connected. A start joins the plugin's live client and asks
 // nothing of the server, so it proves nothing: a loss the entry holds stays, and the answer says so (the payload to announce
 // instead of CONNECTED), and a check follows after healthRetryFirst. Only a healthy check ends a loss.
-func (c *controller) healthTrack(pluginID, connectionID string) *ConnectionStatusPayload {
+func (l *connectionLife) healthTrack(pluginID, connectionID string) *ConnectionStatusPayload {
 	key := healthKey{pluginID, connectionID}
-	read := c.sources.followedByWindow(pluginID, connectionID)
-	m := &c.health
+	read := l.sources().followedByWindow(pluginID, connectionID)
+	m := &l.connectionBook.health
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.entries == nil {
@@ -260,7 +260,7 @@ func (c *controller) healthTrack(pluginID, connectionID string) *ConnectionStatu
 	if entry.failures > 0 || entry.lost != nil {
 		if !entry.inFlight {
 			entry.failures = max(entry.failures, 1)
-			c.healthArmAfter(key, entry, healthRetryFirst)
+			l.healthArmAfter(key, entry, healthRetryFirst)
 		}
 		if entry.lost != nil {
 			since := entry.since
@@ -270,7 +270,7 @@ func (c *controller) healthTrack(pluginID, connectionID string) *ConnectionStatu
 		}
 		return nil
 	}
-	c.healthArm(key, entry, read)
+	l.healthArm(key, entry, read)
 	return nil
 }
 
@@ -322,19 +322,19 @@ const (
 )
 
 // LoginPending says that a connection waits for its login: it is started, or its start waits for it or gave up while the login goes on.
-func (c *controller) LoginPending(pluginID, connectionID string) bool {
-	if c.startWaitsForLogin(pluginID, connectionID) {
+func (l *connectionLife) LoginPending(pluginID, connectionID string) bool {
+	if l.startWaitsForLogin(pluginID, connectionID) {
 		return true
 	}
-	c.connsMu.RLock()
-	failure := c.startFailures[pluginID][connectionID]
-	c.connsMu.RUnlock()
+	l.connectionBook.connsMu.RLock()
+	failure := l.connectionBook.startFailures[pluginID][connectionID]
+	l.connectionBook.connsMu.RUnlock()
 	if failure != nil {
 		return failure.Code == applyConflictCode
 	}
-	c.health.mu.Lock()
-	defer c.health.mu.Unlock()
-	entry := c.health.entries[healthKey{pluginID, connectionID}]
+	l.connectionBook.health.mu.Lock()
+	defer l.connectionBook.health.mu.Unlock()
+	entry := l.connectionBook.health.entries[healthKey{pluginID, connectionID}]
 	return entry != nil && entry.pending == pendingLogin
 }
 
@@ -455,16 +455,16 @@ func (b *connectionBook) duringLogin(key healthKey, status types.ConnectionStatu
 
 // healthProbe is the entry's timer: it asks the plugin, with a deadline, and takes the answer if the entry is still the one
 // that asked.
-func (c *controller) healthProbe(key healthKey, token uint64) {
-	m := &c.health
-	age, changes := c.sources.changedWithin(key.plugin, key.connection, healthIntervalRead)
+func (l *connectionLife) healthProbe(key healthKey, token uint64) {
+	m := &l.connectionBook.health
+	age, changes := l.sources().changedWithin(key.plugin, key.connection, healthIntervalRead)
 	m.mu.Lock()
 	entry := m.entries[key]
 	current := entry != nil && entry.token == token
 	asked := m.clock()
 	if current && changes && entry.failures == 0 && !entry.suspected && asked.Sub(entry.asked) < healthInterval {
 		// The next look is when nothing will have changed for an interval, so that silence is found no later than without the change.
-		c.healthArmAfter(key, entry, min(healthIntervalRead-age, entry.asked.Add(healthInterval).Sub(asked)))
+		l.healthArmAfter(key, entry, min(healthIntervalRead-age, entry.asked.Add(healthInterval).Sub(asked)))
 		current = false
 	}
 	if current {
@@ -474,7 +474,7 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	if !current {
 		return
 	}
-	if !c.connectionStarted(key.plugin, key.connection) {
+	if !l.generations.connectionStarted(key.plugin, key.connection) {
 		m.mu.Lock()
 		if m.entries[key] == entry {
 			if entry.stop != nil {
@@ -489,24 +489,24 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	defer cancel()
 	ctx, end := h3StartOperation(ctx, telemetrykeys.SpanResourceHealthProbe,
 		telemetrykeys.AttrProbeWorkload.String(telemetrykeys.ProbeWorkloadPeriodic))
-	provider, err := c.getLifecycle(ctx, key.plugin)
+	provider, err := l.generations.getLifecycle(ctx, key.plugin)
 	var status types.ConnectionStatus
 	if err == nil {
 		// A check that has waited healthRetryFirst for nothing says so now, and not when it gives up.
-		defer m.schedule(healthRetryFirst, func() { c.healthSilent(key, token) })()
+		defer m.schedule(healthRetryFirst, func() { l.healthSilent(key, token) })()
 		status, err = provider.CheckConnection(ctx, key.connection)
-		c.noteReplaced(key.plugin, key.connection, err)
+		l.connectionTargets.noteReplaced(key.plugin, key.connection, err)
 	}
 	end(&err)
-	finding := healthFindingOf(c.duringLogin(key, status, err))
+	finding := healthFindingOf(l.connectionBook.duringLogin(key, status, err))
 	finding.waited = m.clock().Sub(asked)
-	c.healthObserve(key, token, nil, finding)
+	l.healthObserve(key, token, nil, finding)
 }
 
 // healthSilent tells the sources of the connection that nothing answers, while the check that was asked with token still waits. A server that was as slow to answer the last time is slow,
 // and one of which a row changed since the check began is not silent.
-func (c *controller) healthSilent(key healthKey, token uint64) {
-	m := &c.health
+func (l *connectionLife) healthSilent(key healthKey, token uint64) {
+	m := &l.connectionBook.health
 	m.pub.Lock()
 	defer m.pub.Unlock()
 	m.mu.Lock()
@@ -520,13 +520,13 @@ func (c *controller) healthSilent(key healthKey, token uint64) {
 	if !waiting {
 		return
 	}
-	if _, changed := c.sources.changedWithin(key.plugin, key.connection, waited); changed {
+	if _, changed := l.sources().changedWithin(key.plugin, key.connection, waited); changed {
 		return
 	}
 	m.mu.Lock()
 	entry.told, entry.confirming = true, false
 	m.mu.Unlock()
-	c.sources.connectionHeard(key.plugin, key.connection, false, false, false)
+	l.sources().connectionHeard(key.plugin, key.connection, false, false, false)
 }
 
 // healthAnswered is when something of the connection's server last answered a check, and the zero time where it has no check.
@@ -551,8 +551,8 @@ func (b *connectionBook) healthEntryOf(pluginID, connectionID string) *healthEnt
 
 // loginGoodAgain asks a started connection whose login was refused whether its server takes it now. A check can run a login helper, so agents get one
 // in healthRetryLongest, however often they call. A connection that is not started has nothing to ask with.
-func (c *controller) loginGoodAgain(ctx context.Context, pluginID, connectionID string) bool {
-	m := &c.health
+func (l *connectionLife) loginGoodAgain(ctx context.Context, pluginID, connectionID string) bool {
+	m := &l.connectionBook.health
 	m.mu.Lock()
 	entry, now := m.entries[healthKey{pluginID, connectionID}], m.clock()
 	if entry == nil || now.Sub(entry.looked) < healthRetryLongest {
@@ -561,24 +561,24 @@ func (c *controller) loginGoodAgain(ctx context.Context, pluginID, connectionID 
 	}
 	entry.looked = now
 	m.mu.Unlock()
-	provider, err := c.getLifecycle(ctx, pluginID)
+	provider, err := l.generations.getLifecycle(ctx, pluginID)
 	if err != nil {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, healthProbeTimeout)
 	defer cancel()
 	status, err := provider.CheckConnection(ctx, connectionID)
-	c.healthObserveCheck(pluginID, connectionID, entry, status, err)
-	c.noteReplaced(pluginID, connectionID, err)
+	l.healthObserveCheck(pluginID, connectionID, entry, status, err)
+	l.connectionTargets.noteReplaced(pluginID, connectionID, err)
 	return err == nil && status.Status == types.ConnectionStatusConnected
 }
 
 // healthObserveCheck is a check a window asked for, counted as one sample of the entry it was asked of.
-func (c *controller) healthObserveCheck(pluginID, connectionID string, asked *healthEntry, status types.ConnectionStatus, err error) {
+func (l *connectionLife) healthObserveCheck(pluginID, connectionID string, asked *healthEntry, status types.ConnectionStatus, err error) {
 	if asked == nil {
 		return
 	}
-	c.healthObserve(healthKey{pluginID, connectionID}, 0, asked, healthFindingOf(status, err))
+	l.healthObserve(healthKey{pluginID, connectionID}, 0, asked, healthFindingOf(status, err))
 }
 
 // healthObserve takes one finding. token is the timer's, which a later schedule makes stale; 0 is a sample from a window's check.
@@ -589,25 +589,25 @@ func (c *controller) healthObserveCheck(pluginID, connectionID string, asked *he
 // The sources of the connection are told in the order of the events, before the next sample: that the server does not answer at the
 // second failure in a row, or at the first that waited healthRetryFirst for nothing, and that it answers at the first check that finds so.
 //
-//nolint:gocognit // one switch over the verdicts, with the in-flight rule; splitting it would scatter the lock.
-func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEntry, finding healthFinding) {
+//nolint:gocognit,gocyclo,cyclop,funlen // one switch over the verdicts, with the in-flight rule; splitting it would scatter the lock.
+func (l *connectionLife) healthObserve(key healthKey, token uint64, asked *healthEntry, finding healthFinding) {
 	inventoryChanged, used, renewed := false, false, false
 	defer func() {
 		if renewed {
-			c.proveSignIn(key.plugin, key.connection)
+			l.proveSignIn(key.plugin, key.connection)
 		}
 		if inventoryChanged {
-			c.notifyInventory()
+			l.inventorySubscriptions.notifyInventory()
 		}
 		// Once the monitor's locks are let go.
 		if used {
-			c.askRefused(key.plugin, key.connection, false)
+			l.askRefused(key.plugin, key.connection, false)
 		}
 	}()
-	read := c.sources.followedByWindow(key.plugin, key.connection)
-	_, changed := c.sources.changedWithin(key.plugin, key.connection, finding.waited)
+	read := l.sources().followedByWindow(key.plugin, key.connection)
+	_, changed := l.sources().changedWithin(key.plugin, key.connection, finding.waited)
 	quiet, heard, outage, once := false, false, false, false
-	m := &c.health
+	m := &l.connectionBook.health
 	// Changes and their events are published in the order they were made: the next sample waits until this one's event is out.
 	m.pub.Lock()
 	defer m.pub.Unlock()
@@ -623,7 +623,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 	sample := token == 0 && entry.inFlight
 	arm := func() {
 		if !sample {
-			c.healthArm(key, entry, read)
+			l.healthArm(key, entry, read)
 		}
 	}
 	var announce *ConnectionStatusPayload
@@ -642,7 +642,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 		arm()
 	case healthPending:
 		if !sample {
-			c.healthArmAfter(key, entry, healthRetryFirst)
+			l.healthArmAfter(key, entry, healthRetryFirst)
 		}
 	case healthOK:
 		used = read
@@ -672,7 +672,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 			arm()
 		case !sample:
 			entry.suspected = true
-			c.healthArmAfter(key, entry, healthRetryFirst)
+			l.healthArmAfter(key, entry, healthRetryFirst)
 		}
 	case healthDown:
 		if entry.failures == 0 {
@@ -710,12 +710,12 @@ func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEnt
 	}
 	m.mu.Unlock()
 	if announce != nil {
-		c.emitConnectionStatus(*announce)
+		l.connectionBook.emitConnectionStatus(*announce)
 	}
 	if turned {
-		c.emitConnectionSync(key.plugin) // The windows read their list again. A status would have them drop what they show.
+		l.connectionBook.emitConnectionSync(key.plugin) // The windows read their list again. A status would have them drop what they show.
 	}
 	if quiet || heard {
-		c.sources.connectionHeard(key.plugin, key.connection, heard, outage, once)
+		l.sources().connectionHeard(key.plugin, key.connection, heard, outage, once)
 	}
 }

@@ -320,7 +320,7 @@ func TestALoginIsOverOnceItsStartIsAnswered(t *testing.T) {
 	run := runningStart{waits: &atomic.Bool{}, login: &atomic.Bool{}, answered: &atomic.Bool{}}
 	run.waits.Store(true)
 	run.login.Store(true)
-	ctrl := &controller{}
+	ctrl := newJoinedController()
 	key := connectionCallKey{plugin: "p1", connection: "a"}
 	ctrl.starting.Store(key, run)
 	require.True(t, ctrl.loginOpen("p1", "a"))

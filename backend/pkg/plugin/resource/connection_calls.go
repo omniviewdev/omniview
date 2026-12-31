@@ -405,7 +405,7 @@ func (lock *profileLock) leave(wanted bool) {
 // lock from beginConnectionCall until releaseProfiles, and its connection until
 // end.
 type connectionCall struct {
-	ctrl *controller
+	life *connectionLife
 	key  connectionCallKey
 	// held is the profile lock while the call holds it.
 	held *profileLock
@@ -422,19 +422,19 @@ type connectionCall struct {
 // The returned context is marked with the new call and is the one to hand to the
 // provider. The caller must run end, and should run releaseProfiles before its
 // first plugin call so that the lock is not held across it.
-func (c *controller) beginConnectionCall(
+func (l *connectionLife) beginConnectionCall(
 	ctx context.Context, pluginID, connectionID string,
 ) (context.Context, *connectionCall, error) {
 	key := connectionCallKey{plugin: pluginID, connection: connectionID}
 	inside := insideConnectionCall(ctx)
 	for {
-		lock, err := c.profiles.take(ctx, pluginID)
+		lock, err := l.profiles.take(ctx, pluginID)
 		if err != nil {
 			return ctx, nil, err
 		}
-		wake, answer := c.calls.begin(key, inside)
+		wake, answer := l.calls.begin(key, inside)
 		if answer == verdictProceed {
-			return WithinConnectionCall(ctx, pluginID, connectionID), &connectionCall{ctrl: c, key: key, held: lock}, nil
+			return WithinConnectionCall(ctx, pluginID, connectionID), &connectionCall{life: l, key: key, held: lock}, nil
 		}
 		lock.release()
 		if answer == verdictReentry {
@@ -461,7 +461,7 @@ func (call *connectionCall) releaseProfiles() {
 // from a fully released state.
 func (call *connectionCall) end() {
 	call.releaseProfiles()
-	call.ctrl.calls.end(call.key)
+	call.life.calls.end(call.key)
 }
 
 // lockProfilesQuiescent takes the profile lock of the plugin once no start or
@@ -473,16 +473,16 @@ func (call *connectionCall) end() {
 // wait (see connectionCalls). Every wait ends with ctx, in which case the lock is
 // not held and the place in line is given up. A ctx marked with a registered
 // call of the plugin gets connectionCallReentry instead of a wait for that call.
-func (c *controller) lockProfilesQuiescent(ctx context.Context, pluginID string) (*profileLock, error) {
+func (l *connectionLife) lockProfilesQuiescent(ctx context.Context, pluginID string) (*profileLock, error) {
 	inside := insideConnectionCall(ctx)
 	wait := &transactionWait{plugin: pluginID}
-	defer c.calls.leave(wait)
+	defer l.calls.leave(wait)
 	for {
-		lock, err := c.profiles.take(ctx, pluginID)
+		lock, err := l.profiles.take(ctx, pluginID)
 		if err != nil {
 			return nil, err
 		}
-		wake, answer := c.calls.quiesce(wait, inside)
+		wake, answer := l.calls.quiesce(wait, inside)
 		if answer == verdictProceed {
 			return lock, nil
 		}

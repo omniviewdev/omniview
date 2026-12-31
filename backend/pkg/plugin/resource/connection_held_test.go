@@ -1404,3 +1404,19 @@ func TestTwoPressesAfterAStartThatGaveUpOnALoginBeginOne(t *testing.T) {
 		})
 	}
 }
+
+// The arms that keep views of their own hear of a hold at once, and of one that is taken back: they count what is connected.
+func TestAHoldIsToldToTheViewsOfTheArms(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	told := 0
+	ctrl.viewOwners.join(viewOwnerHooks{connections: func() { told++ }})
+	takeBack := ctrl.HoldConnection("p1", "a")
+	require.Equal(t, 1, told)
+	ctrl.HoldConnection("p1", "a")
+	require.Equal(t, 1, told, "it is held already")
+	takeBack()
+	require.Equal(t, 1, told, "another holds it")
+	ctrl.ReleaseConnection("p1", "a")
+	ctrl.HoldConnection("p1", "a")()
+	require.Equal(t, 3, told)
+}

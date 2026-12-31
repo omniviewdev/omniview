@@ -251,7 +251,7 @@ func TestGraphLiveOfAPluginWithoutRelationshipsSaysTheKindIsOutsideTheGraph(t *t
 func TestGraphLiveLogsTheDeclarationsItLeavesOutOncePerCatalog(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	logs, logger := recordingLogger()
-	ctrl.logger = logger
+	logTo(ctrl, logger)
 	provider := demandOwnershipTestProvider()
 	provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
 		return []resourcev2.RelationshipDescriptor{reachField("other.holds", "native::Peer", "name")}, nil

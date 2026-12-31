@@ -334,6 +334,7 @@ type controller struct {
 	generations
 	connectionBook
 	connectionTargets
+	connectionLife
 	inventorySubscriptions
 	*actions.Hub
 	// ownershipWait is how long a delete's question waits for the ownership walk; zero is [actions.CountWait].
@@ -361,10 +362,6 @@ type controller struct {
 	// across cancellation, action delivery retirement, or graph cleanup.
 	lifecycleMu sync.Mutex
 
-	// profiles orders the profile transactions of each plugin (connection_calls.go).
-	profiles profileLocks
-	// hooks is what native composition installs (connection_change.go).
-	hooks nativeHooks
 	// leftOpen watches the objects that are left open (LeftOpen).
 	leftOpen leftopen.Watcher
 	// connectionRemovedHooks are told of each connection that is removed (OnConnectionRemoved).
@@ -375,21 +372,7 @@ type controller struct {
 	// catalogRetired tells its subscribers of the action catalogs retired for cause (retirement_notifications.go).
 	catalogRetired catalogRetirements
 	// agentStarts are the starts that run for agents (startForAgent).
-	agentStarts agentStarts
-	// comebacks are the connections that are started again with their plugin (connection_comeback.go).
-	comebacks comebacks
-	proofs    signInProofs
-
-	// calls registers connection starts and stops. They run their plugin calls
-	// without the profile lock; see beginConnectionCall.
-	calls connectionCalls
-
-	// held are the connections a person disconnected (connection_held.go).
-	held connectionHolds
-	// expected holds each connection whose start follows and did not begin yet, by its connectionCallKey (ExpectStart).
-	expected sync.Map
-	// starting holds each start that runs (runningStart), by its connectionCallKey.
-	starting            sync.Map
+	agentStarts         agentStarts
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
 
@@ -419,12 +402,7 @@ type controller struct {
 	graphResults  sourceMemberLedger
 
 	onFatalTransport func(string, plugintypes.PluginBackend, func(func()) bool)
-	// background is what the host started by itself (background.go).
-	background    ownedWork
-	pluginStoreFn func(pluginID string) (*appstate.ScopedRoot, error)
-	// lastKnown is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a
-	// leaf lock: take it after pluginsMu and a profile lock, never before them, and never call into the controller while holding it.
-	lastKnown *lastKnownMetadata
+	pluginStoreFn    func(pluginID string) (*appstate.ScopedRoot, error)
 	// schemas is the authoritative schema catalog. Its mutex is a leaf lock:
 	// never call into the controller while holding it.
 	schemas *resourcecatalog.Catalog
@@ -476,7 +454,6 @@ func NewController(
 		autoConnectAttempts: make(map[string]string),
 		actionWarmups:       make(chan struct{}, actionWarmupWorkers),
 		pluginStoreFn:       pluginStoreFn,
-		lastKnown:           newLastKnownMetadata(logger.Named("ResourceController"), pluginStoreFn),
 		schemas:             resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy()),
 		schemaViews:         nil,
 		schemaArm:           nil,

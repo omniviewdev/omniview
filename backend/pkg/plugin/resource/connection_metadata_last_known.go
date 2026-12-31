@@ -94,7 +94,7 @@ type lastKnownLimits struct {
 	pluginBytes int
 }
 
-// lastKnownMetadata is the host's copy of what every plugin's connections last answered. The controller owns one, and every
+// lastKnownMetadata is the host's copy of what every plugin's connections last answered. connectionLife owns one, and every
 // method is safe on a nil receiver, which keeps nothing.
 //
 // Locking: mu is a leaf. It guards the maps and the write bookkeeping and is held for memory only: never across disk I/O, a
@@ -1060,21 +1060,21 @@ func (s *lastKnownMetadata) within(what string, deadline time.Time, f func()) bo
 
 // lastKnownOf is what the host kept for a plugin that supports metadata, read from disk first if this is the first call for it, or
 // nil for a plugin that does not support it, which keeps nothing. Call it with no lock held.
-func (c *controller) lastKnownOf(pluginID string) *lastKnownPlugin {
-	c.pluginsMu.RLock()
-	state := c.plugins[pluginID]
+func (l *connectionLife) lastKnownOf(pluginID string) *lastKnownPlugin {
+	l.generations.pluginsMu.RLock()
+	state := l.generations.plugins[pluginID]
 	supported := state != nil && state.features.Has(resourcev2.FeatureConnectionMetadata)
-	c.pluginsMu.RUnlock()
+	l.generations.pluginsMu.RUnlock()
 	if !supported {
 		return nil
 	}
-	return c.lastKnown.warm(pluginID)
+	return l.lastKnown.warm(pluginID)
 }
 
 // retainLastKnownMetadata drops what the host kept for a connection that a plugin that supports metadata no longer lists: it was
 // removed while the plugin was not running, and no tombstone told the host. The published list is a stable snapshot.
-func (c *controller) retainLastKnownMetadata(pluginID string, listed []types.Connection) {
-	known := c.lastKnownOf(pluginID)
+func (l *connectionLife) retainLastKnownMetadata(pluginID string, listed []types.Connection) {
+	known := l.lastKnownOf(pluginID)
 	if known == nil {
 		return
 	}

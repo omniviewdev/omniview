@@ -69,36 +69,36 @@ func (h *connectionHolds) has(key heldConnection) bool {
 }
 
 // HoldConnection holds the connection, and answers the function that takes this hold back, for a disconnect that failed.
-func (c *controller) HoldConnection(pluginID, connectionID string) func() {
+func (l *connectionLife) HoldConnection(pluginID, connectionID string) func() {
 	key := heldConnection{pluginID, connectionID}
-	c.cameBack(pluginID, connectionID)
-	count, first := c.held.add(key)
+	l.cameBack(pluginID, connectionID)
+	count, first := l.held.add(key)
 	if first {
-		c.emitHeld(key, true)
-		c.tellStopped(pluginID, connectionID)
+		l.emitHeld(key, true)
+		l.connectionTargets.tellStopped(pluginID, connectionID)
 	}
 	return func() {
-		if c.held.takeBack(key, count) {
-			c.emitHeld(key, false)
+		if l.held.takeBack(key, count) {
+			l.emitHeld(key, false)
 		}
 	}
 }
 
 // emitHeld tells every window of a hold, at once and before what a disconnect stops: a window hides the pages of the connection before
 // anything they read ends. A release needs no word of its own: what follows it is told as a status.
-func (c *controller) emitHeld(key heldConnection, held bool) {
-	c.viewOwners.connectionsChanged()
-	c.emitter.Emit(EventConnectionHeld, ConnectionHeldPayload{PluginID: key.plugin, ConnectionID: key.connection, Held: held})
+func (l *connectionLife) emitHeld(key heldConnection, held bool) {
+	l.viewOwners.connectionsChanged()
+	l.connectionBook.emitter.Emit(EventConnectionHeld, ConnectionHeldPayload{PluginID: key.plugin, ConnectionID: key.connection, Held: held})
 }
 
 // ReleaseConnection lets the connection be started again.
-func (c *controller) ReleaseConnection(pluginID, connectionID string) {
-	c.held.release(heldConnection{pluginID, connectionID})
+func (l *connectionLife) ReleaseConnection(pluginID, connectionID string) {
+	l.held.release(heldConnection{pluginID, connectionID})
 }
 
 // CancelStart ends the start of the connection that runs now: a stop waits for it, and a login that waits for a person can take a minute.
-func (c *controller) CancelStart(pluginID, connectionID string) {
-	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+func (l *connectionLife) CancelStart(pluginID, connectionID string) {
+	running, _ := l.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	if start, runs := running.(runningStart); runs {
 		start.cancel()
 	}
@@ -129,7 +129,7 @@ const (
 // watchLogin asks the plugin that until ctx ends, for whoever the start is made: once the plugin has died nobody can say. The windows read
 // their list when a login begins to be told and when it ends. Whoever sees the browser of a login has to find who asks for it, also where
 // nobody pressed.
-func (c *controller) watchLogin(ctx context.Context, provider resource.ConnectionReadinessProvider, pluginID, connectionID string, start runningStart) {
+func (l *connectionLife) watchLogin(ctx context.Context, provider resource.ConnectionReadinessProvider, pluginID, connectionID string, start runningStart) {
 	ticks := time.NewTicker(loginAskedFirst)
 	defer ticks.Stop()
 	begun, isYoung := time.Now(), true
@@ -156,7 +156,7 @@ func (c *controller) watchLogin(ctx context.Context, provider resource.Connectio
 		}
 		told := waits && time.Since(since) >= loginToldAfter
 		if start.login.Swap(told) != told {
-			c.emitConnectionSync(pluginID)
+			l.connectionBook.emitConnectionSync(pluginID)
 		}
 	}
 }
@@ -173,90 +173,90 @@ func (s *pluginState) gone() bool {
 }
 
 // loginOpen says that a login of the connection is under way, told or not: of a start that runs, or of a connection that is up.
-func (c *controller) loginOpen(pluginID, connectionID string) bool {
-	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+func (l *connectionLife) loginOpen(pluginID, connectionID string) bool {
+	running, _ := l.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	start, runs := running.(runningStart)
-	return runs && start.waits.Load() && !start.answered.Load() || c.LoginPending(pluginID, connectionID)
+	return runs && start.waits.Load() && !start.answered.Load() || l.LoginPending(pluginID, connectionID)
 }
 
 // startWaitsForLogin says that a start of the connection runs whose login waits for a person.
-func (c *controller) startWaitsForLogin(pluginID, connectionID string) bool {
-	running, _ := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+func (l *connectionLife) startWaitsForLogin(pluginID, connectionID string) bool {
+	running, _ := l.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	start, runs := running.(runningStart)
 	return runs && start.login.Load() && !start.answered.Load()
 }
 
 // StandingFailure is the failure that stays while a start runs that nobody pressed, for every reader: it would go and come back with each try.
 // Nil: there is none, or a person's press is under way.
-func (c *controller) StandingFailure(pluginID, connectionID string) *apperror.AppError {
+func (l *connectionLife) StandingFailure(pluginID, connectionID string) *apperror.AppError {
 	key := connectionCallKey{plugin: pluginID, connection: connectionID}
-	if c.pressExpected(key) {
+	if l.pressExpected(key) {
 		return nil
 	}
-	running, _ := c.starting.Load(key)
+	running, _ := l.starting.Load(key)
 	start, _ := running.(runningStart)
 	return start.failed
 }
 
 // StartRuns says that a start of the connection runs now.
-func (c *controller) StartRuns(pluginID, connectionID string) bool {
-	_, runs := c.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+func (l *connectionLife) StartRuns(pluginID, connectionID string) bool {
+	_, runs := l.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	return runs
 }
 
 // FirstStartRuns says that a start runs, or follows, of a connection that is not up.
-func (c *controller) FirstStartRuns(pluginID, connectionID string) bool {
-	_, expected := c.expected.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
-	return (expected || c.StartRuns(pluginID, connectionID)) && !c.connectionStarted(pluginID, connectionID)
+func (l *connectionLife) FirstStartRuns(pluginID, connectionID string) bool {
+	_, expected := l.expected.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	return (expected || l.StartRuns(pluginID, connectionID)) && !l.generations.connectionStarted(pluginID, connectionID)
 }
 
 // ExpectStart says that a start of the connection that a person pressed follows, from now until it begins: no reader hears between the two that it is disconnected.
 // The function that it answers ends what is left where no start followed.
-func (c *controller) ExpectStart(pluginID, connectionID string) func() {
-	return c.expectStart(pluginID, connectionID, true).end
+func (l *connectionLife) ExpectStart(pluginID, connectionID string) func() {
+	return l.expectStart(pluginID, connectionID, true).end
 }
 
 // expectedStart is a start that follows. pressed says that a person asked for it, and not the host by itself.
 type expectedStart struct {
-	c       *controller
+	life    *connectionLife
 	key     connectionCallKey
 	pressed bool
 }
 
-func (c *controller) expectStart(pluginID, connectionID string, pressed bool) *expectedStart {
-	expected := &expectedStart{c: c, key: connectionCallKey{plugin: pluginID, connection: connectionID}, pressed: pressed}
-	c.expected.Store(expected.key, expected)
+func (l *connectionLife) expectStart(pluginID, connectionID string, pressed bool) *expectedStart {
+	expected := &expectedStart{life: l, key: connectionCallKey{plugin: pluginID, connection: connectionID}, pressed: pressed}
+	l.expected.Store(expected.key, expected)
 	return expected
 }
 
 // pressExpected says that a start follows that a person pressed.
-func (c *controller) pressExpected(key connectionCallKey) bool {
-	expected, _ := c.expected.Load(key)
+func (l *connectionLife) pressExpected(key connectionCallKey) bool {
+	expected, _ := l.expected.Load(key)
 	follows, ok := expected.(*expectedStart)
 	return ok && follows.pressed
 }
 
 // stands says that no start has begun since, and nobody else is about to make one.
 func (e *expectedStart) stands() bool {
-	now, _ := e.c.expected.Load(e.key)
+	now, _ := e.life.expected.Load(e.key)
 	return now == any(e)
 }
 
 func (e *expectedStart) end() {
-	if e.c.expected.CompareAndDelete(e.key, e) {
-		e.c.emitConnectionSync(e.key.plugin)
+	if e.life.expected.CompareAndDelete(e.key, e) {
+		e.life.connectionBook.emitConnectionSync(e.key.plugin)
 	}
 }
 
 // tellStarting tells every window that a connection is being started, and what the start replaces is gone.
-func (c *controller) tellStarting(pluginID, connectionID string) {
-	c.emitConnectionStatus(ConnectionStatusPayload{
-		PluginID: pluginID, ConnectionID: connectionID, Status: string(types.ConnectionStatusPending), Name: cmp.Or(c.connectionNameOf(pluginID, connectionID), connectionID), Error: nil, Since: nil,
+func (l *connectionLife) tellStarting(pluginID, connectionID string) {
+	l.connectionBook.emitConnectionStatus(ConnectionStatusPayload{
+		PluginID: pluginID, ConnectionID: connectionID, Status: string(types.ConnectionStatusPending), Name: cmp.Or(l.connectionBook.connectionNameOf(pluginID, connectionID), connectionID), Error: nil, Since: nil,
 	})
 }
 
-func (c *controller) connectionHeld(pluginID, connectionID string) bool {
-	return c.held.has(heldConnection{pluginID, connectionID})
+func (l *connectionLife) connectionHeld(pluginID, connectionID string) bool {
+	return l.held.has(heldConnection{pluginID, connectionID})
 }
 
 // ConnectionAlsoEnds words what else a disconnect of the connection ends, in every window: its terminals and port forwards, empty where
