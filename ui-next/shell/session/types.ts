@@ -15,7 +15,7 @@ export type PersistedSession = {
   readonly panel: PersistedPanel;
   /** Whether the Terminal tool exposes its output to a screen reader (the emulator's screen reader mode), as the person chose it. Off until they do. */
   readonly terminalScreenReader: boolean;
-  /** The sets of connections that tabs name by an id (`plugins/host/together/sets.ts`, which reads them). Absent: none. A build that does not know them saves the session without them, and then none of those tabs comes back. */
+  /** The sets of connections that tabs name by an id (`plugins/host/together/sets.ts`, which reads them). Absent: none. A window without the new frame draws no such list and saves them all the same. */
   readonly sets?: readonly unknown[] | undefined;
 };
 

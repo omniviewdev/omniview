@@ -1,6 +1,7 @@
 package categories
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/omniviewdev/plugin-sdk/settings"
@@ -14,17 +15,29 @@ func TestGlassIsOneChoice(t *testing.T) {
 	}
 }
 
+// The former choices stay as they were: an earlier version reads them again when a person goes back to it.
 func TestTheFormerMaterialBecomesGlass(t *testing.T) {
 	for material, want := range map[string]bool{"opaque": false, "translucent": true, "glass": true} {
-		values, changed := MigrateAppearanceValues(map[string]any{
-			"windowMaterial": material, "glassStyle": "clear", "chromeOpacity": 20, "contentOpacity": 0, "density": "compact",
-		})
+		former := map[string]any{
+			"windowMaterial": material, "glassStyle": "clear", "chromeOpacity": 20, "contentOpacity": 0,
+			"menuOpacity": 50, "sheetOpacity": 60, "density": "compact",
+		}
+		values, changed := MigrateAppearanceValues(former)
 		require.True(t, changed)
-		require.Equal(t, map[string]any{"glass": want, "density": "compact"}, values, material)
+		wanted := maps.Clone(former)
+		wanted["glass"] = want
+		require.Equal(t, wanted, values, material)
+
+		values["windowMaterial"] = "opaque"
+		values["glass"] = true
+		again, changed := MigrateAppearanceValues(values)
+		require.False(t, changed, "what is chosen in an earlier version later is its own")
+		require.Equal(t, values, again)
 	}
-	values, changed := MigrateAppearanceValues(map[string]any{"sheetOpacity": 90})
-	require.True(t, changed)
-	require.Empty(t, values, "a person who chose no material has the default")
+	alone := map[string]any{"sheetOpacity": 90}
+	values, changed := MigrateAppearanceValues(alone)
+	require.False(t, changed)
+	require.Equal(t, alone, values, "a person who chose no material has the default")
 	values, changed = MigrateAppearanceValues(map[string]any{"glass": false, "theme": "carbon", "themeMode": "system"})
 	require.False(t, changed)
 	require.Equal(t, map[string]any{"glass": false, "theme": "carbon", "themeMode": "system"}, values)

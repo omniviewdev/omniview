@@ -48,6 +48,7 @@ import type { Published } from './published';
 import { isSchemaPage, sameSchemaSubject } from '../schemaPages/routes';
 import { tabContextOf, type PageAbout } from '../pages/tabContext';
 import { entryOf } from '../../loader/pluginSource';
+import { NEW_FRAME } from '../../../shell/newFrame';
 import { recordsOf, togetherArea, togetherOf, togetherRoute } from '../together/route';
 
 // The tab model's side of the seam (ui-next/shell/core/tabs/README.md, "The seam: Contributions"): what the model asks the plugin host, answered from what the host knows of each
@@ -941,7 +942,7 @@ export function createContributions({
         return route;
       }
 
-      const set = route.params.connection === undefined ? togetherOf(from) : undefined;
+      const set = NEW_FRAME && route.params.connection === undefined ? togetherOf(from) : undefined;
       if (
         set !== undefined &&
         from?.plugin === route.plugin &&

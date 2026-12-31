@@ -274,6 +274,7 @@ export function openSession(
           panel: panel.getSnapshot(),
           terminalScreenReader: terminalScreenReader.getSnapshot(),
           sets: sets?.getSnapshot(),
+          others: saved.kind === 'saved' ? saved.others : undefined,
         }),
         subscribe: (listener: () => void) => {
           const stops = [

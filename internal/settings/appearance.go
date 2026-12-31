@@ -102,7 +102,8 @@ func validateThemeID(value any) settings.ValidationResult {
 }
 
 // MigrateAppearanceValues upgrades known legacy theme IDs without changing extension-provided or otherwise unknown IDs, and
-// makes one choice of the material, its style and the four opacities that a window had before Glass.
+// says whether the window has Glass by the material that was chosen before there was that choice. That material, its style and the
+// four opacities stay stored as they are: an earlier version reads them again when a person goes back to it.
 func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 	migrated := make(map[string]any, len(values))
 	for key, value := range values {
@@ -113,11 +114,6 @@ func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 	if material, ok := migrated["windowMaterial"].(string); ok {
 		if _, chosen := migrated[glass]; !chosen {
 			migrated[glass] = material != "opaque"
-		}
-	}
-	for _, former := range [...]string{"windowMaterial", "glassStyle", "chromeOpacity", "contentOpacity", "menuOpacity", "sheetOpacity"} {
-		if _, ok := migrated[former]; ok {
-			delete(migrated, former)
 			changed = true
 		}
 	}

@@ -115,7 +115,31 @@ describe('a text that is read', () => {
       tabs: { version: TABS_VERSION, active: null, tabs: [] },
       panel: { version: 1 },
       terminalScreenReader: true,
+      others: {},
     });
+  });
+
+  it('keeps what a newer build of the same version saved beside the parts, as it was', () => {
+    const { store } = bootTabs({ home: false });
+    const text = JSON.stringify({
+      version: SESSION_VERSION,
+      tabs: store.serialise(),
+      panel: { version: 1 },
+      later: { of: ['a newer build'] },
+    });
+    const read = readSession(text);
+    expect(read.kind).toBe('saved');
+    if (read.kind !== 'saved') {
+      return;
+    }
+
+    const written = serialiseSession({
+      tabs: store,
+      panel: createPanelStore().getSnapshot(),
+      terminalScreenReader: false,
+      others: read.others,
+    });
+    expect(written).toMatchObject({ version: SESSION_VERSION, later: { of: ['a newer build'] } });
   });
 
   it('has no part that is absent', () => {
@@ -124,6 +148,7 @@ describe('a text that is read', () => {
       tabs: undefined,
       panel: undefined,
       terminalScreenReader: false,
+      others: {},
     });
   });
 
@@ -131,10 +156,12 @@ describe('a text that is read', () => {
     expect(readSession(document({ terminalScreenReader: true }))).toMatchObject({
       kind: 'saved',
       terminalScreenReader: true,
+      others: {},
     });
     expect(readSession(document({ terminalScreenReader: false }))).toMatchObject({
       kind: 'saved',
       terminalScreenReader: false,
+      others: {},
     });
     for (const junk of [undefined, null, 'true', 1, {}, []]) {
       expect(
@@ -205,6 +232,7 @@ describe('a text that is read', () => {
       tabs: { version: TABS_VERSION, active: null, tabs: [] },
       panel: { version: 1, open: true },
       terminalScreenReader: false,
+      others: {},
     });
 
     expect(readSession(old, { current: 3, steps: { 1: steps[1] } })).toMatchObject({

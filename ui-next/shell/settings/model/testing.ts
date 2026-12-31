@@ -53,7 +53,7 @@ export const GENERAL = category('general', 'General', '', 'LuSettings2', [
 
 
 export const APPEARANCE = category('appearance', 'Appearance', '', 'LuPaintbrush', [
-  setting('themeMode', 'text', 'Theme mode', 'Use one theme, or switch between a dark and a light theme with the system appearance. For the look of earlier versions, choose Fixed, the Void theme and Glass off.', 'system', { options: opts(['fixed', 'Fixed'], ['system', 'Follow system']), group: 'theme', order: 1, display: 'segmented' }),
+  setting('themeMode', 'text', 'Theme mode', 'Use one theme, or switch between a dark and a light theme with the system appearance. For the colors of earlier versions, choose Fixed, the Void theme and Glass off.', 'system', { options: opts(['fixed', 'Fixed'], ['system', 'Follow system']), group: 'theme', order: 1, display: 'segmented' }),
   setting('theme', 'text', 'Color theme', '', 'system-dark', { group: 'theme', order: 2, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', notEquals: 'system' } }),
   setting('themeDark', 'text', 'Dark theme', 'Used while the system appearance is dark.', 'system-dark', { group: 'theme', order: 3, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
   setting('themeLight', 'text', 'Light theme', 'Used while the system appearance is light.', 'system-light', { group: 'theme', order: 4, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),

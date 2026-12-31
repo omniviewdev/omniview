@@ -21,6 +21,8 @@ export type SessionParts = {
   readonly terminalScreenReader: boolean;
   /** `PersistedSession.sets`. */
   readonly sets?: readonly unknown[] | undefined;
+  /** What the document held that this build does not know (`ReadResult`): a build that a person goes back from finds it again. */
+  readonly others?: Readonly<Record<string, unknown>> | undefined;
 };
 
 /** What the window saves: the two models' own snapshots and the choice no model owns (the Terminal's screen reader mode). Nothing that means "now" (the models leave out page state, flags and the output of a session). */
@@ -29,8 +31,10 @@ export function serialiseSession({
   panel,
   terminalScreenReader,
   sets,
+  others,
 }: SessionParts): PersistedSession {
   return {
+    ...others,
     version: SESSION_VERSION,
     tabs: tabs.serialise(),
     panel: serialisePanel(panel),
@@ -55,6 +59,8 @@ export type ReadResult =
       readonly panel: unknown;
       readonly terminalScreenReader: boolean;
       readonly sets: unknown;
+      /** Every other member, as it was saved. */
+      readonly others: Readonly<Record<string, unknown>>;
     }
   /** A text that is not a session this build can use: not JSON, not a document, no whole-number version, a version it cannot reach, a part that is not a document. */
   | {
@@ -90,7 +96,7 @@ export function readSession(text: string | undefined, options: ReadOptions = {})
       : { kind: 'unusable', reason: migrated.reason, detail: migrated.detail };
   }
 
-  const { tabs, panel, terminalScreenReader, sets } = migrated.value;
+  const { version: _version, tabs, panel, terminalScreenReader, sets, ...others } = migrated.value;
   for (const [name, part] of [
     ['tabs', tabs],
     ['panel', panel],
@@ -105,5 +111,12 @@ export function readSession(text: string | undefined, options: ReadOptions = {})
   }
 
   // A value that is not a yes or a no is the default, off: it is one choice, and no reason to refuse the tabs and the panel that came with it.
-  return { kind: 'saved', tabs, panel, terminalScreenReader: terminalScreenReader === true, sets };
+  return {
+    kind: 'saved',
+    tabs,
+    panel,
+    terminalScreenReader: terminalScreenReader === true,
+    sets,
+    others,
+  };
 }

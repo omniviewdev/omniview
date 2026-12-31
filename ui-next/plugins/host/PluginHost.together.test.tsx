@@ -24,7 +24,12 @@ import { PluginHost } from './PluginHost';
 import { NO_ROUTE } from './pages/route';
 
 // One list over several connections in the whole window, over a host that is played here: the way in, the place, its rows and what it says of who gives none.
-vi.mock('../../shell/newFrame', () => ({ NEW_FRAME: true }));
+const frame = vi.hoisted(() => ({ on: true }));
+vi.mock('../../shell/newFrame', () => ({
+  get NEW_FRAME() {
+    return frame.on;
+  },
+}));
 vi.mock('./together/proven', () => ({ PROVEN: new Set(['type:acme/shop:/gears']) }));
 
 const EU = 'eu-0123456789';
@@ -297,6 +302,7 @@ beforeEach(() => {
   document.head.append(shown);
   usePage.mockClear();
   readiness.clear();
+  frame.on = true;
 
   return () => {
     shown.remove();
@@ -638,6 +644,33 @@ describe('one list over several connections', () => {
     });
     expect(again.open).toHaveBeenCalledTimes(1);
     expect(again.start).not.toHaveBeenCalled();
+  });
+
+  it('is kept by a window without the new frame, which says so in its tab, and is back when the frame is', async () => {
+    const world = await mount();
+    await together(world);
+    const text = await world.saved();
+    frame.on = false;
+    const without = await mount(text);
+    expect(without.open).not.toHaveBeenCalled();
+    expect(screen.getByRole('main')).toHaveTextContent(
+      'This list over several connections needs the new window layout. It is kept for it.',
+    );
+    // Something changes, so the window is saved.
+    act(() => {
+      without.tabs().pin(without.tabs().getSnapshot().active!, true);
+    });
+    const after = await without.saved();
+    const [set] = JSON.parse(text ?? '{}').sets;
+    expect(JSON.parse(after ?? '{}').sets).toEqual([
+      expect.objectContaining({ id: set.id, connections: [EU, US], from: set.from }),
+    ]);
+    frame.on = true;
+    const again = await mount(after);
+    await waitFor(() => {
+      expect(cell()).toHaveTextContent('prod-eu + prod-us');
+    });
+    expect(again.open).toHaveBeenCalledTimes(1);
   });
 
   it('has both rows of an object that two copied systems have with the same key: each with its tile, its choice, its menu and its target', async () => {

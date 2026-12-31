@@ -1,5 +1,4 @@
 import type { PageV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { NEW_FRAME } from '../../../shell/newFrame';
 import { PROVEN } from './proven';
 import { HOST_PLUGIN } from '../../../shell/hostPages';
 import type { AreaKey, Route, TabRoute } from '../../../shell/core/tabs';
@@ -9,14 +8,9 @@ import type { AreaKey, Route, TabRoute } from '../../../shell/core/tabs';
 /** The name is the host's own: no page of a plugin has a parameter that starts so. */
 const MEMBER = 'omniview.together';
 
-/** The set that a page is of. */
+/** The set that a page is of, also in a window without the new frame: it draws no such list, and keeps the tab for the one that does. */
 export function togetherOf(route: TabRoute | undefined): string | undefined {
-  if (
-    !NEW_FRAME ||
-    route === undefined ||
-    route.kind !== undefined ||
-    route.plugin === HOST_PLUGIN
-  ) {
+  if (route === undefined || route.kind !== undefined || route.plugin === HOST_PLUGIN) {
     return undefined;
   }
 

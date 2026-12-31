@@ -571,7 +571,7 @@ import type { ColumnLayouts } from '../../page/columnLayout';
 import { createTogether, faceOfSet, type TogetherHost } from './together/host';
 import { dimensionsOf, useTogetherLane } from './together/lane';
 import { recordsOf, togetherOf } from './together/route';
-import { createSets, type Together } from './together/sets';
+import { createSets, type Sets, type Together } from './together/sets';
 import { placeMenu } from './places/menu';
 import { createPlaces } from './places/store';
 import { HOME_ROUTE } from '../../shell/hostPages';
@@ -747,6 +747,8 @@ export type PluginHostProps = {
 
 type Host = {
   /** The lists over several connections. Absent: the window has none. */
+  /** What the lists over several connections are of: saved with the window, whether it draws them or not. */
+  readonly sets: Sets;
   readonly together: TogetherHost | undefined;
   /** How often a connection was lost (`countLosses`). Absent: the window has no connection API. */
   readonly lost: ((plugin: string, key: string) => number) | undefined;
@@ -1349,15 +1351,14 @@ function createHost(
   const ownerOf = (id: string) => entryOf(plugins, id);
   const mountNodes = (route: ExtensionViewRoute) =>
     (route.connection === undefined ? pluginScopeNodes : nodes).get(route.plugin);
-  // The lists over several connections, in the new frame alone. What the tabs name is read before the tabs are.
-  const sets =
-    NEW_FRAME && connectionsApi?.together !== undefined ? createSets(session?.sets) : undefined;
+  // The lists over several connections. The new frame alone draws them, and every window keeps them. What the tabs name is read before the tabs are.
+  const sets = createSets(session?.sets);
   const model: { current: TabsStore | undefined } = { current: undefined };
   const contributions = createContributions({
     plugins,
     frames,
     names,
-    together: sets && {
+    together: {
       nameOf: (id) => {
         const set = sets.get(id);
         return (
@@ -1414,7 +1415,7 @@ function createHost(
     }),
     store,
     windows,
-    sets && { of: ({ route }) => sets.get(togetherOf(route)), take: sets.take },
+    { of: ({ route }) => sets.get(togetherOf(route)), take: sets.take },
   );
   model.current = tabs;
   frames.follow(tabs);
@@ -1814,10 +1815,7 @@ function createHost(
   });
 
   const together =
-    !NEW_FRAME ||
-    sets === undefined ||
-    connections === undefined ||
-    connectionsApi?.together === undefined
+    !NEW_FRAME || connections === undefined || connectionsApi?.together === undefined
       ? undefined
       : createTogether({
           api: connectionsApi.together,
@@ -1842,6 +1840,7 @@ function createHost(
   };
   return {
     lost: connections && countLosses(connections.store),
+    sets,
     together,
     frames,
     parts,
@@ -5016,7 +5015,9 @@ function HostPage({
         title={found?.kind === 'filter-list' ? found.definition.title : entry.name}
         state={{
           kind: 'failed',
-          message: `This version of ${entry.name} has no list over several connections here.`,
+          message: NEW_FRAME
+            ? `This version of ${entry.name} has no list over several connections here.`
+            : 'This list over several connections needs the new window layout. It is kept for it.',
         }}
       />
     );
@@ -6313,7 +6314,7 @@ export function PluginHost({
         tabs,
         panel: host.panel,
         terminalScreenReader: host.terminals.screenReader,
-        sets: host.together?.sets,
+        sets: host.sets,
       }),
     [session, tabs, host],
   );
