@@ -631,13 +631,35 @@ for (const engine of engines) {
       }
     }
 
-    // A place of a later folder, taken while its folder slides: from the first frame in hand it is where it was drawn. The slide is slowed, so that a hop is none of its own steps.
-    {
+    // What is taken while it slides is, from the first frame in hand, where it was drawn. The slide is slowed, so that a hop is none of its own steps.
+    const SLOW = {
+      'a folder folds': [
+        PLACE,
+        async (page) => page.locator('[data-tray] button[aria-expanded]').first().click(),
+      ],
+      'a tab closes': [
+        TAB,
+        async (page) => {
+          const cross = await page.locator(`${TAB} > [data-slide-part="end"]`).nth(1).boundingBox();
+          await page.mouse.click(cross.x + 12, cross.y + 12);
+        },
+      ],
+      'a tab comes back': [
+        TAB,
+        async (page) => {
+          await page.locator(`${TAB} [role="tab"]`).nth(1).click();
+          await page.keyboard.press('Meta+w');
+          await page.waitForTimeout(2300);
+          await page.keyboard.press('Meta+Shift+t');
+        },
+      ],
+    };
+    for (const [name, [which, begins]] of Object.entries(SLOW)) {
       const page = await open('tabs=5');
       await page.evaluate(() =>
         document.documentElement.style.setProperty('--ov-duration-short', '2000ms'),
       );
-      await page.locator('[data-tray] button[aria-expanded]').first().click();
+      await begins(page);
       await page.waitForTimeout(300);
       await page.evaluate((one) => {
         const face = [...document.querySelectorAll(one)].at(-1);
@@ -657,8 +679,8 @@ for (const engine of engines) {
           requestAnimationFrame(read);
         };
         read();
-      }, PLACE);
-      const box = (await boxes(page, PLACE)).at(-1);
+      }, which);
+      const box = (await boxes(page, which)).at(-1);
       await page.mouse.move(box.left + 40, (box.top + box.bottom) / 2);
       await page.mouse.down();
       for (let step = 1; step <= 5; step += 1)
@@ -674,9 +696,8 @@ for (const engine of engines) {
             Math.abs(left - (at === 0 ? steps[taken - 1].left : some[at - 1].left)),
           ),
       );
-      if (taken < 1) say('again', 'a folder folds', 'its place was not taken');
-      else if (hop > 20)
-        say('again', 'a folder folds', `the place in hand hops ${hop.toFixed(0)} px`);
+      if (taken < 1) say('again', name, 'nothing was taken');
+      else if (hop > 20) say('again', name, `what is in hand hops ${hop.toFixed(0)} px`);
       await page.close();
     }
 

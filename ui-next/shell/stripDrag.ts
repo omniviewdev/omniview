@@ -658,8 +658,16 @@ export function bindStripDrag(
           ? { left: -span.end - scrollLeft, right: -span.start - scrollLeft }
           : { left: span.start - scrollLeft, right: span.end - scrollLeft },
       );
-      const least = Math.max(box.left + room.left, Math.min(ends[0].left, ends[1].left));
-      const most = Math.min(box.right - room.right, Math.max(ends[0].right, ends[1].right)) - width;
+      // And where it was drawn when it was taken: the row can have been on its way.
+      const { left: taken } = hand.box;
+      const least = Math.min(
+        taken,
+        Math.max(box.left + room.left, Math.min(ends[0].left, ends[1].left)),
+      );
+      const most = Math.max(
+        taken,
+        Math.min(box.right - room.right, Math.max(ends[0].right, ends[1].right)) - width,
+      );
       const left = Math.max(least, Math.min(most, x - hand.grip.x));
       const { start: at0, end: at1 } = spans[from];
       hand.ride(left + scrollLeft - (rtl ? -at1 : at0));

@@ -80,7 +80,6 @@ function hiddenOf(element: Element, rtl: boolean): number {
   return Math.max(0, Number.parseFloat(end ?? sides[0] ?? '') || 0);
 }
 
-const HELD = '[data-dragging]';
 /** How far around a thing its shadow, its ring and its feet reach. */
 const AROUND = '-32px';
 
@@ -222,8 +221,7 @@ export function useSlide(
           }
         }
 
-        // What is in hand, and what that stands in, goes with the pointer alone.
-        if (still || item.matches(HELD) || item.querySelector(HELD) !== null) {
+        if (still) {
           continue;
         }
 
