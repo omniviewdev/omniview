@@ -126,6 +126,21 @@ describe('the generated token files', () => {
     expect(chosen).toContain('--ov-status-running-tint: var(--ov-selection);');
   });
 
+  it('gives each area that has a ground every ink of that ground, the color of a link among them', () => {
+    const css = renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID);
+    for (const [area, ground] of [
+      ['window', 'frame'],
+      ['content', 'sheet'],
+      ['floating', 'float'],
+    ]) {
+      const rule = css.split(`[data-ov-area='${area}'] {`)[1]?.split('}')[0];
+      for (const ink of ['fg-muted', 'link', 'success-fg', 'warning-fg', 'error-fg']) {
+        expect(rule, area).toContain(`--ov-${ink}: var(--_${ground}-${ink});`);
+      }
+      expect(rule, area).toContain('--ov-link-text: var(--ov-link);');
+    }
+  });
+
   it('has one rule for each area, for every theme', () => {
     const css = renderTokensCss(THEME_DEFINITIONS, DEFAULT_THEME_ID);
     for (const area of AREAS) {

@@ -339,7 +339,7 @@ export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating', 'list
  * - `accent-fill`: the accent under words (a primary command). `accent` is the one of marks, which goes further where it stands on what floats.
  * - `fill`: the ground itself, opaque but in a sidebar; a sticky part paints it.
  * - `fill-quiet`: a field, a button, a count, a well at rest. `fill-raised`: the chosen part of a well, a knob.
- * - `link-text`: the word of a link; `link` stays the colour of marks.
+ * - `link`: the colour of a link, by the ground, and of marks that say information. `link-text`: the same for a name, which a list draws as plain text.
  * - `row-alternate`: every second row of a table on a sheet; nothing in a sidebar, a group and what floats.
  * - `hover`: under the pointer, laid over what is there.
  * - `selection` with `selection-fg`: chosen, in the list the keyboard is in. `selection-quiet`: chosen anywhere else.
