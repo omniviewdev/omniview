@@ -77,6 +77,17 @@ func (c *createClock) looking() bool {
 	return c.fired > 0 || slices.ContainsFunc(c.timers, func(one *createTimer) bool { return one.d == 35*time.Second })
 }
 
+// passes lets the time of a timer go by, once it is set: one that is set later would wait for ever.
+func (r *createRig) passes(d time.Duration) {
+	r.t.Helper()
+	require.Eventually(r.t, func() bool {
+		r.clock.mu.Lock()
+		defer r.clock.mu.Unlock()
+		return slices.ContainsFunc(r.clock.timers, func(one *createTimer) bool { return one.d == d })
+	}, eventually, often, "no timer of %s", d)
+	r.clock.advance(d)
+}
+
 // still waits for the looks that are on their way.
 func (r *createRig) still() {
 	r.t.Helper()

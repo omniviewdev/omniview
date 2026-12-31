@@ -394,7 +394,7 @@ func TestASlowBeginIsLookedFor(t *testing.T) {
 	call := r.call(pressOne, "db-1")
 	go func() { answered <- r.made(call) }()
 	<-working.reached
-	r.clock.advance(5 * time.Second)
+	r.passes(5 * time.Second)
 	run := <-answered
 	r.clock.advance(25 * time.Second)
 	// A look follows at once, by which the plugin says that it still works.
@@ -424,6 +424,7 @@ func TestAfterAStartTheLooksAreSpread(t *testing.T) {
 		return r.file(first.ID).Paused == resourcev2.PausedNotConnected
 	}, eventually, often)
 	require.Equal(t, runs.PausedRestart, r.file(second.ID).Paused)
+	r.still()
 	r.clock.advance(4 * time.Second)
 	r.still()
 	require.Equal(t, runs.PausedRestart, r.file(second.ID).Paused)
