@@ -33,13 +33,14 @@ import { useHistoryChanges } from './historySignal';
 import { historyFigures, shareOf, totalResources, type ConnectionFigures } from './historyUsage';
 import { CONNECTIONS, RECORD, SECTION } from './historyWords';
 import { RowFigures, SizeMark } from './UsageFigures';
-import { hostAccess, type AccessSource, type Nothing } from './recordedAccess';
+import { hostAccess, type AccessSource, type Nothing, type Outage } from './recordedAccess';
 import styles from './GraphHistoryConnections.module.css';
 
 // Resource history in Settings: which connections the host records. The mode is one control with two values: every connection while it is connected (All, the default), or only the ones a person chose (Chosen). Then a switch for each connection of each plugin
 // that means "record this one" in both modes (in All it leaves the connection out when it is off), and for each one the list holds that no plugin lists now (it can be turned off here and nowhere else). The host applies a change as it is made: a connection
 // turned on is recorded from its next connect, or at once when it is connected. The list says no sentence: a state of it is a mark or a state screen of a few words, and what recording is and how far a connection's access reaches is in the page's guide.
-// A recorded connection that records nothing is marked as the Graph page marks it ("No access", "Can't record"), since its switch would say the opposite of what the host does.
+// A recorded connection that records nothing is marked as the Graph page marks it ("No access", "Can't record"), since its switch would say the opposite of what the host does. So is every switch that is on while the history itself records
+// nothing ("History unavailable"), and the title when no switch is on; the host says it and takes it back without the page being opened again.
 //
 // What each connection's history holds is drawn in its row (`UsageFigures.tsx`): the size it uses of its limit, with a mark when it is near it, at it or over it, the live resources the connection has and the day its history begins. Those are read
 // once the list is drawn, with the marks of a connection that records nothing: `connectionReadings.ts` says what is asked of the host (one `Info` for each recorded connection, and a catalog for each one that is connected), and
@@ -104,7 +105,7 @@ export function GraphHistoryConnections({
 }
 
 /** The mark of a recorded connection that records nothing, as the Graph page draws a connection that does: the stopped glyph and the word. What it means is its tip and its description. */
-function RecordsNothing({ why }: { readonly why: Nothing }) {
+function RecordsNothing({ why }: { readonly why: Nothing | Outage }) {
   const described = useId();
   const words = CONNECTIONS[why];
   return (
@@ -151,7 +152,7 @@ function Editor({
   readonly cost: CompactionCostSource;
 }) {
   // What the host says of the history, and whether it keeps this page told: the lists below are read again for it, and never by the clock.
-  const { serial: heard, live: told } = useHistoryChanges();
+  const { serial: heard, live: told, outage: down } = useHistoryChanges();
   const [store] = useState(() => recordedConnections(settings));
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const { phase, mode, chosen, excluded, on: historyOn } = state;
@@ -275,10 +276,23 @@ function Editor({
   const total = totalResources(counted);
   const largest = Math.max(0, ...counted.map((held) => held.resources ?? 0));
 
+  // While the history itself records nothing, every switch that is on says so; with none on, the title does. A history that is turned off is not one: its switches are drawn off.
+  const outage = historyOn ? down : undefined;
+  const marked =
+    phase === 'ready' &&
+    listed.phase === 'ready' &&
+    (rows.plugins.some(({ plugin, connections: held }) =>
+      held.some(({ id }) => recorded(plugin, id)),
+    ) ||
+      unlisted.some(({ plugin, connection }) => recorded(plugin, connection)) ||
+      clearing.removed.some(({ plugin, connection }) => recorded(plugin, connection)));
   const title = (
-    <Text as={level} variant="title">
-      {SECTION.connections}
-    </Text>
+    <>
+      <Text as={level} variant="title">
+        {SECTION.connections}
+      </Text>
+      {outage === undefined || marked ? null : <RecordsNothing why={outage} />}
+    </>
   );
   if (phase === 'loading' || (phase === 'ready' && listed.phase === 'loading')) {
     return (
@@ -364,8 +378,9 @@ function Editor({
               const key = keyOf(plugin, id);
               const on = recorded(plugin, id);
               // What was read last stays until the next read; a connection that is not recorded any more shows none of it.
-              const why = on ? readings.nothing.get(key) : undefined;
-              const numbers = on ? figures.get(key) : undefined;
+              const why = on ? (outage ?? readings.nothing.get(key)) : undefined;
+              // While the history records nothing there is nothing to show of what a row holds, and the mark stands in its place.
+              const numbers = on && outage === undefined ? figures.get(key) : undefined;
               const share = shareOf(numbers?.resources, total);
               const held =
                 numbers?.size === undefined
@@ -426,6 +441,9 @@ function Editor({
                   </Chip>
                 </Line>
                 <span className={styles.end}>
+                  {outage !== undefined && recorded(plugin, connection) ? (
+                    <RecordsNothing why={outage} />
+                  ) : null}
                   {failed(keyOf(plugin, connection))}
                   {clearing.menu(plugin, connection, connection)}
                   <Toggle
@@ -469,6 +487,9 @@ function Editor({
                     </Chip>
                   </Line>
                   <span className={styles.end}>
+                    {outage !== undefined && recorded(plugin, connection) ? (
+                      <RecordsNothing why={outage} />
+                    ) : null}
                     {failed(key)}
                     {clearing.menu(plugin, connection, name)}
                     {recordsConnection(state, { plugin, connection }) ? (

@@ -5,6 +5,7 @@ import type {
 } from '@omniviewdev/runtime/models';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ACCESS } from '../../../graph/words';
 import { NOT_LIVE } from '../../core/history/NotLive';
 import type * as Api from '@omniviewdev/runtime/api';
 import { createGraphDouble } from '../../../testing/graphDouble';
@@ -740,5 +741,116 @@ describe('GraphHistoryConnections, while the whole history is off', () => {
     expect(host.commits).toEqual([]);
     expect(host.switches).toEqual([]);
     expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('GraphHistoryConnections, while the history can’t record', () => {
+  /** What the hub says of every history when it can't be used, and why. */
+  const unavailable = (reason: GraphHistoryInfo['reason']): GraphHistoryInfo => ({
+    ...info(false),
+    available: false,
+    ...(reason === undefined ? {} : { reason }),
+    historyStart: '',
+    recording: undefined,
+  });
+
+  const draw = async (stored: string, said?: GraphHistoryInfo, enabled?: boolean) => {
+    const double = createGraphDouble();
+    hub.use = double.bindings.use as (binding: unknown) => unknown;
+    if (said !== undefined) {
+      double.bindings.say('info', said);
+    }
+
+    const host = hostWith(stored, undefined, enabled);
+    const view = render(
+      <GraphHistoryConnections
+        level="h3"
+        resources={counting()}
+        settings={host.client}
+        connections={listing(PLUGINS)}
+        access={following}
+      />,
+    );
+    await screen.findByRole('switch', { name: 'Record history of West cluster' });
+    return { double, view };
+  };
+
+  const WEST = '[{"plugin":"acme","connection":"west"}]';
+  const rowOf = (name: string): HTMLElement => {
+    const row = screen.getByRole('switch', { name: `Record history of ${name}` }).closest('li');
+    if (row === null) {
+      throw new Error('the switch is in no row');
+    }
+
+    return row;
+  };
+
+  it.each([
+    [
+      'file',
+      'History unavailable',
+      // True for a file that could not be opened and for one found damaged while it was in use.
+      'Nothing is recorded now. The history file can’t be used. A damaged file is set aside when Omniview quits or starts, and a new history begins. The old one is kept for 30 days.',
+    ],
+    [
+      'notInBuild',
+      'Not in this build',
+      `Nothing is recorded now. ${ACCESS.notInBuild.description}`,
+    ],
+  ] as const)(
+    'says, at the switch that is on, that nothing is recorded and why when the reason is %s, and leaves the switch as the person chose',
+    async (reason, word, detail) => {
+      const { view } = await draw(WEST, unavailable(reason));
+
+      const mark = await screen.findByRole('img', { name: word });
+      expect(mark).toHaveAccessibleDescription(detail);
+      expect(rowOf('West cluster')).toContainElement(mark);
+      expect(screen.getByRole('switch', { name: 'Record history of West cluster' })).toBeChecked();
+      // The switch that is off records nothing by the person's choice.
+      expect(screen.getAllByRole('img', { name: word })).toHaveLength(1);
+      expectNoProse(view.container);
+    },
+  );
+
+  it('says it once, beside the title, when no switch of a connection is on', async () => {
+    await draw('[]', unavailable('file'));
+
+    const mark = await screen.findByRole('img', { name: 'History unavailable' });
+    expect(mark.closest('li')).toBeNull();
+    expect(screen.getAllByRole('img', { name: 'History unavailable' })).toHaveLength(1);
+  });
+
+  it('says nothing of a reason of off, which is what the switches already say', async () => {
+    await draw(WEST, unavailable('off'));
+
+    expect(screen.queryByRole('img', { name: 'History unavailable' })).toBeNull();
+  });
+
+  it('says nothing while the person has the whole history off', async () => {
+    await draw(WEST, unavailable('file'), false);
+
+    expect(screen.queryByRole('img', { name: 'History unavailable' })).toBeNull();
+  });
+
+  it('takes it away, and puts it back, as the host says, without the page being opened again', async () => {
+    const figuresOfWest = () => rowOf('West cluster').querySelector('[data-ov-part="figures"]');
+    const { double } = await draw(WEST);
+    expect(screen.queryByRole('img', { name: 'History unavailable' })).toBeNull();
+    await waitFor(() => {
+      expect(figuresOfWest()).not.toBeNull();
+    });
+
+    await act(async () => {
+      double.bindings.say('info', unavailable('file'));
+    });
+    expect(screen.getByRole('img', { name: 'History unavailable' })).toBeInTheDocument();
+    // A row that records nothing has no figures to show, and so stays one line.
+    expect(figuresOfWest()).toBeNull();
+
+    await act(async () => {
+      double.bindings.say('info', info(false));
+    });
+    expect(screen.queryByRole('img', { name: 'History unavailable' })).toBeNull();
+    expect(screen.getByRole('switch', { name: 'Record history of West cluster' })).toBeChecked();
   });
 });
