@@ -1097,7 +1097,7 @@ export async function plugins({
     async (page, _errors, messages) => {
       const found = {};
       const check = async (label, within = null) => {
-        if (!(await page.evaluate(() => 'axe' in window)))
+        if (!(await page.evaluate(() => window.axe !== undefined)))
           await page.addScriptTag({ content: axe });
         const violations = await page.evaluate(async (selector) => {
           const done = await window.axe.run(

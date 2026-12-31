@@ -122,6 +122,32 @@ export const SAMPLER = `
 export const NATIVE_BRIDGE =
   "window.webkit = { ...window.webkit, messageHandlers: { external: { postMessage() {} } } }; if (navigator.platform.startsWith('Linux')) Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: () => 'Win32' });";
 
+/** Page side: axe reads the page once what comes has come. A dialog fades in, and words that are half drawn have no contrast of their own. What turns for ever is not waited for. */
+const AXE_AT_REST = () => {
+  let axe;
+  Object.defineProperty(window, 'axe', {
+    configurable: true,
+    set: (value) => {
+      axe = value;
+    },
+    get: () => {
+      const run = axe?.run;
+      if (run !== undefined && !run.isAtRest) {
+        axe.run = async (...given) => {
+          const ending = document
+            .getAnimations()
+            .filter((one) => one.effect?.getComputedTiming().endTime !== Infinity);
+          await Promise.allSettled(ending.map((one) => one.finished));
+          return run(...given);
+        };
+        axe.run.isAtRest = true;
+      }
+
+      return axe;
+    },
+  });
+};
+
 /** Opens a page in a fresh context at `viewport`: errors collected, the mock's words injected where the case asks (`?case=injected`), the first frame waited for. */
 export async function open(
   browser,
@@ -145,6 +171,7 @@ export async function open(
   // The fixtures have no Go host behind them. A read that fails is read again after a wait, which is work at rest that no part did; a read that is never answered is not.
   if (silentHost) await context.route('**/wails/runtime', () => undefined);
   const page = await context.newPage();
+  await page.addInitScript(AXE_AT_REST);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('response', (response) => {

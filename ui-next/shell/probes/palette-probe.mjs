@@ -1170,7 +1170,8 @@ async function activationPaint(browser, engine, viewportName, viewport, origin) 
 // The states a user can be in, and what each says to a screen reader.
 /** axe over the document, or over the part of it a selector names (the closed window has findings of the page that are the shell's, not the palette's: its top row is what this step adds to it). */
 async function axeOf(page, axe, within = null) {
-  if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: axe });
+  if (!(await page.evaluate(() => window.axe !== undefined)))
+    await page.addScriptTag({ content: axe });
   return page.evaluate(async (selector) => {
     const result = await window.axe.run(
       selector === null ? document : document.querySelector(selector),

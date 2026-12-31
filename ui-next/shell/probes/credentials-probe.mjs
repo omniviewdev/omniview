@@ -1650,7 +1650,8 @@ async function scenesSection(
 }
 
 async function axeOf(page, axe) {
-  if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: axe });
+  if (!(await page.evaluate(() => window.axe !== undefined)))
+    await page.addScriptTag({ content: axe });
   return page.evaluate(async () => {
     const root = document.querySelector('[data-cu-page]');
     const result = await window.axe.run(root, { resultTypes: ['violations'] });

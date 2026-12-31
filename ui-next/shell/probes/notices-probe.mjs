@@ -1095,7 +1095,8 @@ const THEMES = [
 ];
 
 async function axeOf(page, axe, context = AXE_CONTEXT) {
-  if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: axe });
+  if (!(await page.evaluate(() => window.axe !== undefined)))
+    await page.addScriptTag({ content: axe });
   return page.evaluate(async (context) => {
     const result = await window.axe.run(context, { resultTypes: ['violations'] });
     return result.violations.map((v) => ({

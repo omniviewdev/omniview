@@ -466,7 +466,8 @@ async function tokensSection(browser, engine, viewportName, viewport, origin, pe
 // ---------------------------------------------------------------------------------------------------------------------------
 // a11y: axe-core on the page in each scene, and on the Uninstall confirm and on the More menu (the closed window has findings of the shell's own, which are its probes': the page is what is read here).
 async function axeOf(page, axe, within) {
-  if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: axe });
+  if (!(await page.evaluate(() => window.axe !== undefined)))
+    await page.addScriptTag({ content: axe });
   return page.evaluate(async (selector) => {
     const root = document.querySelector(selector);
     if (root === null) return null;

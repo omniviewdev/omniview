@@ -26,7 +26,8 @@ const ROOTS = { sheet: 'dialog[open]', window: '[data-window-part="settings"]' }
 const REFERENCE_THEMES = ['void', 'light'];
 
 async function axeOf(page, axe, selector) {
-  if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: axe });
+  if (!(await page.evaluate(() => window.axe !== undefined)))
+    await page.addScriptTag({ content: axe });
   return page.evaluate(async (context) => {
     const result = await window.axe.run(context, { resultTypes: ['violations'] });
     return result.violations.map((violation) => ({
