@@ -133,6 +133,18 @@ func TestTheHoldIsSaidBeforeAnythingOfTheConnectionStops(t *testing.T) {
 	require.Equal(t, []string{"held true p1-native", "disconnected p1-native"}, said)
 }
 
+// The same order for who hears of stops in the host, as the terminals do: what they end reads that the connection is held.
+func TestTheHoldIsSaidBeforeTheHostHearsOfTheStop(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	told := 0
+	ctrl.OnConnectionStopped(func(_, _ string) {
+		told++
+		require.Equal(t, 1, emitter.CountEvents(EventConnectionHeld))
+	})
+	ctrl.HoldConnection("p1", "p1-native")
+	require.Equal(t, 1, told)
+}
+
 // A plugin keeps the client of a started connection, and with it the login that was read when it started. A start alone joins that client, so
 // after a refused login the connection is stopped first. One whose login is good is only joined.
 func TestAStartAfterARefusedLoginBeginsAnew(t *testing.T) {

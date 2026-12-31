@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -61,7 +62,8 @@ func newMortal(t *testing.T, listed ...string) *mortal {
 func (m *mortal) load() {
 	m.t.Helper()
 	m.mu.Lock()
-	m.up = make(map[string]bool)
+	up, starting := make(map[string]bool), make(map[string]bool) // Of this process: a start that an earlier one still makes is none of it.
+	m.up = up
 	m.alive, m.ends = context.WithCancel(context.Background())
 	alive := m.alive
 	m.mu.Unlock()
@@ -75,6 +77,8 @@ func (m *mortal) load() {
 		if m.reread != nil {
 			signIns = m.reread
 		}
+		// A plugin ends the clients of what it lists no more, and says nothing of it.
+		maps.DeleteFunc(up, func(id string, _ bool) bool { return !slices.Contains(m.listed, id) })
 		for _, id := range m.listed {
 			out = append(out, types.Connection{ID: id, Name: id, UnpromptedSignIn: signIns[id], Target: m.targets[id]})
 		}
@@ -86,7 +90,16 @@ func (m *mortal) load() {
 		m.mu.Lock()
 		start := m.start
 		m.starts = append(m.starts, id)
+		if starting[id] {
+			m.t.Errorf("the host asks for a start of %s while the plugin still makes one", id)
+		}
+		starting[id] = true
 		m.mu.Unlock()
+		defer func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			delete(starting, id)
+		}()
 		if start != nil {
 			call, cancel := context.WithCancel(ctx)
 			defer cancel()
@@ -100,14 +113,14 @@ func (m *mortal) load() {
 		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		m.up[id] = true
+		up[id] = true
 		return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id, Name: id, UnpromptedSignIn: m.signIns[id], Target: m.targets[id]}}, nil
 	}
 	base.StopConnectionFunc = func(_ context.Context, id string) (types.Connection, error) {
 		m.stops.Add(1)
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		delete(m.up, id)
+		delete(up, id)
 		return types.Connection{ID: id, Name: id}, nil
 	}
 	says := func(_ context.Context, id string) (types.ConnectionStatus, error) {
@@ -116,7 +129,7 @@ func (m *mortal) load() {
 		if code, said := m.checks[id]; said {
 			return types.ConnectionStatus{Status: code}, nil
 		}
-		if m.up[id] {
+		if up[id] {
 			return types.ConnectionStatus{Status: types.ConnectionStatusConnected}, nil
 		}
 		return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
@@ -402,6 +415,89 @@ func TestAPluginThatKeepsStoppingIsGivenLongerPausesAndThenLeftToAPerson(t *test
 		m.dies()
 		synctest.Wait()
 		require.Equal(t, []string{"on"}, m.took(), "after a while without a death they count anew")
+	})
+}
+
+// isGone ends the process while the host still works on what it began for it, and the manager has not loaded the plugin again.
+func (m *mortal) isGone() *pluginState {
+	m.t.Helper()
+	m.ctrl.pluginsMu.RLock()
+	gone := m.ctrl.plugins[comebackPlugin]
+	m.ctrl.pluginsMu.RUnlock()
+	m.ctrl.PluginGone(comebackPlugin, true)
+	require.NoError(m.t, m.ctrl.OnPluginStop(comebackPlugin, defaultMeta()))
+	m.ends()
+	synctest.Wait()
+	return gone
+}
+
+// The start that brings the connection back runs as the plugin dies: it is still owed one.
+func TestAStartThatEndsWithItsPluginIsStillOwed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "on")
+		m.connect("on")
+		m.answers(takes(time.Minute))
+		m.dies()
+		synctest.Wait()
+		require.Equal(t, []string{"on"}, m.took())
+
+		m.isGone()
+		m.answers(nil)
+		m.load()
+		time.Sleep(comebackPauses()[1])
+		synctest.Wait()
+		require.Equal(t, []string{"on"}, m.took())
+	})
+}
+
+// The plugin dies between its list and the starts that follow it: the list is empty then, and says nothing of what is owed.
+func TestAPluginThatEndsBeforeItsConnectionsComeBackStillOwesThem(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "on")
+		m.connect("on")
+		gone := m.isGone()
+		m.ctrl.bringBack(comebackPlugin, gone, []returning{{id: "on", expected: m.ctrl.expectStart(comebackPlugin, "on", false)}}, 0)
+
+		m.load()
+		synctest.Wait()
+		require.Equal(t, []string{"on"}, m.took())
+	})
+}
+
+// The host waits before the starts that follow a death. A wait of a process that has ended meanwhile takes nothing from what the next one owes.
+func TestAWaitOfAnEndedProcessPaysNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "on")
+		m.connect("on")
+		for range comebackPauses() {
+			m.dies()
+			synctest.Wait()
+		}
+		m.took()
+		time.Sleep(comebackPauses()[1]) // The wait after the second death ends in the process after the third.
+		synctest.Wait()
+		require.Empty(t, m.took())
+
+		m.reloads()
+		time.Sleep(comebackPauses()[2])
+		synctest.Wait()
+		require.Equal(t, []string{"on"}, m.took())
+	})
+}
+
+// No start follows in a plugin that is gone: nobody is to read that one does.
+func TestAStartIsNoLongerExpectedOnceItsPluginIsGone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "on")
+		m.connect("on")
+		m.dies()
+		synctest.Wait()
+		m.dies() // The host waits before it starts the connection again.
+		synctest.Wait()
+		require.True(t, m.ctrl.FirstStartRuns(comebackPlugin, "on"))
+
+		m.isGone()
+		require.False(t, m.ctrl.FirstStartRuns(comebackPlugin, "on"))
 	})
 }
 
