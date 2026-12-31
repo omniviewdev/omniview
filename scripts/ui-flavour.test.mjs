@@ -426,13 +426,20 @@ test('the consent graph rejects a live worker instead of dropping its script', a
 // The markers are words a minifier keeps: its STATUS words, the test id of its cells, its resource type and its oracle's name. What the host says itself ("No connections") is none.
 // N19c's proof read them in the `dist/` of a host built with the scaffolding taken out; they stay a guard now that it is gone.
 const PODS_MARKERS = ['CrashLoopBackOff', 'ImagePullBackOff', 'pod-name', 'k8s:/pods', 'kubectl'];
-const podsMarkersIn = (content) => PODS_MARKERS.filter((word) => content.includes(word));
+// The host names the types whose records were proven for a list over several connections (`together/proven.ts`): the name of one is no code of its plugin.
+const PROVEN_TYPE = 'type:kubernetes/k8s:/pods';
+const podsMarkersIn = (content) => {
+  const rest = content.replaceAll(PROVEN_TYPE, '');
+  return PODS_MARKERS.filter((word) => rest.includes(word));
+};
 
 test('the guard for the Pods code can fail: it names every marker it finds', () => {
   assert.deepEqual(
     podsMarkersIn('const s = { CrashLoopBackOff: 1 }; find("pod-name"); // run kubectl'),
     ['CrashLoopBackOff', 'pod-name', 'kubectl'],
   );
+  assert.deepEqual(podsMarkersIn(`new Set(["${PROVEN_TYPE}"])`), []);
+  assert.deepEqual(podsMarkersIn(`${PROVEN_TYPE} open("k8s:/pods")`), ['k8s:/pods']);
   assert.deepEqual(podsMarkersIn('a host with nothing of a plugin in it'), []);
 });
 
