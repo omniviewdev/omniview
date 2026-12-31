@@ -1973,6 +1973,25 @@ async function chartPaint(page, where, onlyPart) {
   }
 }
 
+// What says that it scrolls can be scrolled by a person once its content does not fit: `hidden` and `clip` answer to neither the wheel nor the bar. Each one is made low, so that it has something to scroll.
+async function scrollers(page, where) {
+  for (const error of await page.evaluate(() =>
+    [...document.querySelectorAll('[data-ov-scrolls]')].flatMap((box) => {
+      const was = box.style.cssText;
+      box.style.cssText += ';block-size: 20px; min-block-size: 0; flex: none';
+      const { overflowY } = getComputedStyle(box);
+      const cut = box.scrollHeight > box.clientHeight + 1 && !/auto|scroll/.test(overflowY);
+      box.style.cssText = was;
+      return cut
+        ? [
+            `${box.closest('[data-example]')?.dataset.example ?? 'a page'}: ${box.getAttribute('aria-label') ?? box.className} does not scroll (overflow-y: ${overflowY})`,
+          ]
+        : [];
+    }),
+  ))
+    fail(where, error);
+}
+
 // The layout of NavList, Meter and Timeline is geometry that jsdom cannot see: a layer that collapsed to the height of the axis row passed every
 // unit test (review of PR 1022, P1-1). Measured on the parts page: the `now` line and the grid lines reach the last row; a cadence runs to the
 // end of its lane; stacked timelines share their lane edges; the tracks of meters on one scale end at one x.
@@ -4005,6 +4024,7 @@ try {
       report.glyphs[where] = await glyphGeometry(page, where);
       await countsAndRootWrites(page, where);
       await a11y(page, engineName, where);
+      await scrollers(page, where);
       await ellipsisName(page, where);
       await cutNamesInTables(page, where);
       await railGeometry(page, where);
