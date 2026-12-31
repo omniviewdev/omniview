@@ -215,9 +215,10 @@ jobs:
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$run_id?exclude_pull_requests=true"
           gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
 
+  # Not for feature-look: its testers need no packages, and a published version number is used up for good.
   publish-npm:
     needs: resolve
-    if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.sdk_sha == ''
+    if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.sdk_sha == '' && needs.resolve.outputs.channel != 'feature-look'
     permissions:
       contents: read
       id-token: write

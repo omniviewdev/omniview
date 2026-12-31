@@ -43,3 +43,17 @@ test('an app with the old frame is not published on feature-look', (t) => {
   assert.notEqual(check(old, next), 0);
   assert.notEqual(check(next, old), 0);
 });
+
+test('feature-look publishes no npm packages, and the other channels still do', () => {
+  const { jobs } = workflow('feature-channel.yaml');
+  // This condition means the same in JavaScript.
+  const publishes = new Function('needs', `return ${jobs['publish-npm'].if}`);
+  const on = (channel) =>
+    publishes({ resolve: { outputs: { enabled: 'true', sdk_sha: '', channel } } });
+  assert.equal(on('feature-look'), false);
+  assert.equal(on('feature-ui-next'), true);
+  // A job that needs a skipped one is skipped too.
+  for (const [name, { needs = [] }] of Object.entries(jobs)) {
+    assert.ok(![needs].flat().includes('publish-npm'), name);
+  }
+});
