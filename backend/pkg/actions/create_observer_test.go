@@ -187,4 +187,19 @@ func TestARowThatCouldNotBeWrittenIsWrittenLater(t *testing.T) {
 	rows.mu.Unlock()
 	clock.all()
 	require.Equal(t, hostactivity.RunUnknown, rows.last.State, "nothing more happens to the run")
+	require.Empty(t, hub.follow.owed)
+
+	// One that is forgotten while its row waits leaves nothing.
+	rows.mu.Lock()
+	rows.broken = true
+	rows.mu.Unlock()
+	hub.follow.mu.Lock()
+	hub.follow.shown = nil
+	hub.follow.mu.Unlock()
+	hub.putRow(f.RunID, false)
+	require.Len(t, hub.follow.owed, 1)
+	hub.follow.forget(f.RunID)
+	require.Empty(t, hub.follow.owed)
+	clock.all()
+	require.Empty(t, hub.follow.owed)
 }

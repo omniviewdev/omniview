@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -52,11 +53,15 @@ const (
 	createPluginEnded    = "The plugin stopped. Nothing was sent."
 	createUnreadable     = "Omniview cannot read what became of this."
 	createNoFolder       = "Omniview cannot read its folder of creates, so it creates nothing."
+	createTooSlow        = "The plugin did not answer in time. Nothing was sent."
+	createEnded          = "Omniview had stopped waiting for it. Nothing was sent."
 	createTooMany        = "Too many creates at once. Nothing was sent."
 	createTooLarge       = "This object cannot be shown whole, so it cannot be confirmed. Nothing was sent."
 
 	// createAnswerWithin is how long a page waits after the send. The run goes on.
 	createAnswerWithin = 5 * time.Second
+	// createChecksWithin is how long the plugin has for each of the two checks between the yes and the send.
+	createChecksWithin = 15 * time.Second
 	// createBeginWithin is how long the host waits for a begin of the lane write. Then the observer takes over.
 	createBeginWithin = 30 * time.Second
 	// withdrawnFor is how long a withdrawal that came before its create is kept.
@@ -483,16 +488,47 @@ func (p CreatePlan) reaches(ctx context.Context, asked CreatePlace) error {
 	return err
 }
 
-// send is the one send. A declared create names the account, and the SDK compares it. A mutate cannot, so it is compared here once more, after the save and
-// everything else that takes time. What is left between the two is the call itself.
-func (p CreatePlan) send(ctx context.Context, asked CreatePlace, pass writegate.Pass, head resourcev2.WriteHead) (resourcev2.RunAnswer, error) {
-	if !p.Writes {
-		if err := p.reaches(ctx, asked); err != nil {
-			var none resourcev2.RunAnswer
-			return none, resourcev2.WriteRefused(err)
+// unsentError is the host's own reason why the create of a saved run was not sent. It is no sentence of the plugin.
+type unsentError struct{ error }
+
+func (e unsentError) Unwrap() error { return e.error }
+
+func unsent(err error) error { return resourcev2.WriteRefused(unsentError{err}) }
+
+// inTime bounds what the plugin is asked between the yes and the send: a yes is not for long.
+func (h *Hub) inTime(ctx context.Context, ask func(context.Context) error) error {
+	asking, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var late atomic.Bool
+	defer h.follow.clock.AfterFunc(createChecksWithin, func() { late.Store(true); cancel() })()
+	err := ask(asking)
+	if late.Load() && ctx.Err() == nil {
+		return resourcev2.NewError("UNAVAILABLE", createTooSlow)
+	}
+	return err
+}
+
+// send is the one send of a saved run. The SDK compares the account of a declared create, where the plugin names one. Any other create is compared here once
+// more, after the save and everything else that takes time. What is left between the two is the call itself.
+func (h *Hub) send(ctx context.Context, plan CreatePlan, asked CreatePlace, pass writegate.Pass, f runs.File) (resourcev2.RunAnswer, error) {
+	var none resourcev2.RunAnswer
+	if !plan.Writes || asked.State == "" {
+		if err := h.inTime(ctx, func(ctx context.Context) error { return plan.reaches(ctx, asked) }); err != nil {
+			return none, unsent(err)
 		}
 	}
-	return p.Dispatch(ctx, pass, head)
+	if !h.stillOpen(f.RunID) {
+		return none, unsent(resourcev2.NewError(actionCancelledCode, createEnded))
+	}
+	return plan.Dispatch(ctx, pass, f.Head)
+}
+
+// stillOpen asks for a run under the lock that every end of it takes. The one rule of the send: once a run has ended, whoever ended it, nothing is sent for it.
+// An end that comes after this finds a run that is being sent, and says that nobody knows.
+func (h *Hub) stillOpen(run string) bool {
+	open := false
+	_, _ = h.follow.files.Change(run, func(f *runs.File) { open = f.Open }) // It changes nothing. A run that is gone has ended.
+	return open
 }
 
 // askCreate asks the person, and holds their yes to what they were asked. The first error is why there is no yes, and the second why it is worth nothing any more.
@@ -503,7 +539,7 @@ func (h *Hub) askCreate(ctx context.Context, place *seat, question access.Confir
 			return err, nil
 		}
 		// 7. The account first: what is another one is told as that, and not as a catalog that moved.
-		if err := plan.unmoved(ctx, account); err != nil {
+		if err := h.inTime(ctx, func(ctx context.Context) error { return plan.unmoved(ctx, account) }); err != nil {
 			return nil, err
 		}
 		// Another create can have been sent while this question stood in the line. The person has not read of it, so their yes is none to it.

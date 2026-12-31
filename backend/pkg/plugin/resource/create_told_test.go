@@ -710,3 +710,18 @@ func TestALookForTheNameAsksForTheAccountAnew(t *testing.T) {
 	require.ErrorContains(t, err, "another account")
 	require.NotContains(t, r.run(run.ID).Words, "of this name")
 }
+
+// The connection was on another account a moment ago. The door has read the account since, so no line is drawn from what was heard before.
+func TestALineIsNotDrawnFromAnAccountHeardBeforeTheCreate(t *testing.T) {
+	r := newCreateRig(t)
+	r.answers(func() error { return errors.New("lost") })
+	first := r.made(r.call(pressOne, "db-1"))
+	r.plug.set(func(p *createPlug) { p.place = "account-2" })
+	r.ctrl.creates.mu.Lock()
+	r.ctrl.creates.heard = nil
+	r.ctrl.creates.mu.Unlock()
+	require.NotContains(t, r.run(first.ID).Can, "look")
+	r.plug.set(func(p *createPlug) { p.place = "account-1" })
+	second := r.made(r.call(pressTwo, "db-2"))
+	require.Contains(t, r.run(second.ID).Can, "look")
+}

@@ -883,7 +883,77 @@ func TestTheAccountMovesRightBeforeTheSend(t *testing.T) {
 		require.Equal(t, "refused", answer.Status)
 		require.Contains(t, answer.Message, "another account")
 		require.Contains(t, answer.Message, "Nothing was sent.")
+		f := r.files.Runs(createPlugin)[0]
+		require.Equal(t, []string{"refused", "none"}, []string{f.Outcome, f.Effect})
+		if f.Lane == runs.LaneMutate { // In the other one the SDK of the plugin says it.
+			require.Empty(t, r.run(f.RunID).Said, "it is no sentence of the plugin")
+		}
 	})
+}
+
+// A declared create of a plugin that names no account: the SDK has nothing to compare.
+func TestADeclaredCreateWithoutAnAccountIsCheckedToo(t *testing.T) {
+	r := newCreateRig(t, byWrites, func(p *createPlug) { p.noReach, p.hint = true, "one" })
+	stop := r.files.Subscribe(func(runs.File) { r.plug.set(func(p *createPlug) { p.hint = "two" }) })
+	defer stop()
+	answer := r.create(r.call(pressOne, "db-1"))
+	require.Zero(t, r.plug.sends())
+	require.Equal(t, "refused", answer.Status)
+	require.Contains(t, answer.Message, "another account")
+}
+
+// heldCheck is a create whose last check of the account hangs, after the save. It answers once the check has begun.
+func (r *createRig) heldCheck(call createCall) (*heldPlugin, runs.File, <-chan actions.CreateAnswer) {
+	r.t.Helper()
+	check := holdPlugin(r.t)
+	var once sync.Once
+	r.t.Cleanup(r.files.Subscribe(func(runs.File) {
+		once.Do(func() { r.plug.set(func(p *createPlug) { p.check = func() error { check.wait(); return nil } }) })
+	}))
+	answer := make(chan actions.CreateAnswer, 1)
+	go func() { answer <- r.create(call) }()
+	<-check.reached
+	return check, r.files.Runs(createPlugin)[0], answer
+}
+
+func TestTheLastCheckOfTheAccountHasALimit(t *testing.T) {
+	r := newCreateRig(t)
+	_, run, answer := r.heldCheck(r.call(pressOne, "db-1"))
+	r.clock.advance(15 * time.Second)
+	f := r.becomes(run.RunID, func(f runs.File) bool { return !f.Open })
+	require.Equal(t, []string{"refused", "none"}, []string{f.Outcome, f.Effect})
+	require.Zero(t, r.plug.sends())
+	<-answer
+	again := r.create(r.call(pressOne, "db-1"))
+	require.Equal(t, "refused", again.Status)
+	require.Equal(t, "The plugin did not answer in time. Nothing was sent.", again.Message)
+}
+
+// Once a run has ended, whatever ended it, nothing is sent for it.
+func TestNothingIsSentForARunThatEnded(t *testing.T) {
+	r := newCreateRig(t, byWrites, func(p *createPlug) { p.noReach = true })
+	check, run, answer := r.heldCheck(r.call(pressOne, "db-1"))
+	require.Equal(t, "unknown", r.do(run.RunID, "stopChecking").Outcome)
+	check.release()
+	f := r.becomes(run.RunID, func(f runs.File) bool { return f.Outcome == "refused" })
+	require.Equal(t, "none", f.Effect, "it is known now that nothing was made")
+	require.Zero(t, r.plug.sends())
+	require.Equal(t, "refused", (<-answer).Status)
+}
+
+func TestTheCheckAfterTheYesHasALimit(t *testing.T) {
+	r := newCreateRig(t)
+	check := holdPlugin(t)
+	r.person(func(context.Context, access.Confirmation) (bool, error) {
+		r.plug.set(func(p *createPlug) { p.check = func() error { check.wait(); return nil } })
+		return true, nil
+	})
+	call, answer := r.call(pressOne, "db-1"), make(chan actions.CreateAnswer, 1)
+	go func() { answer <- r.create(call) }()
+	<-check.reached
+	r.clock.advance(15 * time.Second)
+	require.Equal(t, "The plugin did not answer in time. Nothing was sent.", (<-answer).Message)
+	require.Empty(t, r.saved())
 }
 
 func TestACallWithOtherContentIsNoPartOfTheFirst(t *testing.T) {

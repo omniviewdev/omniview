@@ -92,7 +92,9 @@ const (
 type runMemory struct {
 	message string
 	fields  map[string]string
-	held    *runs.Held
+	// byHost says that the message is the host's own, and no sentence of the plugin.
+	byHost bool
+	held   *runs.Held
 }
 
 // owedRow is a row that is tried again after a while, twice as long each time.
@@ -223,6 +225,7 @@ func (h *Hub) putRow(run string, kept bool) {
 	defer h.follow.rowing.Unlock()
 	f, known := h.follow.files.Run(run)
 	if h.follow.rows == nil || !known {
+		h.follow.owesNone(run)
 		return
 	}
 	row := hostactivity.RunRow{
@@ -245,6 +248,7 @@ func (h *Hub) putRow(run string, kept bool) {
 	last, told := w.shown[f.RunID]
 	w.mu.Unlock()
 	if told && last.Title == row.Title && last.Words == row.Words && last.State == row.State {
+		w.owesNone(run)
 		return
 	}
 	if err := w.rows.PutRun(row); err != nil {
@@ -259,6 +263,12 @@ func (h *Hub) putRow(run string, kept bool) {
 	}
 	w.shown[f.RunID] = row
 	delete(w.owed, f.RunID)
+}
+
+func (w *runFollow) owesNone(run string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.owed, run)
 }
 
 // owesRow tries a row again, less often each time.
@@ -277,10 +287,13 @@ func (h *Hub) owesRow(run string, kept bool) {
 	w.owed[run] = owed
 	w.clock.AfterFunc(owed.after, func() {
 		w.mu.Lock()
-		owed.waits = false
-		w.owed[run] = owed
+		again, still := w.owed[run]
+		if still {
+			again.waits = false
+			w.owed[run] = again
+		}
 		w.mu.Unlock()
-		if w.running() {
+		if still && w.running() {
 			h.putRow(run, kept)
 		}
 	})
@@ -309,7 +322,7 @@ func (h *Hub) viewOf(ctx context.Context, f runs.File) runs.View {
 	if f.Reference != nil || !f.Open && f.Outcome == string(resourcev2.Unknown) {
 		account = AccountHeard
 	}
-	view := runs.ViewOf(f, h.runNow(ctx, f, account), h.follow.saidOf(f.RunID).message, h.follow.clock.Now())
+	view := runs.ViewOf(f, h.runNow(ctx, f, account), h.follow.saidOf(f.RunID).pluginSaid(), h.follow.clock.Now())
 	return h.withNamed(f, view)
 }
 
@@ -318,12 +331,12 @@ func (h *Hub) viewOf(ctx context.Context, f runs.File) runs.View {
 func (h *Hub) viewSent(f runs.File) runs.View {
 	now := h.runNow(context.Background(), f, AccountNotAsked)
 	now.Place, now.Hint, now.Authority = f.Head.Place, f.Hint, f.Head.Target.Authority
-	return runs.ViewOf(f, now, h.follow.saidOf(f.RunID).message, h.follow.clock.Now())
+	return runs.ViewOf(f, now, h.follow.saidOf(f.RunID).pluginSaid(), h.follow.clock.Now())
 }
 
 // plainViewOf is viewOf without the account, which nobody waits for: what needs it is missing until the page reads the run again.
 func (h *Hub) plainViewOf(f runs.File) runs.View {
-	return h.withNamed(f, runs.ViewOf(f, h.runNow(context.Background(), f, AccountNotAsked), h.follow.saidOf(f.RunID).message, h.follow.clock.Now()))
+	return h.withNamed(f, runs.ViewOf(f, h.runNow(context.Background(), f, AccountNotAsked), h.follow.saidOf(f.RunID).pluginSaid(), h.follow.clock.Now()))
 }
 
 func (h *Hub) withNamed(f runs.File, view runs.View) runs.View {
@@ -367,7 +380,7 @@ func (h *Hub) rememberRun(run string, held *runs.Held) {
 	if w.memories == nil {
 		w.memories = map[string]runMemory{}
 	}
-	w.memories[run] = runMemory{message: "", fields: nil, held: held}
+	w.memories[run] = runMemory{message: "", fields: nil, byHost: false, held: held}
 	w.recalled = append(w.recalled, run)
 	if len(w.recalled) > maxRunMemories {
 		gone := max(slices.IndexFunc(w.recalled, func(one string) bool { return !open[one] }), 0)
@@ -384,7 +397,16 @@ func (w *runFollow) forget(run string) {
 	delete(w.watches, run)
 	delete(w.shown, run)
 	delete(w.told, run)
+	delete(w.owed, run)
 	w.recalled = slices.DeleteFunc(w.recalled, func(one string) bool { return one == run })
+}
+
+// pluginSaid is the sentence of the plugin alone.
+func (m runMemory) pluginSaid() string {
+	if m.byHost {
+		return ""
+	}
+	return m.message
 }
 
 func (w *runFollow) saidOf(run string) runMemory {
@@ -404,6 +426,16 @@ func (w *runFollow) say(run string, reason *resourcev2.Reason) {
 	defer w.mu.Unlock()
 	if memory, ok := w.memories[run]; ok { // Another run is of an earlier host, or of long ago.
 		memory.message, memory.fields = message, shownFields(reason.Fields)
+		w.memories[run] = memory
+	}
+}
+
+// saysItself says that what is said of the run from now on is the host's.
+func (w *runFollow) saysItself(run string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if memory, ok := w.memories[run]; ok {
+		memory.byHost = true
 		w.memories[run] = memory
 	}
 }
@@ -473,7 +505,7 @@ func (h *Hub) sendCreate(ctx context.Context, plan CreatePlan, place CreatePlace
 	current := w.asking(f.RunID)
 	go func() {
 		defer cancel()
-		answer, err := plan.send(call, place, pass, f.Head)
+		answer, err := h.send(call, plan, place, pass, f)
 		late()
 		h.settleBegin(f, answer, err, current)
 		end()
@@ -488,6 +520,11 @@ func (h *Hub) settleBegin(f runs.File, answer resourcev2.RunAnswer, err error, c
 		reason := reasonOf(err)
 		switch {
 		case resourcev2.IsWriteRefused(err):
+			var own unsentError
+			if errors.As(err, &own) {
+				h.follow.saysItself(f.RunID)
+				current = func() bool { return true } // Nothing was sent, which stays true whatever came first.
+			}
 			answer = resourcev2.RunAnswer{Report: nil, Refused: &resourcev2.Refusal{Reason: reason, Asked: true}, Paused: ""}
 		case f.Lane == runs.LaneWrite:
 			answer = resourcev2.RunAnswer{Report: nil, Refused: nil, Paused: runs.PausedLooking}

@@ -320,6 +320,10 @@ func (r *createRuns) place(ctx context.Context, source createSource, typ string)
 		return place, resourcev2.NewError("CONNECTION_NOT_STARTED", "The connection is not connected.")
 	}
 	place.State, place.Place = status.PlaceState, status.Place
+	// This is newer than what the lines of the connection's runs were drawn from.
+	r.mu.Lock()
+	delete(r.heard, heardPlace{source.plugin, source.route})
+	r.mu.Unlock()
 	catalog, _, err := r.host.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
 	if err != nil {
 		return place, err

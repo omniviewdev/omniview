@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/runs"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 const (
@@ -184,7 +185,7 @@ func NothingToldOfCreate(pluginName, placeState string) access.Fact {
 // createSilence is what the plugin does not say of this create.
 func createSilence(plan CreatePlan, place CreatePlace) []string {
 	var silent []string
-	if place.State == "" {
+	if place.State != types.PlaceReached {
 		silent = append(silent, "account")
 	}
 	if !plan.Writes {
