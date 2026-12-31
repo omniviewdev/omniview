@@ -1068,7 +1068,7 @@ func (l *connectionLife) lastKnownOf(pluginID string) *lastKnownPlugin {
 	if !supported {
 		return nil
 	}
-	return l.lastKnown.warm(pluginID)
+	return l.lastKnownMetadata.warm(pluginID)
 }
 
 // retainLastKnownMetadata drops what the host kept for a connection that a plugin that supports metadata no longer lists: it was

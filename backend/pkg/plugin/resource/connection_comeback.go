@@ -51,6 +51,8 @@ type comeback struct {
 }
 
 type comebacks struct {
+	// mu is taken before connsMu, health.mu and targetsMu: PluginGone asks under it whether a connection may be started, which can read the
+	// plugin's store. Take none of those before it.
 	mu      sync.Mutex
 	plugins map[string]*comeback
 	// removed counts, by plugin, how often it was uninstalled: what a start of before learns is not kept for the next.
@@ -130,9 +132,9 @@ func (l *connectionLife) PluginTurnedOff(pluginID string) {
 
 // endExpected ends what is said of starts of the host that follow: the plugin ends before them. A person's own is theirs to end.
 func (l *connectionLife) endExpected(pluginID string) {
-	l.expected.Range(func(key, value any) bool {
+	l.expectedStarts.Range(func(key, value any) bool {
 		if of, ok := value.(*expectedStart); ok && of.key.plugin == pluginID && !of.pressed {
-			l.expected.CompareAndDelete(key, value)
+			l.expectedStarts.CompareAndDelete(key, value)
 		}
 		return true
 	})
@@ -266,7 +268,7 @@ func (l *connectionLife) comingBack(pluginID string, generation *pluginState) ([
 		if noted.deaths > len(pauses) {
 			clear(noted.on)
 			return nil, slices.DeleteFunc(ids, func(id string) bool {
-				_, first := l.held.add(heldConnection{pluginID, id})
+				_, first := l.heldConnections.add(heldConnection{pluginID, id})
 				return !first // A person disconnected it while the host waited.
 			}), 0
 		}
@@ -324,14 +326,14 @@ func (l *connectionLife) bringBack(pluginID string, generation *pluginState, bac
 	var turns func(quit context.Context)
 	turns = func(quit context.Context) {
 		for one := range queue {
-			next := l.connectionBook.health.schedule(comebackTurn, func() { l.background.start(turns) })
+			next := l.connectionBook.health.schedule(comebackTurn, func() { l.backgroundWork.start(turns) })
 			l.bringOneBack(quit, pluginID, generation, one)
 			next()
 		}
 	}
 	begin := func() {
 		for range min(comebacksAtOnce, len(back)) {
-			l.background.start(turns)
+			l.backgroundWork.start(turns)
 		}
 	}
 	if pause == 0 {

@@ -322,7 +322,7 @@ func TestALoginIsOverOnceItsStartIsAnswered(t *testing.T) {
 	run.login.Store(true)
 	ctrl := newJoinedController()
 	key := connectionCallKey{plugin: "p1", connection: "a"}
-	ctrl.starting.Store(key, run)
+	ctrl.runningStarts.Store(key, run)
 	require.True(t, ctrl.loginOpen("p1", "a"))
 	run.answered.Store(true)
 	require.False(t, ctrl.loginOpen("p1", "a"), "also where a late answer of the plugin says that it waits")

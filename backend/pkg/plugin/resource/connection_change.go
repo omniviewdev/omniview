@@ -20,10 +20,10 @@ import (
 // its mutation transactions, and connection starts and stops are serialized per connection
 // (see beginConnectionCall), so a route cannot be unblocked by an earlier
 // overlapping change.
-func (c *controller) SetConnectionChangeHook(begin func(pluginID, connectionID string) func()) {
-	c.hooks.mu.Lock()
-	defer c.hooks.mu.Unlock()
-	c.hooks.change = begin
+func (l *connectionLife) SetConnectionChangeHook(begin func(pluginID, connectionID string) func()) {
+	l.nativeHooks.mu.Lock()
+	defer l.nativeHooks.mu.Unlock()
+	l.nativeHooks.change = begin
 }
 
 // OnConnectionRemoved adds a host-only observer of the connections that the host stops holding: a removal, and a reset that leaves no connection of the id. A
@@ -105,8 +105,8 @@ func (hooks *nativeHooks) installed() (CredentialSources, func(pluginID, connect
 // function it returns is a captured value, never a read of the field again, and a
 // start or stop runs it after the profile lock is released but before its
 // connection is released.
-func (c *controller) beginMetricConnectionChange(pluginID, connectionID string) func() {
-	_, begin := c.hooks.installed()
+func (l *connectionLife) beginMetricConnectionChange(pluginID, connectionID string) func() {
+	_, begin := l.nativeHooks.installed()
 	if begin == nil {
 		return nil
 	}
@@ -163,7 +163,7 @@ func (c *controller) beginConfigurationChanges(ctx context.Context, pluginID str
 		return nil, nil
 	}
 	var releases []func()
-	if _, begin := c.hooks.installed(); begin != nil {
+	if _, begin := c.nativeHooks.installed(); begin != nil {
 		releases = make([]func(), 0, len(fresh))
 		for _, route := range fresh {
 			if release := begin(pluginID, route); release != nil {
@@ -330,7 +330,7 @@ func loadForPerson(
 		if inside := insideConnectionCall(ctx); state == nil || state.listed.Load() || inside != nil && inside.plugin == pluginID {
 			return load(ctx, pluginID)
 		}
-		return state.firstListFor(ctx, c.profiles.wait(ctx),
+		return state.firstListFor(ctx, c.profileLocks.wait(ctx),
 			func(ctx context.Context) ([]types.Connection, error) { return load(ctx, pluginID) },
 			func() []types.Connection { return c.getConnections(pluginID) })
 	}
@@ -493,7 +493,7 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 			return connections, nil
 		}
 	}
-	ctx = c.profiles.budgeted(ctx)
+	ctx = c.profileLocks.budgeted(ctx)
 	caller := ctx
 	var generation *pluginState
 	var release, addedRelease func()
@@ -559,7 +559,7 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
-	loaded, err = c.profiles.listing(ctx, provider.LoadConnections)
+	loaded, err = c.profileLocks.listing(ctx, provider.LoadConnections)
 	if err != nil {
 		return nil, err
 	}
@@ -687,7 +687,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 		return nil, err
 	}
 	defer lock.release()
-	ctx = c.profiles.budgeted(ctx)
+	ctx = c.profileLocks.budgeted(ctx)
 	held := slices.Clone(c.getConnections(pluginID))
 	c.pluginsMu.RLock()
 	current := generation != nil && c.plugins[pluginID] == generation && generation.ctx.Err() == nil
@@ -704,7 +704,7 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
-	connections, err := c.profiles.listing(ctx, provider.ListConnections)
+	connections, err := c.profileLocks.listing(ctx, provider.ListConnections)
 	// A read that was given up, by the host or by its caller, says nothing of what the plugin lists.
 	if errors.Is(err, errListingTimeout) || err != nil && ctx.Err() != nil {
 		return nil, err

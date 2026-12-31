@@ -13,18 +13,19 @@ func resourceModules() moduleRules {
 			{name: "connectionBook", methods: 70, fields: 23},
 			// 2 methods and 1 field more than #2760: the last answered move that a create is held to, and whether it is on the disk.
 			{name: "connectionTargets", methods: 35, fields: 24},
-			// 1 field more than #2768: tellRuns, by which a hold and the end of a plugin reach the creates that go on. The hook of a stop is the relay's.
-			{name: "connectionLife", methods: 86, fields: 25},
+			// 25 methods and 3 fields more than #2768, besides tellRuns: what starts, stops and checks a connection.
+			{name: "connectionLife", methods: 111, fields: 28},
 			// The creates that are followed: new with its first create, so nothing of the root moved.
 			{name: "createRuns", methods: 14, fields: 9},
 		},
-		anyAllowed: []string{
-			"lastKnownEntry", // The JSON value that a plugin answered as metadata.
+		anyAllowed: map[string]int{
+			"lastKnownEntry": 1, // The JSON value that a plugin answered as metadata.
 		},
 		interfaces: map[string]int{
 			"CredentialSources":  4,
 			"EventEmitter":       1,
 			"ResourceProvider":   1,
+			"connectionCatalogs": 4,
 			"connectionHistory":  2,
 			"connectionSources":  4,
 			"createHost":         5,
@@ -44,6 +45,8 @@ func resourceModules() moduleRules {
 			"connectionLife.loadCredentialBindings":       1,
 			"connectionLife.loginOpen":                    1,
 			"connectionLife.pressExpected":                1,
+			"connectionLife.startConnection":              1,
+			"connectionLife.startForAgent":                1,
 			"connectionLife.startMetadata":                1,
 			"connectionLife.startWaitsForLogin":           1,
 			// Each asks a plugin for a part of the SDK that it can lack.

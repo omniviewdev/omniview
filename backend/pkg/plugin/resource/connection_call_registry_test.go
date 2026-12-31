@@ -13,9 +13,9 @@ import (
 // transactionsWaiting is how many profile transactions wait for plugin to go
 // quiet.
 func transactionsWaiting(ctrl *controller, plugin string) int {
-	ctrl.calls.mu.Lock()
-	defer ctrl.calls.mu.Unlock()
-	return len(ctrl.calls.waiting[plugin])
+	ctrl.connectionCalls.mu.Lock()
+	defer ctrl.connectionCalls.mu.Unlock()
+	return len(ctrl.connectionCalls.waiting[plugin])
 }
 
 // awaitTransactionsWaiting blocks until at least n profile transactions wait
@@ -26,9 +26,9 @@ func awaitTransactionsWaiting(t *testing.T, ctrl *controller, plugin string, n i
 	deadline := time.NewTimer(callTimeout)
 	defer deadline.Stop()
 	for {
-		ctrl.calls.mu.Lock()
-		waiting, changed := len(ctrl.calls.waiting[plugin]), ctrl.calls.endedLocked()
-		ctrl.calls.mu.Unlock()
+		ctrl.connectionCalls.mu.Lock()
+		waiting, changed := len(ctrl.connectionCalls.waiting[plugin]), ctrl.connectionCalls.endedLocked()
+		ctrl.connectionCalls.mu.Unlock()
 		if waiting >= n {
 			return
 		}
@@ -44,8 +44,8 @@ func awaitTransactionsWaiting(t *testing.T, ctrl *controller, plugin string, n i
 // still has a place in line, although every operation of the test has returned.
 func requireRegistryIdle(t *testing.T, ctrl *controller) {
 	t.Helper()
-	ctrl.calls.mu.Lock()
-	defer ctrl.calls.mu.Unlock()
-	require.Empty(t, ctrl.calls.active, "a connection call is still registered")
-	require.Empty(t, ctrl.calls.waiting, "a profile transaction still has a place in line")
+	ctrl.connectionCalls.mu.Lock()
+	defer ctrl.connectionCalls.mu.Unlock()
+	require.Empty(t, ctrl.connectionCalls.active, "a connection call is still registered")
+	require.Empty(t, ctrl.connectionCalls.waiting, "a profile transaction still has a place in line")
 }

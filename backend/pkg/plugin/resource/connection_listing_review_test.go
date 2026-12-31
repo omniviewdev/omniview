@@ -17,7 +17,7 @@ import (
 // ask waits for the very start.
 func TestALoadFromInsideAStartDoesNotWaitForTheAskForTheFirstList(t *testing.T) {
 	ctrl, _, p1 := lifecycleCallFixture(t)
-	ctrl.profiles.listingWait = 100 * time.Millisecond
+	ctrl.profileLocks.listingWait = 100 * time.Millisecond
 	state := ctrl.plugins["p1"]
 	state.listed.Store(false)
 	state.asking.Store(&firstList{over: make(chan struct{}), ranOut: false})
@@ -49,12 +49,12 @@ func TestAQueuedAskTakesAListThatAnotherBrought(t *testing.T) {
 	state := ctrl.plugins["p1"]
 	provider, ok := state.provider.(*mockProvider)
 	require.True(t, ok)
-	holder, err := ctrl.profiles.take(t.Context(), "p1") // The ask gives way, and comes again after its pause.
+	holder, err := ctrl.profileLocks.take(t.Context(), "p1") // The ask gives way, and comes again after its pause.
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		ctrl.profiles.mu.Lock()
-		defer ctrl.profiles.mu.Unlock()
-		return ctrl.profiles.of["p1"].users == 2
+		ctrl.profileLocks.mu.Lock()
+		defer ctrl.profileLocks.mu.Unlock()
+		return ctrl.profileLocks.of["p1"].users == 2
 	}, callTimeout, time.Millisecond, "the ask did not come again")
 	var asked atomic.Int32
 	list := provider.LoadConnectionsFunc
@@ -86,7 +86,7 @@ func TestAWatchedChangeThatGivesWayPutsBackWhatItRetired(t *testing.T) {
 		}
 		go func() {
 			defer close(released)
-			if lock, err := ctrl.profiles.take(t.Context(), "hung"); err == nil {
+			if lock, err := ctrl.profileLocks.take(t.Context(), "hung"); err == nil {
 				lock.release()
 			}
 		}()

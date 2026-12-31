@@ -141,8 +141,11 @@ func TestTheHoldIsSaidBeforeTheHostHearsOfTheStop(t *testing.T) {
 		told++
 		require.Equal(t, 1, emitter.CountEvents(EventConnectionHeld))
 	})
+	var lookedAt []string // The creates on it.
+	ctrl.tellRuns = func(_, connection string) { lookedAt = append(lookedAt, connection) }
 	ctrl.HoldConnection("p1", "p1-native")
 	require.Equal(t, 1, told)
+	require.Equal(t, []string{"p1-native"}, lookedAt)
 }
 
 // A plugin keeps the client of a started connection, and with it the login that was read when it started. A start alone joins that client, so

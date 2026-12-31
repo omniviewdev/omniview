@@ -105,7 +105,7 @@ func (l *connectionLife) announceStartFailure(
 	}
 	listedName := l.connectionBook.keepStartFailure(pluginID, connectionID, failure)
 	l.generations.pluginsMu.RUnlock()
-	l.starting.Delete(connectionCallKey{plugin: pluginID, connection: connectionID}) // It is over for who reads the list on the event.
+	l.runningStarts.Delete(connectionCallKey{plugin: pluginID, connection: connectionID}) // It is over for who reads the list on the event.
 	if name == "" {
 		name = listedName
 	}

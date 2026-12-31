@@ -26,10 +26,10 @@ type removals struct {
 func hearRemovals(ctrl *controller) *removals {
 	r := &removals{}
 	locked := func(pluginID string) bool {
-		if !ctrl.profiles.plugin(pluginID).TryLock() {
+		if !ctrl.profileLocks.plugin(pluginID).TryLock() {
 			return true
 		}
-		ctrl.profiles.plugin(pluginID).Unlock()
+		ctrl.profileLocks.plugin(pluginID).Unlock()
 		return false
 	}
 	ctrl.OnConnectionRemoved(func(pluginID, connectionID string) func() error {

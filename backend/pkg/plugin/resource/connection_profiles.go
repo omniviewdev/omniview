@@ -320,7 +320,7 @@ func (c *controller) connectionProfileSource(ctx context.Context, pluginID strin
 	if process == nil {
 		return nil, false, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
 	}
-	return laidSource{connectionProfileSource: source, process: process, listing: c.profiles.listing}, features.Has(resourcev2.FeatureConnectionFormerIDs), nil
+	return laidSource{connectionProfileSource: source, process: process, listing: c.profileLocks.listing}, features.Has(resourcev2.FeatureConnectionFormerIDs), nil
 }
 
 // replayConnectionProfiles is called after native discovery and before host
@@ -496,7 +496,7 @@ func (c *controller) ListConnectionProfiles(ctx context.Context, pluginID string
 		return nil, err
 	}
 	defer finishResource(ctx, &retErr)
-	lock, err := c.profiles.take(ctx, pluginID)
+	lock, err := c.profileLocks.take(ctx, pluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -649,7 +649,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		return ConnectionProfileResult{}, err
 	}
 	defer lock.release()
-	ctx = c.profiles.budgeted(ctx)
+	ctx = c.profileLocks.budgeted(ctx)
 	_, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, resourcev2.AccessRoute{Connection: id})
 	if err != nil {
 		return ConnectionProfileResult{}, err

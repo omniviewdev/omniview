@@ -25,7 +25,7 @@ func startedListing(
 ) (*controller, chan struct{}, chan string) {
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
-	ctrl.profiles.startWait = 20 * time.Millisecond
+	ctrl.profileLocks.startWait = 20 * time.Millisecond
 	release := make(chan struct{})
 	provider, started := startsTold(integrationProvider("pods"))
 	provider.LoadConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
@@ -142,7 +142,7 @@ func TestAListHadByAnotherWayEndsTheReading(t *testing.T) {
 func aListHadByAnotherWayEndsTheReading(t *testing.T) {
 	const wait = 2 * time.Second
 	ctrl, _ := newTestControllerWithEmitter(t)
-	ctrl.profiles.startWait, ctrl.profiles.listingWait = 20*time.Millisecond, wait
+	ctrl.profileLocks.startWait, ctrl.profileLocks.listingWait = 20*time.Millisecond, wait
 	provider, started := startsTold(integrationProvider("pods"))
 	var asked atomic.Int32
 	gaveUp := make(chan struct{})
@@ -177,9 +177,9 @@ func TestWhatFollowsAListForgetsNothingOfAPluginThatStopped(t *testing.T) {
 	assert.Contains(t, ctrl.comebacks.plugins["p1"].on, "owed")
 	assert.False(t, ctrl.FirstStartRuns("p1", "owed"), "nothing is said to be starting")
 
-	ctrl.held.add(heldConnection{"p1", "held"})
+	ctrl.heldConnections.add(heldConnection{"p1", "held"})
 	ctrl.holdStopped("p1", generation, []string{"held"})
-	held := ctrl.held.has(heldConnection{"p1", "held"})
+	held := ctrl.heldConnections.has(heldConnection{"p1", "held"})
 	assert.True(t, held)
 }
 
@@ -325,7 +325,7 @@ func TestAStopDoesNotWaitForAWatchedListThatIsAskedAgain(t *testing.T) {
 func aStopDoesNotWaitForAWatchedListThatIsAskedAgain(t *testing.T) {
 	const wait = 300 * time.Millisecond
 	ctrl, hung, _ := hangingPlugins(t)
-	ctrl.profiles.listingWait = wait
+	ctrl.profileLocks.listingWait = wait
 	asked := make(chan time.Duration, 16)
 	hung.ListConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
 		deadline, _ := ctx.Deadline()
@@ -361,7 +361,7 @@ func aStopDoesNotWaitForAWatchedListThatIsAskedAgain(t *testing.T) {
 func askedForAgain(t *testing.T, wait time.Duration) (*controller, chan struct{}, *atomic.Int32) {
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
-	ctrl.profiles.startWait, ctrl.profiles.listingWait = 10*time.Millisecond, wait
+	ctrl.profileLocks.startWait, ctrl.profileLocks.listingWait = 10*time.Millisecond, wait
 	release, loads := make(chan struct{}), &atomic.Int32{}
 	asked := make(chan struct{}, 8)
 	listed := func(context.Context) ([]types.Connection, error) { return connectsItself(), nil }
@@ -456,7 +456,7 @@ func TestARefreshWaitsForTheAskForTheFirstList(t *testing.T) {
 	// Somebody else takes the lock, which the ask gives way to.
 	giveWay := func(t *testing.T, ctrl *controller) {
 		t.Helper()
-		lock, err := ctrl.profiles.take(t.Context(), "p1")
+		lock, err := ctrl.profileLocks.take(t.Context(), "p1")
 		require.NoError(t, err)
 		lock.release()
 	}

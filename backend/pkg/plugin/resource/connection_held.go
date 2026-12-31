@@ -72,14 +72,14 @@ func (h *connectionHolds) has(key heldConnection) bool {
 func (l *connectionLife) HoldConnection(pluginID, connectionID string) func() {
 	key := heldConnection{pluginID, connectionID}
 	l.cameBack(pluginID, connectionID)
-	count, first := l.held.add(key)
+	count, first := l.heldConnections.add(key)
 	if first {
 		l.emitHeld(key, true)
 		l.connectionTargets.tellStopped(pluginID, connectionID)
 		l.tellRuns(pluginID, connectionID)
 	}
 	return func() {
-		if l.held.takeBack(key, count) {
+		if l.heldConnections.takeBack(key, count) {
 			l.emitHeld(key, false)
 		}
 	}
@@ -94,12 +94,12 @@ func (l *connectionLife) emitHeld(key heldConnection, held bool) {
 
 // ReleaseConnection lets the connection be started again.
 func (l *connectionLife) ReleaseConnection(pluginID, connectionID string) {
-	l.held.release(heldConnection{pluginID, connectionID})
+	l.heldConnections.release(heldConnection{pluginID, connectionID})
 }
 
 // CancelStart ends the start of the connection that runs now: a stop waits for it, and a login that waits for a person can take a minute.
 func (l *connectionLife) CancelStart(pluginID, connectionID string) {
-	running, _ := l.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	running, _ := l.runningStarts.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	if start, runs := running.(runningStart); runs {
 		start.cancel()
 	}
@@ -175,14 +175,14 @@ func (s *pluginState) gone() bool {
 
 // loginOpen says that a login of the connection is under way, told or not: of a start that runs, or of a connection that is up.
 func (l *connectionLife) loginOpen(pluginID, connectionID string) bool {
-	running, _ := l.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	running, _ := l.runningStarts.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	start, runs := running.(runningStart)
 	return runs && start.waits.Load() && !start.answered.Load() || l.LoginPending(pluginID, connectionID)
 }
 
 // startWaitsForLogin says that a start of the connection runs whose login waits for a person.
 func (l *connectionLife) startWaitsForLogin(pluginID, connectionID string) bool {
-	running, _ := l.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	running, _ := l.runningStarts.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	start, runs := running.(runningStart)
 	return runs && start.login.Load() && !start.answered.Load()
 }
@@ -194,20 +194,20 @@ func (l *connectionLife) StandingFailure(pluginID, connectionID string) *apperro
 	if l.pressExpected(key) {
 		return nil
 	}
-	running, _ := l.starting.Load(key)
+	running, _ := l.runningStarts.Load(key)
 	start, _ := running.(runningStart)
 	return start.failed
 }
 
 // StartRuns says that a start of the connection runs now.
 func (l *connectionLife) StartRuns(pluginID, connectionID string) bool {
-	_, runs := l.starting.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	_, runs := l.runningStarts.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	return runs
 }
 
 // FirstStartRuns says that a start runs, or follows, of a connection that is not up.
 func (l *connectionLife) FirstStartRuns(pluginID, connectionID string) bool {
-	_, expected := l.expected.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
+	_, expected := l.expectedStarts.Load(connectionCallKey{plugin: pluginID, connection: connectionID})
 	return (expected || l.StartRuns(pluginID, connectionID)) && !l.generations.connectionStarted(pluginID, connectionID)
 }
 
@@ -226,25 +226,25 @@ type expectedStart struct {
 
 func (l *connectionLife) expectStart(pluginID, connectionID string, pressed bool) *expectedStart {
 	expected := &expectedStart{life: l, key: connectionCallKey{plugin: pluginID, connection: connectionID}, pressed: pressed}
-	l.expected.Store(expected.key, expected)
+	l.expectedStarts.Store(expected.key, expected)
 	return expected
 }
 
 // pressExpected says that a start follows that a person pressed.
 func (l *connectionLife) pressExpected(key connectionCallKey) bool {
-	expected, _ := l.expected.Load(key)
+	expected, _ := l.expectedStarts.Load(key)
 	follows, ok := expected.(*expectedStart)
 	return ok && follows.pressed
 }
 
 // stands says that no start has begun since, and nobody else is about to make one.
 func (e *expectedStart) stands() bool {
-	now, _ := e.life.expected.Load(e.key)
+	now, _ := e.life.expectedStarts.Load(e.key)
 	return now == any(e)
 }
 
 func (e *expectedStart) end() {
-	if e.life.expected.CompareAndDelete(e.key, e) {
+	if e.life.expectedStarts.CompareAndDelete(e.key, e) {
 		e.life.connectionBook.emitConnectionSync(e.key.plugin)
 	}
 }
@@ -257,7 +257,7 @@ func (l *connectionLife) tellStarting(pluginID, connectionID string) {
 }
 
 func (l *connectionLife) connectionHeld(pluginID, connectionID string) bool {
-	return l.held.has(heldConnection{pluginID, connectionID})
+	return l.heldConnections.has(heldConnection{pluginID, connectionID})
 }
 
 // ConnectionAlsoEnds words what else a disconnect of the connection ends, in every window: its terminals and port forwards, empty where

@@ -25,9 +25,9 @@ func TestIdentitiesAreReadWhileAListIsPublished(t *testing.T) {
 	var working sync.WaitGroup
 	working.Go(func() {
 		for range 500 {
-			ctrl.profiles.plugin("plugin").Lock()
+			ctrl.profileLocks.plugin("plugin").Lock()
 			err := ctrl.publishProfileConnections(ctx, "plugin", generation, listed, listed)
-			ctrl.profiles.plugin("plugin").Unlock()
+			ctrl.profileLocks.plugin("plugin").Unlock()
 			if !assert.NoError(t, err) {
 				return
 			}

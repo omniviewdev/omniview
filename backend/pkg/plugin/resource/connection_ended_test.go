@@ -88,8 +88,8 @@ func TestAPublicationOfAProfileChangeTellsWhatItDrops(t *testing.T) {
 	registerMockPlugin(ctrl, "plugin", connectionOverlayTestProvider())
 	publish := func(listed ...types.Connection) {
 		t.Helper()
-		ctrl.profiles.plugin("plugin").Lock()
-		defer ctrl.profiles.plugin("plugin").Unlock()
+		ctrl.profileLocks.plugin("plugin").Lock()
+		defer ctrl.profileLocks.plugin("plugin").Unlock()
 		require.NoError(t, ctrl.publishListedConnections(testInvocationContext(), "plugin", ctrl.plugins["plugin"], nil, listed))
 	}
 

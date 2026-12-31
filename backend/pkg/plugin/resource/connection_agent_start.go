@@ -72,7 +72,7 @@ func isAgents(ctx context.Context) bool {
 }
 
 // startForAgent starts the connection for the agent whose admitted call ctx is of, or joins the start that runs for one.
-func (c *controller) startForAgent(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {
+func (l *connectionLife) startForAgent(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {
 	key := connectionCallKey{plugin: pluginID, connection: connectionID}
 	allowed, marked := ctx.Value(agentRightKey{}).(func() bool)
 	if !marked {
@@ -80,25 +80,25 @@ func (c *controller) startForAgent(ctx context.Context, pluginID, connectionID s
 		target := invocation.Target{Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil}
 		allowed = func() bool { return request.PermitsTarget(context.Background(), target) }
 	}
-	c.agentStarts.mu.Lock()
-	run := c.agentStarts.runs[key]
+	l.agentStarts.mu.Lock()
+	run := l.agentStarts.runs[key]
 	if run == nil {
 		run = new(agentStart)
 		run.key, run.done = key, make(chan struct{})
 		var own context.Context
 		// It is the host's: the agent's own right ends with its call. What the start makes can live on, so its end does not cancel it.
 		own, run.cancel = context.WithCancelCause(context.WithValue(invocation.HostContext(context.WithoutCancel(ctx)), agentStartKey{}, run))
-		if !c.background.start(func(quit context.Context) { c.runForAgent(quit, own, run) }) {
-			c.agentStarts.mu.Unlock()
+		if !l.backgroundWork.start(func(quit context.Context) { l.runForAgent(quit, own, run) }) {
+			l.agentStarts.mu.Unlock()
 			return types.ConnectionStatus{}, context.Canceled
 		}
-		if c.agentStarts.runs == nil {
-			c.agentStarts.runs = make(map[connectionCallKey]*agentStart)
+		if l.agentStarts.runs == nil {
+			l.agentStarts.runs = make(map[connectionCallKey]*agentStart)
 		}
-		c.agentStarts.runs[key] = run
+		l.agentStarts.runs[key] = run
 	}
 	run.rights = append(run.rights, allowed)
-	c.agentStarts.mu.Unlock()
+	l.agentStarts.mu.Unlock()
 	select {
 	case <-run.done:
 		return run.status, run.err
@@ -108,61 +108,61 @@ func (c *controller) startForAgent(ctx context.Context, pluginID, connectionID s
 }
 
 // runForAgent is the start itself.
-func (c *controller) runForAgent(quit, ctx context.Context, run *agentStart) {
+func (l *connectionLife) runForAgent(quit, ctx context.Context, run *agentStart) {
 	defer func() {
-		c.agentStarts.mu.Lock()
-		delete(c.agentStarts.runs, run.key)
+		l.agentStarts.mu.Lock()
+		delete(l.agentStarts.runs, run.key)
 		limit := run.limit
-		c.agentStarts.mu.Unlock()
+		l.agentStarts.mu.Unlock()
 		if limit != nil {
 			limit()
 		}
 		close(run.done)
 	}()
 	defer context.AfterFunc(quit, func() { run.cancel(context.Canceled) })()
-	c.pluginsMu.RLock()
-	generation := c.plugins[run.key.plugin]
-	c.pluginsMu.RUnlock()
-	run.status, run.err = c.startConnection(ctx, run.key.plugin, run.key.connection, nil)
+	l.generations.pluginsMu.RLock()
+	generation := l.generations.plugins[run.key.plugin]
+	l.generations.pluginsMu.RUnlock()
+	run.status, run.err = l.startConnection(ctx, run.key.plugin, run.key.connection, nil)
 	switch {
 	case run.err == nil:
 	case errors.Is(context.Cause(ctx), errAgentStartLimit):
-		run.err = c.failAgentStart(run.key, generation)
-	case c.mayStart(run.key.plugin, run.key.connection) == nil && c.loginUnfinished(run.key.plugin, run.key.connection) != nil:
+		run.err = l.failAgentStart(run.key, generation)
+	case l.mayStart(run.key.plugin, run.key.connection) == nil && l.connectionBook.loginUnfinished(run.key.plugin, run.key.connection) != nil:
 		run.err = resource.NewError(unauthorizedCode, "") // An agent is to tell the person to sign in. A conflict would say that the connection moved.
 	}
 }
 
 // endAgentLogin ends what the plugin still runs of a start that was ended for the agents, such as a login program whose page is open: only a
 // stop does. It is called while the start holds its turn, so that it stops no other.
-func (c *controller) endAgentLogin(ctx context.Context, provider resource.ConnectionLifecycle, pluginID, connectionID string) {
+func (l *connectionLife) endAgentLogin(ctx context.Context, provider resource.ConnectionLifecycle, pluginID, connectionID string) {
 	cause := context.Cause(ctx)
-	if !errors.Is(cause, errAgentStartLimit) && !errors.Is(cause, errAgentRightWithdrawn) || c.connectionStarted(pluginID, connectionID) {
+	if !errors.Is(cause, errAgentStartLimit) && !errors.Is(cause, errAgentRightWithdrawn) || l.generations.connectionStarted(pluginID, connectionID) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), healthProbeTimeout)
 	defer cancel()
 	if _, err := provider.StopConnection(ctx, connectionID); err != nil {
-		telemetryutil.LogError(ctx, c.logger, logging.LevelWarn, "a start that was ended could not be stopped", err, "pluginID", pluginID, "connection_id", connectionID)
+		telemetryutil.LogError(ctx, l.logger, logging.LevelWarn, "a start that was ended could not be stopped", err, "pluginID", pluginID, "connection_id", connectionID)
 	}
 }
 
 // failAgentStart tells that a start had no end, unless the connection is up: it joined the client then, which is none of its failure.
-func (c *controller) failAgentStart(key connectionCallKey, generation *pluginState) error {
+func (l *connectionLife) failAgentStart(key connectionCallKey, generation *pluginState) error {
 	failure := apperror.ForResource(resource.NewError("TIMEOUT", ""), "")
 	failure.Err = nil
-	if c.connectionStarted(key.plugin, key.connection) {
+	if l.generations.connectionStarted(key.plugin, key.connection) {
 		return failure
 	}
-	c.pluginsMu.RLock()
-	current := generation != nil && c.plugins[key.plugin] == generation && generation.ctx.Err() == nil
+	l.generations.pluginsMu.RLock()
+	current := generation != nil && l.generations.plugins[key.plugin] == generation && generation.ctx.Err() == nil
 	name := key.connection
 	if current {
-		name = c.keepStartFailure(key.plugin, key.connection, failure)
+		name = l.connectionBook.keepStartFailure(key.plugin, key.connection, failure)
 	}
-	c.pluginsMu.RUnlock()
+	l.generations.pluginsMu.RUnlock()
 	if current {
-		c.emitConnectionStatus(ConnectionStatusPayload{
+		l.connectionBook.emitConnectionStatus(ConnectionStatusPayload{
 			PluginID: key.plugin, ConnectionID: key.connection, Status: string(types.ConnectionStatusFailed), Name: name, Error: failure, Since: nil,
 		})
 	}
@@ -170,32 +170,32 @@ func (c *controller) failAgentStart(key connectionCallKey, generation *pluginSta
 }
 
 // mayStartForAgent is asked where a start of an agent has its turn, and begins its time.
-func (c *controller) mayStartForAgent(ctx context.Context, pluginID, connectionID string) error {
-	if c.loginUnfinished(pluginID, connectionID) != nil && !c.connectionStarted(pluginID, connectionID) {
+func (l *connectionLife) mayStartForAgent(ctx context.Context, pluginID, connectionID string) error {
+	if l.connectionBook.loginUnfinished(pluginID, connectionID) != nil && !l.generations.connectionStarted(pluginID, connectionID) {
 		return resource.NewError(unauthorizedCode, "") // An agent that asks in a loop opens no browser each time.
 	}
 	run := agentStartOf(ctx)
 	if run == nil {
 		return nil
 	}
-	if !c.agentStarts.allowed(run) {
+	if !l.agentStarts.allowed(run) {
 		return resource.NewError(errorCodeForbidden, "")
 	}
-	limit := c.health.schedule(agentStartLimit, func() { run.cancel(errAgentStartLimit) })
-	c.agentStarts.mu.Lock()
+	limit := l.connectionBook.health.schedule(agentStartLimit, func() { run.cancel(errAgentStartLimit) })
+	l.agentStarts.mu.Lock()
 	run.limit = limit
-	c.agentStarts.mu.Unlock()
+	l.agentStarts.mu.Unlock()
 	return nil
 }
 
 // AgentStartRefused is why a start for an agent needs a person first. It is asked before a person is asked about a call that needs the start:
 // their yes to it could do nothing. Nil: it does not, or the start itself says so.
-func (c *controller) AgentStartRefused(ctx context.Context, pluginID, connectionID string) error {
-	if c.connectionHeld(pluginID, connectionID) {
-		return c.mayStart(pluginID, connectionID)
+func (l *connectionLife) AgentStartRefused(ctx context.Context, pluginID, connectionID string) error {
+	if l.connectionHeld(pluginID, connectionID) {
+		return l.mayStart(pluginID, connectionID)
 	}
-	refused := c.LoginRefused(pluginID, connectionID) != nil && !c.loginGoodAgain(ctx, pluginID, connectionID)
-	if refused || c.loginUnfinished(pluginID, connectionID) != nil && !c.connectionStarted(pluginID, connectionID) {
+	refused := l.connectionBook.LoginRefused(pluginID, connectionID) != nil && !l.loginGoodAgain(ctx, pluginID, connectionID)
+	if refused || l.connectionBook.loginUnfinished(pluginID, connectionID) != nil && !l.generations.connectionStarted(pluginID, connectionID) {
 		return resource.NewError(unauthorizedCode, "")
 	}
 	return nil
@@ -210,17 +210,17 @@ func (a *agentStarts) allowed(run *agentStart) bool {
 }
 
 // AgentRightsChanged ends each start that no agent who asked for it may make any more, and that nobody else waits for.
-func (c *controller) AgentRightsChanged() {
-	c.agentStarts.mu.Lock()
+func (l *connectionLife) AgentRightsChanged() {
+	l.agentStarts.mu.Lock()
 	var runs []*agentStart
-	for key, run := range c.agentStarts.runs {
-		if c.agentStarts.others[key] == 0 {
+	for key, run := range l.agentStarts.runs {
+		if l.agentStarts.others[key] == 0 {
 			runs = append(runs, run)
 		}
 	}
-	c.agentStarts.mu.Unlock()
+	l.agentStarts.mu.Unlock()
 	for _, run := range runs {
-		if !c.agentStarts.allowed(run) {
+		if !l.agentStarts.allowed(run) {
 			run.cancel(errAgentRightWithdrawn)
 		}
 	}

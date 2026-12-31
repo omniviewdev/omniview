@@ -287,8 +287,8 @@ func connectionStarted(ctrl *controller, plugin, id string) bool {
 
 func requireProfilesMuFree(t *testing.T, ctrl *controller) {
 	t.Helper()
-	require.True(t, ctrl.profiles.plugin("p1").TryLock(), "the profile lock is held although no operation is running")
-	ctrl.profiles.plugin("p1").Unlock()
+	require.True(t, ctrl.profileLocks.plugin("p1").TryLock(), "the profile lock is held although no operation is running")
+	ctrl.profileLocks.plugin("p1").Unlock()
 }
 
 // A start that waits inside the provider must not hold up the start or stop of
@@ -860,8 +860,8 @@ func TestConnectionChangeHookBeginsUnderTheProfileLock(t *testing.T) {
 	var begins, outside atomic.Int32
 	ctrl.SetConnectionChangeHook(func(_, _ string) func() {
 		begins.Add(1)
-		if ctrl.profiles.plugin("p1").TryLock() {
-			ctrl.profiles.plugin("p1").Unlock()
+		if ctrl.profileLocks.plugin("p1").TryLock() {
+			ctrl.profileLocks.plugin("p1").Unlock()
 			outside.Add(1)
 		}
 		return func() {}
@@ -934,10 +934,10 @@ func TestStopReleasesProfilesMuBeforeTheSourceTeardown(t *testing.T) {
 	t.Cleanup(unlock) // runs before the scope waits for the stop
 	stop := scope.goCall(stopCall(ctrl, "p1", "route"))
 	require.Eventually(t, func() bool {
-		if !ctrl.calls.registered(connectionCallKey{plugin: "p1", connection: "route"}) || !ctrl.profiles.plugin("p1").TryLock() {
+		if !ctrl.connectionCalls.registered(connectionCallKey{plugin: "p1", connection: "route"}) || !ctrl.profileLocks.plugin("p1").TryLock() {
 			return false
 		}
-		ctrl.profiles.plugin("p1").Unlock()
+		ctrl.profileLocks.plugin("p1").Unlock()
 		return true
 	}, callTimeout, time.Millisecond,
 		"the stop holds the profile lock while it closes the connection's source interests")
@@ -970,9 +970,9 @@ func TestProfileLockWaitEndsWithTheCallersContext(t *testing.T) {
 		return err
 	})
 	require.Eventually(t, func() bool {
-		ctrl.profiles.mu.Lock()
-		defer ctrl.profiles.mu.Unlock()
-		lock := ctrl.profiles.of["p1"]
+		ctrl.profileLocks.mu.Lock()
+		defer ctrl.profileLocks.mu.Unlock()
+		lock := ctrl.profileLocks.of["p1"]
 		return lock != nil && lock.users == 2
 	}, callTimeout, time.Millisecond, "the start did not come to the profile lock")
 	cancel()
@@ -982,20 +982,20 @@ func TestProfileLockWaitEndsWithTheCallersContext(t *testing.T) {
 	require.NoError(t, awaitDone(t, list, "ListConnectionProfiles"))
 }
 
-// What the host reads in the background waits for the starts and stops that run (calls.busy). One that waits for the profile lock does not run.
+// What the host reads in the background waits for the starts and stops that run (connectionCalls.busy). One that waits for the profile lock does not run.
 func TestAStartThatWaitsForTheProfileLockDoesNotCountAsRunning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider := lifecycleCallFixture(t)
 		provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
-			require.True(t, ctrl.calls.busy("p1"))
+			require.True(t, ctrl.connectionCalls.busy("p1"))
 			return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
 		}
-		lock, err := ctrl.profiles.take(t.Context(), "p1")
+		lock, err := ctrl.profileLocks.take(t.Context(), "p1")
 		require.NoError(t, err)
 		started := make(chan error, 1)
 		go func() { started <- startCall(ctrl, "p1", "p1-native")() }()
 		synctest.Wait()
-		require.False(t, ctrl.calls.busy("p1"))
+		require.False(t, ctrl.connectionCalls.busy("p1"))
 		lock.release()
 		require.NoError(t, <-started)
 	})

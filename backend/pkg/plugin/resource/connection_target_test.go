@@ -299,12 +299,14 @@ func TestWhatTheHostRunsOnAMovedConnectionIsEnded(t *testing.T) {
 		ended <- connection
 		return nil
 	})
+	ctrl.tellRuns = func(_, connection string) { ended <- "the creates on " + connection }
 	r.says(t, "one", "one")
 	r.untilKept()
 	r.says(t, "one", "one")
 	require.Empty(t, ended, "a list read again ends nothing")
 
 	r.says(t, "two", "two")
+	require.Equal(t, "the creates on route", <-ended)
 	require.Equal(t, "route", <-ended)
 }
 

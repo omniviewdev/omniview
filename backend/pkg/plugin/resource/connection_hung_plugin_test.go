@@ -134,7 +134,7 @@ func TestAListThatDoesNotComeInTimeKeepsTheOneHeld(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctrl, hung, _ := hangingPlugins(t)
-			ctrl.profiles.listingWait = 100 * time.Millisecond
+			ctrl.profileLocks.listingWait = 100 * time.Millisecond
 			scope := newCallScope(t)
 			entered := make(chan struct{})
 			// The start is held inside the plugin, so that the list is read before its answer is in it.
@@ -357,7 +357,7 @@ func TestAGiveUpPutsBackWhatTheTransactionRetired(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctrl, hung, _ := hangingPlugins(t)
-			ctrl.profiles.listingWait = 100 * time.Millisecond
+			ctrl.profileLocks.listingWait = 100 * time.Millisecond
 			code := give(ctrl, hung)
 			require.Contains(t, []string{"TIMEOUT", "CONFLICT"}, code)
 			require.Equal(t, []string{"route endpoint"}, heldList(t, ctrl, "hung"))
@@ -389,7 +389,7 @@ func TestAListThatDidNotComeIsAskedAgain(t *testing.T) {
 	}
 	t.Run("at the start of the plugin", func(t *testing.T) {
 		ctrl, _ := newTestControllerWithEmitter(t)
-		ctrl.profiles.listingWait = 100 * time.Millisecond
+		ctrl.profileLocks.listingWait = 100 * time.Millisecond
 		provider := integrationProvider("pods")
 		provider.LoadConnectionsFunc = slow
 		backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})
@@ -399,7 +399,7 @@ func TestAListThatDidNotComeIsAskedAgain(t *testing.T) {
 	})
 	t.Run("after a watched change", func(t *testing.T) {
 		ctrl, hung, _ := hangingPlugins(t)
-		ctrl.profiles.listingWait = 100 * time.Millisecond
+		ctrl.profileLocks.listingWait = 100 * time.Millisecond
 		hung.ListConnectionsFunc = slow
 		hung.WatchConnectionsFunc = func(ctx context.Context, stream chan<- []types.Connection) error {
 			stream <- nil
@@ -423,7 +423,7 @@ func TestAListThatDidNotComeIsAskedAgain(t *testing.T) {
 // A read of what the plugin lists itself that did not come says nothing: no list is published without it.
 func TestAWatchedChangeWithoutThePluginsOwnListIsNotPublished(t *testing.T) {
 	ctrl, hung, _ := hangingPlugins(t)
-	ctrl.profiles.listingWait = 100 * time.Millisecond
+	ctrl.profileLocks.listingWait = 100 * time.Millisecond
 	generation := ctrl.plugins["hung"]
 	generation.features = resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureConnections, resourcev2.FeatureConnectionFormerIDs, resourcev2.FeatureConnectionOverlay}}
 	generation.featuresReady = true
@@ -443,7 +443,7 @@ func TestAWatchedChangeWithoutThePluginsOwnListIsNotPublished(t *testing.T) {
 // A change that is taken back waits for the plugin no longer than a listing does: the profile lock is held meanwhile.
 func TestARollbackThatHangsIsGivenUp(t *testing.T) {
 	ctrl, hung, _ := hangingPlugins(t)
-	ctrl.profiles.listingWait = 100 * time.Millisecond
+	ctrl.profileLocks.listingWait = 100 * time.Millisecond
 	var applied, listed atomic.Int32
 	hung.ApplyConnectionOverlayFunc = func(ctx context.Context, _ resourcev2.ConnectionOverlay) error {
 		if applied.Add(1) == 1 {
@@ -472,5 +472,5 @@ func TestAProfileLockIsGoneWithItsLastUser(t *testing.T) {
 		_, _ = ctrl.ListConnectionProfiles(testInvocationContext(), id)
 		_, _ = ctrl.LoadConnections(testInvocationContext(), id)
 	}
-	require.Empty(t, ctrl.profiles.of)
+	require.Empty(t, ctrl.profileLocks.of)
 }
