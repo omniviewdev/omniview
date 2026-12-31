@@ -72,7 +72,7 @@ A page that needs the outcome of a write calls `runAction({ pluginID, request, s
 
 ### Create an object from a page
 
-A page of yours creates one object with `createObject` from `@omniviewdev/runtime/ui/v2`. The host asks the person, always and in its own window, saves the run, sends the write once and follows it, also after a restart of Omniview. A host that predates it has no such name, so test for it.
+A page of yours creates one object with `createObject` from `@omniviewdev/runtime/ui/v2`. The host asks the person, always and in its own window, saves the run, sends the write once and follows it, also after a restart of Omniview. A plugin that imports these names needs Omniview 0.39.0 or later: older versions refuse to install it.
 
 ```tsx
 const [press, setPress] = useState(newPress); // One press of the person. It stands while the form does.

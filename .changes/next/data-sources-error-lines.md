@@ -1,6 +1,7 @@
 ---
 kind: fixed
 area: connections
+audience: plugin-author
 since: 0.37.0
 title: Error lines from Data sources
 ---
