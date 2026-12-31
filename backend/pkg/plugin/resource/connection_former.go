@@ -281,18 +281,18 @@ func (j *judgedConnections) release() {
 // anything of the new list is published or started, and both lists are read again until the one that was judged is the
 // one the plugin lists. The caller holds the profile lock, and releases what it is given after the publication of the lists.
 // Where nothing changes they are answered as they are.
-func (c *controller) followWatchedClaims(
+func (l *connectionLife) followWatchedClaims(
 	ctx context.Context, pluginID string, generation *pluginState, native, listed []types.Connection,
 ) (judgedConnections, error) {
 	judged := judgedConnections{native: native, listed: listed, releases: nil}
-	c.pluginsMu.RLock()
-	states, overlays := c.statesFormerIDsLocked(pluginID)
-	c.pluginsMu.RUnlock()
+	l.generations.pluginsMu.RLock()
+	states, overlays := l.generations.statesFormerIDsLocked(pluginID)
+	l.generations.pluginsMu.RUnlock()
 	// A list of the plugin's own that could not be read says nothing about claims: what is in force stays.
 	if !states || !overlays || native == nil {
 		return judged, nil
 	}
-	root, err := c.pluginStoreFn(pluginID)
+	root, err := l.pluginStoreFn(pluginID)
 	if err != nil {
 		return judged, err
 	}
@@ -305,7 +305,7 @@ func (c *controller) followWatchedClaims(
 		if generation.laid != nil && reflect.DeepEqual(now.overlay(), *generation.laid) {
 			return judged, nil
 		}
-		if layErr := c.layOverList(ctx, pluginID, generation, &judged, now); layErr != nil {
+		if layErr := l.layOverList(ctx, pluginID, generation, &judged, now); layErr != nil {
 			judged.release()
 			return judgedConnections{native: nil, listed: nil, releases: nil}, layErr
 		}
@@ -342,15 +342,15 @@ func changedWhileRead() error {
 // layOverList applies the state now to the plugin's list and reads it again, between two reads of what the plugin lists
 // itself. Where those cannot be read, or differ, what it lists now was judged by nobody: that fails, and what is
 // published stays.
-func (c *controller) layOverList(
+func (l *connectionLife) layOverList(
 	ctx context.Context, pluginID string, generation *pluginState, judged *judgedConnections, now desiredConnectionState,
 ) error {
-	source, _, err := c.connectionProfileSource(ctx, pluginID)
+	source, _, err := l.connectionProfileSource(ctx, pluginID)
 	if err != nil {
 		return err
 	}
 	routes, retire := profileConnectionChanges(judged.listed, judged.native, now)
-	release, err := c.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
+	release, err := l.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
 	if err != nil {
 		return err
 	}

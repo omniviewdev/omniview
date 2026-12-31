@@ -39,19 +39,19 @@ type ConnectionIdentity struct {
 // the last list of a plugin failed, it answers those listed before.
 //
 //nolint:nonamedreturns // The deferred completion observes the returned error.
-func (c *controller) ListConnectionIdentities(ctx context.Context) (_result map[string][]ConnectionIdentity, retErr error) {
+func (l *connectionLife) ListConnectionIdentities(ctx context.Context) (_result map[string][]ConnectionIdentity, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.ListAllConnections")
 	defer end(&retErr)
 	var target invocation.Target
-	ctx, err := c.admit(ctx, "resource.ListAllConnections", target)
+	ctx, err := l.generations.admit(ctx, "resource.ListAllConnections", target)
 	if err != nil {
 		return nil, err
 	}
 	defer finishResource(ctx, &retErr)
-	identities := c.heldIdentities()
+	identities := l.heldIdentities()
 	for pluginID, listed := range identities {
 		if slices.ContainsFunc(listed, func(identity ConnectionIdentity) bool { return identity.Added }) {
-			c.markManual(ctx, pluginID, listed)
+			l.markManual(ctx, pluginID, listed)
 		}
 	}
 	return identities, nil
@@ -59,8 +59,8 @@ func (c *controller) ListConnectionIdentities(ctx context.Context) (_result map[
 
 // markManual says which of the added connections of listed a person added, from the profiles the host keeps. Where they cannot
 // be read, none is told apart.
-func (c *controller) markManual(ctx context.Context, pluginID string, listed []ConnectionIdentity) {
-	root, err := c.pluginStoreFn(pluginID)
+func (l *connectionLife) markManual(ctx context.Context, pluginID string, listed []ConnectionIdentity) {
+	root, err := l.pluginStoreFn(pluginID)
 	if err == nil {
 		var state desiredConnectionState
 		if state, err = readDesiredConnections(root); err == nil {
@@ -74,25 +74,25 @@ func (c *controller) markManual(ctx context.Context, pluginID string, listed []C
 			return
 		}
 	}
-	if c.logger != nil {
-		c.logger.Debugw(ctx, "connection profiles unreadable for identities", "pluginID", pluginID,
+	if l.logger != nil {
+		l.logger.Debugw(ctx, "connection profiles unreadable for identities", "pluginID", pluginID,
 			"errorClass", telemetryutil.ErrorClass(err))
 	}
 }
 
 // heldIdentities is the identities of the connections that the host holds, none of them yet told apart as a person's.
-func (c *controller) heldIdentities() map[string][]ConnectionIdentity {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	result := make(map[string][]ConnectionIdentity, len(c.connections))
-	for pluginID, listed := range c.connections {
-		connections := c.lastListedLocked(pluginID, listed)
-		stated, overlaid := c.statesFormerIDsLocked(pluginID)
+func (l *connectionLife) heldIdentities() map[string][]ConnectionIdentity {
+	l.generations.pluginsMu.RLock()
+	defer l.generations.pluginsMu.RUnlock()
+	l.connectionBook.connsMu.RLock()
+	defer l.connectionBook.connsMu.RUnlock()
+	result := make(map[string][]ConnectionIdentity, len(l.connectionBook.connections))
+	for pluginID, listed := range l.connectionBook.connections {
+		connections := l.connectionBook.lastListedLocked(pluginID, listed)
+		stated, overlaid := l.generations.statesFormerIDsLocked(pluginID)
 		var native map[string]bool
 		if stated && overlaid {
-			own := c.profileNative.of(pluginID)
+			own := l.connectionBook.profileNative.of(pluginID)
 			native = make(map[string]bool, len(own))
 			for _, connection := range own {
 				native[connection.ID] = true
@@ -163,15 +163,15 @@ func (lists *nativeLists) set(pluginID string, native []types.Connection) {
 // profiles over: what the plugin listed before may no longer be its own, and a claim is of its own connections alone. Only a
 // plugin that states former ids is asked. When it cannot say, nothing is its own, and no connection writes by its claim. One
 // that did not answer in time said nothing: that is the only error, and the list is not to be published.
-func (c *controller) watchedNative(ctx context.Context, pluginID string) ([]types.Connection, error) {
-	c.pluginsMu.RLock()
-	stated, overlaid := c.statesFormerIDsLocked(pluginID)
-	c.pluginsMu.RUnlock()
+func (l *connectionLife) watchedNative(ctx context.Context, pluginID string) ([]types.Connection, error) {
+	l.generations.pluginsMu.RLock()
+	stated, overlaid := l.generations.statesFormerIDsLocked(pluginID)
+	l.generations.pluginsMu.RUnlock()
 	if !stated || !overlaid {
-		return c.profileNative.of(pluginID), nil
+		return l.connectionBook.profileNative.of(pluginID), nil
 	}
 	var native []types.Connection
-	source, _, err := c.connectionProfileSource(ctx, pluginID)
+	source, _, err := l.connectionProfileSource(ctx, pluginID)
 	if err == nil {
 		native, err = source.NativeConnections(ctx)
 	}

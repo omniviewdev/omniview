@@ -8,8 +8,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -623,4 +626,24 @@ func TestConnectionStateAggregateRejectsDeniedReadinessBeforeNativeRead(t *testi
 	if states != nil || requireAppError(t, err).Code != "FORBIDDEN" {
 		t.Fatal("denied readiness became a successful aggregate")
 	}
+}
+
+// What a connected connection says of its sources is what the sources say, summed up.
+func TestTheStateOfAConnectionCountsItsSources(t *testing.T) {
+	ctrl := newJoinedController()
+	provider := &readinessTestProvider{mockProvider: &mockProvider{}, status: types.ConnectionStatus{Status: types.ConnectionStatusConnected}}
+	registerMockPlugin(ctrl, "p1", provider)
+	generation := ctrl.plugins["p1"]
+	generation.featuresReady = true
+	generation.features = resource.FeatureSet{Traits: []resource.Feature{resource.FeatureConnections, resource.FeatureConnectionReadiness, resource.FeatureSourceSessions}}
+	ctrl.sourceStates = func(context.Context, string, resource.AccessRoute) (HostSourceStates, error) {
+		return HostSourceStates{Types: map[string]viewdata.HostSourceStatus{
+			"pods": {State: "following", Count: exactly(3)}, "jobs": {State: "finished", Count: exactly(1)}, "secrets": {State: "failed", Count: exactly(0)},
+		}}, nil
+	}
+	state := ConnectionState{Connection: types.Connection{ID: "a"}, Resources: map[string]string{}, ResourceCounts: map[string]resource.Count{}}
+	require.NoError(t, ctrl.observeConnection(testInvocationContext(), "p1", provider, generation, &state))
+	require.Equal(t, map[string]resource.Count{"pods": exactly(3), "jobs": exactly(1), "secrets": exactly(0)}, state.ResourceCounts)
+	require.Equal(t, "failed", state.Resources["secrets"])
+	require.Equal(t, []int{3, 2, 1}, []int{state.TotalResources, state.SyncedCount, state.ErrorCount})
 }

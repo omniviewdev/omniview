@@ -347,8 +347,14 @@ func TestConnectionMetadataLastKnownIsErasedWithTheConnectionAndThePlugin(t *tes
 			require.NoError(t, err)
 			require.NoError(t, ctrl.RemoveConnection(testInvocationContext(), "p", "c1"))
 		}, false},
-		{"a listing of the plugin's connections that leaves it out", func(_ *testing.T, ctrl *controller) {
-			ctrl.retainLastKnownMetadata("p", []types.Connection{{ID: "c2"}})
+		{"a listing of the plugin's connections that leaves it out", func(t *testing.T, ctrl *controller) {
+			provider, isTest := ctrl.plugins["p"].provider.(*metadataTestProvider)
+			require.True(t, isTest)
+			provider.NativeConnectionsFunc = func(context.Context) ([]types.Connection, error) {
+				return []types.Connection{{ID: "c2", Name: "c2"}}, nil
+			}
+			_, err := ctrl.LoadConnections(testInvocationContext(), "p")
+			require.NoError(t, err)
 		}, false},
 		{"the plugin's uninstall", func(t *testing.T, ctrl *controller) {
 			require.NoError(t, ctrl.OnPluginUninstalled("p"))

@@ -13,7 +13,7 @@ func TestCoreTypesDoNotGrow(t *testing.T) {
 		dir, name       string
 		methods, fields int
 	}{
-		{dir: "backend/pkg/plugin/resource", name: "controller", methods: 415, fields: 53},
+		{dir: "backend/pkg/plugin/resource", name: "controller", methods: 373, fields: 52},
 		{dir: "backend/pkg/plugin", name: "pluginManager", methods: 523, fields: 83},
 	} {
 		methods, fields := readPackage(t, filepath.Join("..", "..", core.dir)).sizeOf(core.name)

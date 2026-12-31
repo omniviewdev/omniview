@@ -58,7 +58,7 @@ func (l *connectionLife) proveSignIn(pluginID, connectionID string) {
 // startTheOthers starts the other connections of the plugin whose login was refused and that use the sign-in that was just proven good.
 func (l *connectionLife) startTheOthers(quit context.Context, pluginID, provenID, key string) {
 	// The list may be older than the configuration it was read from, which is what says that a start asks nobody.
-	if err := l.reloadList(invocation.HostContext(quit), pluginID); err != nil {
+	if _, err := l.loadConnections(invocation.HostContext(quit), pluginID, true, l.loadConfiguredConnections); err != nil {
 		telemetryutil.LogError(quit, l.logger, logging.LevelWarn, "connections were not read before the others of a sign-in", err, "pluginID", pluginID)
 		return
 	}
