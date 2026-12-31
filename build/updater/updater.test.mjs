@@ -4,7 +4,7 @@ import { createPrivateKey, createPublicKey, verify } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -22,6 +22,94 @@ const publicKey = createPublicKey(
 );
 const run = promisify(execFile);
 const cli = fileURLToPath(new URL('./publish-to-update-service.mjs', import.meta.url));
+
+const installer = fileURLToPath(new URL('../windows/installer/', import.meta.url));
+
+// Runs build-installer.sh for a channel without NSIS: stand-ins for go and makensis, and the latter records what it was
+// given. Returns the setup script with those defines filled in.
+async function windowsSetup(t, channel) {
+  const dir = await mkdtemp(join(tmpdir(), 'omniview-setup-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const recorded = join(dir, 'args');
+  await writeFile(join(dir, 'go'), '#!/bin/sh\n', { mode: 0o755 });
+  await writeFile(join(dir, 'makensis'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${recorded}'\n`, {
+    mode: 0o755,
+  });
+  await writeFile(join(dir, 'Omniview.exe'), 'exe');
+  await run(
+    'bash',
+    [join(installer, 'build-installer.sh'), join(dir, 'Omniview.exe'), '1.2.3', dir, channel],
+    {
+      env: {
+        ...process.env,
+        PATH: `${dir}${delimiter}${process.env.PATH}`,
+        MAKENSIS: join(dir, 'makensis'),
+      },
+    },
+  );
+  const values = {};
+  for (const [, name, value] of (await readFile(recorded, 'utf8')).matchAll(/^-D(\w+)=(.*)$/gm))
+    values[name] = value;
+  const fill = (text) => text.replace(/\$\{(\w+)\}/g, (all, name) => values[name] ?? all);
+  const script = await readFile(join(installer, 'project.nsi'), 'utf8');
+  for (const [, name, value] of script.matchAll(/^!define (\w+) "(.*)"$/gm))
+    values[name] = fill(value);
+  // What names the install to a person or to Windows, and every line that puts something on the computer or takes it away.
+  return fill(script)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) =>
+      /^(Name |StrCpy \$INSTDIR|CreateShortcut |Delete |RMDir |WriteReg|DeleteRegKey |MessageBox .*uninstall|VIAddVersionKey "(ProductName|FileDescription)"|!define MUI_FINISHPAGE_RUN_TEXT)/.test(
+        line,
+      ),
+    );
+}
+
+// For the name "Omniview" these are the lines that stable's setup has always had: an install of stable must not move.
+function setupLines(name) {
+  const key = `HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${name}"`;
+  const dir = `"$LOCALAPPDATA\\Programs\\${name}"`;
+  return [
+    `Name "${name}"`,
+    'VIAddVersionKey "ProductName" "' + name + '"',
+    `VIAddVersionKey "FileDescription" "${name} Setup"`,
+    `!define MUI_FINISHPAGE_RUN_TEXT "Run ${name}"`,
+    `StrCpy $INSTDIR ${dir}`,
+    `CreateShortcut "$SMPROGRAMS\\${name}.lnk" "$INSTDIR\\Omniview.exe" "" "$INSTDIR\\uninstall.exe" 0`,
+    `WriteRegStr ${key} "DisplayName" "${name}"`,
+    `WriteRegStr ${key} "Publisher" "Omniview"`,
+    `WriteRegStr ${key} "DisplayIcon" "$INSTDIR\\uninstall.exe,0"`,
+    `WriteRegStr ${key} "InstallLocation" "$INSTDIR"`,
+    `WriteRegStr ${key} "UninstallString" '"$INSTDIR\\uninstall.exe"'`,
+    `WriteRegStr ${key} "QuietUninstallString" '"$INSTDIR\\uninstall.exe" /S'`,
+    `WriteRegDWORD ${key} "NoModify" 1`,
+    `WriteRegDWORD ${key} "NoRepair" 1`,
+    `WriteRegDWORD ${key} "EstimatedSize" $0`,
+    `StrCpy $INSTDIR ${dir}`,
+    'Delete "$INSTDIR\\Omniview.exe"',
+    `MessageBox MB_OK|MB_ICONSTOP "Close ${name}, then uninstall again." /SD IDOK`,
+    'RMDir /r "$INSTDIR"',
+    `Delete "$SMPROGRAMS\\${name}.lnk"`,
+    `DeleteRegKey ${key}`,
+  ];
+}
+
+test('the Windows setup of a feature channel installs beside the app, under the name of the channel', async (t) => {
+  assert.deepEqual(
+    await windowsSetup(t, 'feature-ui-next'),
+    setupLines('Omniview (feature-ui-next)'),
+  );
+});
+
+test('the Windows setups of stable and nightly install where they always did', async (t) => {
+  assert.deepEqual(await windowsSetup(t, 'stable'), setupLines('Omniview'));
+  assert.deepEqual(await windowsSetup(t, 'nightly'), setupLines('Omniview'));
+});
+
+test('no Windows setup is built for what is not a channel', async (t) => {
+  for (const channel of ['', 'local', 'feature', 'feature-', 'Feature-ui-next', 'feature-a\\b'])
+    await assert.rejects(windowsSetup(t, channel), /not a release channel/, channel);
+});
 
 test('cross-language signing vector', () => {
   const payload = Buffer.from(

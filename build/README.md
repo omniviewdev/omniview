@@ -177,8 +177,9 @@ build with `wails build`.
   use a different icon, simply replace this file with your own. If it is missing, a new `icon.ico` file
   will be created using the `appicon.png` file in the build directory.
 - `installer/project.nsi` - The NSIS script for the Windows setup. Build it with
-  `bash build/windows/installer/build-installer.sh <Omniview.exe> <version> <out-dir>`, which needs `makensis`
-  and Go. `installer/smoke.ps1` installs, updates and uninstalls the result on a Windows CI runner.
+  `bash build/windows/installer/build-installer.sh <Omniview.exe> <version> <out-dir> <channel>`, which needs
+  `makensis` and Go. `installer/smoke.ps1` installs, updates and uninstalls the result on a Windows CI runner,
+  and checks that a stable and a feature install do not touch each other.
 - `info.json` - Application details used for Windows builds. The data here will be used by
   the application itself (right click the exe -> properties -> details)
 - `wails.exe.manifest` - The main application manifest file.
@@ -190,3 +191,7 @@ Windows releases include `Omniview_<version>_windows_amd64_setup.exe` next to th
 `%LOCALAPPDATA%\Programs\Omniview` without administrator rights, adds a Start Menu shortcut and
 an entry in Settings > Apps. Omniview then updates itself in place. Uninstalling removes the
 program folder and keeps your settings and data.
+
+The setup of a feature channel uses `Omniview (<channel>)` for the folder, the Start Menu
+shortcut and the entry in Settings > Apps, so it installs beside Omniview. Nightly installs
+over stable, as on macOS.
