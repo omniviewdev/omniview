@@ -187,10 +187,16 @@ describe('the places of the window', () => {
     expect(places.getSnapshot().starting).toBeUndefined();
     places.choose(connectionArea('stack', 'b'));
     expect(places.getSnapshot().starting).toBe('b');
+    const at = doneId(tabs.open(widgets('c'), { how: 'new' }));
+    expect(places.getSnapshot().starting).toBeUndefined();
+    tabs.close(at);
+    places.choose(connectionArea('stack', 'a'));
+    places.choose(connectionArea('stack', 'b'));
+    expect(places.getSnapshot().starting).toBe('b');
     start();
     expect(places.getSnapshot().starting).toBeUndefined();
+    // It has come to its end: whoever starts it the next time did not choose it here.
     start('b');
-    tabs.open(widgets('c'), { how: 'new' });
     expect(places.getSnapshot().starting).toBeUndefined();
   });
 

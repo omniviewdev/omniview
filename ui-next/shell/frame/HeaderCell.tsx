@@ -186,7 +186,9 @@ export function HeaderCell({
               {plate}
               {word === undefined ? null : `${word} · `}
               <StatusMark role={state.role} />
-              <span className={styles.state}>{state.word}</span>
+              <span className={styles.state} data-shell-part="headerState">
+                {starting === undefined || plate === null ? state.word : `${starting}…`}
+              </span>
             </>
           )
         }
