@@ -1,5 +1,5 @@
 ---
-kind: fixed
+kind: improved
 area: shell
 title: The top of the window works like a title bar on Windows
 audience: user
