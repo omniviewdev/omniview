@@ -3,6 +3,8 @@ package resource
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -83,6 +85,11 @@ type GraphIngest struct {
 	covering     sync.Mutex
 	observers    map[graphhistory.Population]map[*ingestSource]bool
 	listingTurns map[ingestListingKey]*ingestListingTurn
+	// awaiting holds, for each source that has a list to write, what the other sources of its type told the history since it began to list (see awaitListing). covering guards it.
+	awaiting map[ingestListingKey]map[*ingestSource]map[ingestResource]ingestTold
+	// writing orders what the sources write of what is there, a part of a list or the changes of a pass (see writePart). It is held across those calls into the sink, which
+	// return at once, and before covering.
+	writing sync.Mutex
 	// settingsChanged is called when the person's settings change, once the connections have decided again. The admin service sets it to wake the loop
 	// that maintains the history: a history that was off is looked at when it is turned on, and not when the pause of the loop ends.
 	settingsChanged atomic.Pointer[func()]
@@ -615,6 +622,154 @@ func (g *GraphIngest) takeListingTurn(environment graphhistory.Environment, typ 
 		g.covering.Unlock()
 		close(turn.ended)
 	}, nil
+}
+
+// A list is as old as the moment its plugin took it, and it is written when it is whole. What another source of the type told the history since may be newer: written as it was
+// listed, the older list would end what was created since, as absent from it, and write again what changed or went. The history takes no instant for a listing, so the ingest
+// keeps, for each source that has a list to write, what the others told since it began to list, and the list says of those resources what they said.
+
+// ingestResource names a resource among those of a type.
+type ingestResource struct{ scope, name string }
+
+// ingestTold is what another source last told the history of a resource.
+type ingestTold struct {
+	// upsert is what it wrote of it, which no one changes, and nil when it said the resource went.
+	upsert *graphhistory.Upsert
+	// incarnation is that of the object that went.
+	incarnation string
+}
+
+// awaitListing says that a source has a list to write, so that what the others tell from now is kept for it. anew is for a session that lists from the start: what was told
+// before is older than its list.
+func (g *GraphIngest) awaitListing(source *ingestSource, anew bool) {
+	if !source.typ.recorded() {
+		return
+	}
+	key := ingestListingKey{environment: source.env, typ: source.typ.typ}
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	if g.awaiting[key] == nil {
+		if g.awaiting == nil {
+			g.awaiting = make(map[ingestListingKey]map[*ingestSource]map[ingestResource]ingestTold)
+		}
+		g.awaiting[key] = make(map[*ingestSource]map[ingestResource]ingestTold)
+	}
+	if anew || g.awaiting[key][source] == nil {
+		g.awaiting[key][source] = make(map[ingestResource]ingestTold)
+	}
+}
+
+// stopAwaiting forgets what was kept for a source that has no list to write any more.
+func (g *GraphIngest) stopAwaiting(source *ingestSource) {
+	key := ingestListingKey{environment: source.env, typ: source.typ.typ}
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	delete(g.awaiting[key], source)
+	if len(g.awaiting[key]) == 0 {
+		delete(g.awaiting, key)
+	}
+}
+
+// tell keeps what a source is about to tell the history for the sources that have a list to write. The history owns what it is given, so what is kept are copies.
+func (g *GraphIngest) tell(from *ingestSource, upserts []graphhistory.Upsert, removes []graphhistory.Remove) {
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	waiting := g.awaiting[ingestListingKey{environment: from.env, typ: from.typ.typ}]
+	others := len(waiting)
+	if _, own := waiting[from]; own {
+		others--
+	}
+	if others == 0 {
+		return
+	}
+	keep := func(resource ingestResource, told ingestTold) {
+		for source, heard := range waiting {
+			if source != from {
+				heard[resource] = told
+			}
+		}
+	}
+	for i := range upserts {
+		kept := cloneUpsert(&upserts[i])
+		keep(ingestResource{scope: kept.Scope, name: kept.Name}, ingestTold{upsert: &kept, incarnation: ""})
+	}
+	for _, remove := range removes {
+		keep(ingestResource{scope: remove.Scope, name: remove.Name}, ingestTold{upsert: nil, incarnation: remove.Incarnation})
+	}
+}
+
+// writeUpdate gives the history the changes a source saw, and keeps them for the sources that have a list to write. writing is held over the call, so that what a source tells of
+// a resource is either heeded by a part of another's list or written after it.
+func (g *GraphIngest) writeUpdate(source *ingestSource, population graphhistory.Population, upserts []graphhistory.Upsert, removes []graphhistory.Remove) error {
+	g.writing.Lock()
+	defer g.writing.Unlock()
+	g.tell(source, upserts, removes)
+	return g.sink.Update(population, upserts, removes)
+}
+
+// writePart gives the history a part of a source's list, which says of each resource what the others told since the list began (see heed).
+func (g *GraphIngest) writePart(source *ingestSource, population graphhistory.Population, part []graphhistory.Upsert) error {
+	g.writing.Lock()
+	defer g.writing.Unlock()
+	if part = g.heed(source, part); len(part) == 0 {
+		return nil
+	}
+	g.tell(source, part, nil)
+	return g.sink.SnapshotPart(population, part)
+}
+
+// heed makes a part of a source's list say of each resource what the others told since the list began: what they wrote of it in place of what was listed, and nothing of one
+// they said went, unless the list names another object of its name.
+func (g *GraphIngest) heed(source *ingestSource, part []graphhistory.Upsert) []graphhistory.Upsert {
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	heard := g.awaiting[ingestListingKey{environment: source.env, typ: source.typ.typ}][source]
+	if len(heard) == 0 {
+		return part
+	}
+	kept := part[:0]
+	for i := range part {
+		resource := ingestResource{scope: part[i].Scope, name: part[i].Name}
+		told, found := heard[resource]
+		switch {
+		case !found:
+			kept = append(kept, part[i])
+		case told.upsert != nil:
+			kept = append(kept, cloneUpsert(told.upsert))
+			delete(heard, resource)
+		case told.incarnation != part[i].Incarnation:
+			kept = append(kept, part[i])
+		}
+	}
+	return kept
+}
+
+// unlisted are the resources the others wrote since a source's list began that the parts of the list have not named.
+func (g *GraphIngest) unlisted(source *ingestSource) []graphhistory.Upsert {
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	var upserts []graphhistory.Upsert
+	for _, told := range g.awaiting[ingestListingKey{environment: source.env, typ: source.typ.typ}][source] {
+		if told.upsert != nil {
+			upserts = append(upserts, cloneUpsert(told.upsert))
+		}
+	}
+	return upserts
+}
+
+// cloneUpsert is a copy of an upsert that shares nothing the history may change.
+func cloneUpsert(upsert *graphhistory.Upsert) graphhistory.Upsert {
+	clone := *upsert
+	clone.Keys = slices.Clone(upsert.Keys)
+	clone.Labels = maps.Clone(upsert.Labels)
+	clone.WithheldLabels = slices.Clone(upsert.WithheldLabels)
+	clone.Attributes = slices.Clone(upsert.Attributes)
+	clone.Edges = slices.Clone(upsert.Edges)
+	for i := range clone.Edges {
+		clone.Edges[i].Attributes = slices.Clone(clone.Edges[i].Attributes)
+	}
+	clone.EdgeOrigins = slices.Clone(upsert.EdgeOrigins)
+	return clone
 }
 
 // The history holds one coverage of a population however many connections record it, and a reset by any of them ends it for all.

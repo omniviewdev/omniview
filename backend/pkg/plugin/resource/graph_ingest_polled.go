@@ -67,6 +67,9 @@ func (s *ingestSource) busy() bool { return s.listing.Load() }
 
 // listOnce takes one list of the type: it opens a session that lists it, waits for the list to end, writes it, and lets the session go.
 func (s *ingestSource) listOnce() error {
+	s.conn.ingest.awaitListing(s, true)
+	// A list that failed is taken anew when it is asked for, and nothing is kept until then.
+	defer s.conn.ingest.stopAwaiting(s)
 	interest, err := s.acquire()
 	if err != nil {
 		return err

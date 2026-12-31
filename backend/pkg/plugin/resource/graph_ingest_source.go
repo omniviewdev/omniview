@@ -527,6 +527,7 @@ func (s *ingestSource) run() {
 	defer close(s.done)
 	defer s.forgetIndex()
 	defer s.leaveKeys()
+	defer g.stopAwaiting(s)
 	s.followFeed()
 	// One that is begun for a type that was refused waits for its turn.
 	if s.refused.Load() && !g.ctrl.sources.waitTurn(s.ctx, 0, askedTurns(s.conn.key.pluginID, s.conn.key.connection)) {
@@ -539,6 +540,8 @@ func (s *ingestSource) run() {
 		return
 	}
 	for {
+		// Before the session is asked for, so that what is kept covers all of the time its list is taken over.
+		g.awaitListing(s, true)
 		interest, err := s.acquire()
 		if err == nil {
 			err = s.follow(interest)
@@ -665,6 +668,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 		case <-s.ctx.Done():
 			return s.ctx.Err()
 		case <-s.relist:
+			s.conn.ingest.awaitListing(s, false)
 			s.baseline = false
 		case <-s.revisited:
 		case <-wait:
@@ -817,7 +821,7 @@ func (l *ingestListing) flush(unit string) error {
 		if err := s.ctx.Err(); err != nil {
 			return err
 		}
-		if err := s.sinkError(s.conn.ingest.sink.SnapshotPart(s.population(unit), part)); err != nil {
+		if err := s.sinkError(s.conn.ingest.writePart(s, s.population(unit), part)); err != nil {
 			return err
 		}
 	}
@@ -831,6 +835,12 @@ func (l *ingestListing) flush(unit string) error {
 func (l *ingestListing) end(whole bool) error {
 	s := l.source
 	complete := whole && s.typ.scopes.mode != ingestScopeMember
+	// What was created since the list began is not in it, and its end would close it.
+	for _, upsert := range s.conn.ingest.unlisted(s) {
+		if unit, listed := s.unitOf(upsert.Scope); listed && l.begun[unit] {
+			l.pending[unit] = append(l.pending[unit], upsert)
+		}
+	}
 	for _, unit := range slices.Sorted(maps.Keys(l.begun)) {
 		if err := l.flush(unit); err != nil {
 			return err
@@ -1100,6 +1110,12 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 		s.conn.index.End(s.typ.typ)
 		s.conn.index.Cover(s.typ.typ, s.coverage(units))
 	}
+	// One that was asked to list again while it wrote has another list to write, which is taken after what it has heard.
+	if s.requested() == asked {
+		s.conn.ingest.stopAwaiting(s)
+	} else {
+		s.conn.ingest.awaitListing(s, true)
+	}
 	s.listingTaken(asked, units, whole)
 	return nil
 }
@@ -1318,7 +1334,7 @@ func (s *ingestSource) changes(ctx context.Context, snapshot *sourceReadSnapshot
 			if err = s.ctx.Err(); err != nil {
 				return err
 			}
-			if err = s.sinkError(s.conn.ingest.sink.Update(s.population(unit), update.upserts, update.removes)); err != nil {
+			if err = s.sinkError(s.conn.ingest.writeUpdate(s, s.population(unit), update.upserts, update.removes)); err != nil {
 				return err
 			}
 		}
@@ -1480,6 +1496,8 @@ func (s *ingestSource) resetUnits(reason graphhistory.ResetReason) {
 // answers from them (see [ingestSource.uncover]), before the history is told, so that no selector claims what it selects from
 // members that may be gone.
 func (s *ingestSource) reset(reason graphhistory.ResetReason) {
+	// What is reset is listed again.
+	s.conn.ingest.awaitListing(s, false)
 	s.uncover()
 	s.suspendKeys()
 	s.resetUnits(reason)
