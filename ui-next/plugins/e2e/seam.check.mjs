@@ -31657,7 +31657,10 @@ try {
     ['webkit', webkit],
     ['chromium', chromium],
   ].filter(([name]) => engineNames.includes(name))) {
-    const browser = await engine.launch();
+    // The app's bars take their room; a headless Chromium hides them unless told not to.
+    const browser = await engine.launch(
+      engine === chromium ? { ignoreDefaultArgs: ['--hide-scrollbars'] } : {},
+    );
     await eachPressItsOwn(browser);
     failedRequests.length = 0;
     // Every page of the engine's run, whoever opens it, has its failed requests recorded (`watchRequests`).
