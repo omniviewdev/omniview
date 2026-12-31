@@ -262,10 +262,8 @@ func TestAnUnreadableFileIsListedAndDismissed(t *testing.T) {
 	}
 	require.NoError(t, dismiss(ids[0]))
 	r.mu.Lock()
-	event := r.events[len(r.events)-1]
+	require.Contains(t, r.events, actions.RunsChanged{Plugin: createPlugin, Run: ids[0]})
 	r.mu.Unlock()
-	require.Equal(t, ids[0], event.Run)
-	require.Empty(t, event.Connection+event.Type)
 	require.Empty(t, list())
 	require.Equal(t, "NOT_FOUND", requireAppError(t, dismiss(strings.Repeat("0", len(ids[0])))).Code)
 	r.made(r.call(pressTwo, "db-2"))
@@ -476,7 +474,7 @@ func TestLooksThatCannotTellSlowDown(t *testing.T) {
 	r := newCreateRig(t, byWrites)
 	r.observes(reports(resourcev2.CannotTell()))
 	run := r.made(r.call(pressOne, "db-1"))
-	r.nextLook()
+	// The first look begins by itself. One more than the five below would end the run.
 	r.becomes(run.ID, func(f runs.File) bool { return f.Paused == runs.PausedLooking })
 	r.nextLook() // By now windows were told of the first one.
 	told := func() int {
@@ -500,6 +498,7 @@ func TestLooksThatCannotTellSlowDown(t *testing.T) {
 	for i := 1; i < len(waits); i++ {
 		require.Greater(t, waits[i], waits[i-1], "%v", waits)
 	}
+	r.still()
 	require.True(t, r.file(run.ID).Open)
 	require.Equal(t, was, told(), "nobody is told of a look that says what the last one said")
 }
