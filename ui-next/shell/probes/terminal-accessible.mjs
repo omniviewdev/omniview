@@ -41,7 +41,8 @@ const HELPERS = () => {
     };
   };
   reader.input = () => document.activeElement?.classList.contains('xterm-helper-textarea') === true;
-  reader.total = () => document.querySelectorAll('*').length;
+  // Without the emulator's own rows, which it can be drawing again while the view opens.
+  reader.total = () => document.querySelectorAll('*:not(.xterm-rows *)').length;
 };
 
 export const ACCESSIBLE_PARTS = { accessible: ['accessible-view'] };
