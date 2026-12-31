@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -37,6 +38,7 @@ const (
 	duringStoppable = "during a write that the plugin can stop"
 	duringLostWrite = "during a write that is never answered"
 	duringCheck     = "during a slow check of the next"
+	duringRead      = "during a slow catalog read before the next write"
 )
 
 // What became of the window that asked.
@@ -51,7 +53,7 @@ const stoppedByActivity = "Stop"
 // The fixes outlive the window that asked, so Stop, a disconnect and a quit end them with or without it.
 func TestFixesOfSeveralAreStoppedWithOrWithoutTheirWindow(t *testing.T) {
 	for _, how := range []string{stoppedByActivity, "disconnect", "quit"} {
-		for _, during := range []string{duringWrite, duringStoppable, duringLostWrite, duringCheck} {
+		for _, during := range []string{duringWrite, duringStoppable, duringLostWrite, duringCheck, duringRead} {
 			for _, window := range []string{windowOpen, windowIsClosed, windowReloaded} {
 				t.Run(fmt.Sprintf("%s %s, window %s", how, during, window), func(t *testing.T) {
 					synctest.Test(t, func(t *testing.T) { newStoppedFix(t, during).stop(t, how, window) })
@@ -61,7 +63,7 @@ func TestFixesOfSeveralAreStoppedWithOrWithoutTheirWindow(t *testing.T) {
 	}
 }
 
-// stoppedFix is a fix of three findings that waits, in a write or in a check, to be stopped.
+// stoppedFix is a fix of three findings that waits, in a write or before one, to be stopped.
 type stoppedFix struct {
 	*batchFixRig
 	during  string
@@ -117,7 +119,7 @@ func newStoppedFix(t *testing.T, during string) *stoppedFix {
 	f.window = f.admit(t, f.first)
 	f.discover(f.window, t)
 	f.plugin.run = func(ctx context.Context, request resourcev2.ActionRequest) {
-		if during == duringCheck || request.Reference.Address.ID != "one" {
+		if during == duringCheck || during == duringRead || request.Reference.Address.ID != "one" {
 			return
 		}
 		close(f.reached)
@@ -134,18 +136,35 @@ func newStoppedFix(t *testing.T, during string) *stoppedFix {
 
 func (f *stoppedFix) slowPass(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
 	members, left, err := f.pass(ctx, approved)
-	if approved && f.during == duringCheck {
+	switch {
+	case !approved:
+	case f.during == duringCheck:
 		members[1].Run.Fence = func(ctx context.Context) error {
 			close(f.reached)
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Minute):
-				return nil
+			return slow(ctx)
+		}
+	case f.during == duringRead:
+		members[1].Run.Fence = func(context.Context) error {
+			// The catalog moves after the check, so the write has it read again.
+			moveCatalog(f.registryFixture, func(*registryFixture) {})
+			f.load = func(ctx context.Context, _ string) (Catalog, error) {
+				close(f.reached)
+				return f.catalog, slow(ctx)
 			}
+			return nil
 		}
 	}
 	return members, left, err
+}
+
+// slow takes a minute, unless ctx ends first.
+func slow(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(time.Minute):
+		return nil
+	}
 }
 
 // stopInActivity asks what Activity asks before a stop and says yes, in the window from.
@@ -247,7 +266,7 @@ func (f *stoppedFix) requireStopped(t *testing.T, id string) {
 	case duringLostWrite:
 		// Nobody knows what became of it.
 		wantState, wantMessage = sdkaction.OutcomeUnknown, "1 unknown, 2 not tried."
-	case duringCheck:
+	case duringCheck, duringRead:
 		notBegun = []string{"three"}
 		assert.Equal(t, sdkaction.EventCancelled, f.ended["two"])
 	}
@@ -266,4 +285,82 @@ func (f *stoppedFix) requireStopped(t *testing.T, id string) {
 		}
 	}
 	assert.Equal(t, 2, skipped)
+}
+
+// A press hears of its own Stop before the batch does. What it stops in the last moment before a write is not sent.
+func TestAPressThatStopsBeforeTheNextWriteSendsNothing(t *testing.T) {
+	for _, moment := range []string{"in the last check", "while the write gate is asked"} {
+		t.Run(moment, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newBatchFixRig(t, "one", "two", "three")
+				press, stop := context.WithCancelCause(r.window)
+				defer stop(nil)
+				// The batch is not told of the stop at all.
+				late := &unheardCall{Context: press, ended: new(atomic.Bool), done: make(chan struct{})}
+				defer close(late.done)
+				call, release := FollowCaller(late)
+				defer release()
+				pass := r.pass
+				if moment == "while the write gate is asked" {
+					r.hub.WriteGate().Use(&gateAt{at: 2, during: func() { stop(errPlanStopped) }})
+				} else {
+					pass = func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
+						members, left, err := r.pass(ctx, approved)
+						if approved {
+							members[1].Run.Fence = func(context.Context) error {
+								stop(errPlanStopped)
+								return nil
+							}
+						}
+						return members, left, err
+					}
+				}
+
+				outcome, err := r.hub.RunFixes(call, pipelineGuardPlugin, pass, FixesBeside{})
+
+				require.NoError(t, err)
+				assert.Equal(t, 1, r.plugin.writes)
+				state, message := batchRecord(t, r, outcome.Record)
+				assert.Equal(t, string(sdkaction.OutcomeCancelled), state)
+				assert.Equal(t, "1 fixed, 2 not tried.", message)
+				require.NoError(t, r.hub.ShutdownActions(context.Background()))
+			})
+		})
+	}
+}
+
+// The next object of a bulk action has its catalog read again before its write: a stop ends that read.
+func TestAStopEndsTheCatalogReadOfTheNextObjectOfABulkAction(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newBulkTestFixture(t, 2, false, nil)
+		f.approve()
+		reading := make(chan struct{})
+		var wrote atomic.Int32
+		f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+			wrote.Add(1)
+			moveCatalog(f.catalog, func(*registryFixture) {})
+			f.catalog.load = func(ctx context.Context, _ string) (Catalog, error) {
+				close(reading)
+				return f.catalog.catalog, slow(ctx)
+			}
+			return resourcev2.Value{Kind: "null"}, nil
+		}
+		batch := (<-f.start(f.ctx)).record
+		<-reading
+		window := newEndWindow()
+
+		stopped := time.Now()
+		ended := prepareEnd(t, NewEndings(f.hub, window), quitting(), nil)
+		require.Len(t, (<-window.shown).Operations, 1)
+		window.answer <- true
+		end := <-ended
+		require.NoError(t, end.err)
+		defer end.release()
+		parent := f.terminal(t, batch)
+
+		assert.Zero(t, time.Since(stopped))
+		assert.EqualValues(t, 1, wrote.Load())
+		assert.Equal(t, string(sdkaction.OutcomeCancelled), parent.Task.State, parent.Presentation.Message)
+		assert.Equal(t, []string{"deployment-1"}, f.skippedChildren(batch.ID))
+	})
 }

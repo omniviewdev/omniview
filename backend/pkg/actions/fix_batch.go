@@ -402,8 +402,9 @@ func (h *Hub) askAndFix(
 		}
 		return outcome, err
 	}
-	// The yes was to all of them: only a stop ends them, and not the end of the call that asked. A stop ends the check
-	// under way and the rest at once. What is sent is answered, as a bulk action's is, until the batch is cut.
+	// The yes was to all of them: only a stop ends them, and not the end of the call that asked. A stop ends what is not
+	// sent yet at once. What is sent is answered, as a bulk action's is, until the batch is cut; a plugin that can cancel
+	// is asked to instead, and is waited for as long as the action may take.
 	over, stopFollowing := context.WithCancel(writeCtx)
 	defer stopFollowing()
 	approval.batch.stopGently(stopFollowing)
