@@ -11,6 +11,9 @@ export const TabAddressContext = createContext<
   ((route: TabRoute) => string | undefined) | undefined
 >(undefined);
 
+/** How the names of tabs are cut that would be drawn alike in their row, by the name (`cutAlike`). */
+export const TabCutsContext = createContext<ReadonlyMap<string, readonly string[]>>(new Map());
+
 export function TabsProvider({
   store,
   children,

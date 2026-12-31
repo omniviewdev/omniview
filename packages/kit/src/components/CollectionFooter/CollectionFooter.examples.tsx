@@ -175,3 +175,30 @@ export const StatusWithHiddenColumns = () => (
     status={{ text: 'Refreshing…', busy: true }}
   />
 );
+
+/** One of the places that the items are from gives none: the count says whose they are, and beside it stands who is missing and the press that ends it. */
+export const CoverageOneMissing = () => (
+  <CollectionFooter
+    shown={52}
+    total={{ kind: 'exact', value: 52 }}
+    noun="item from north"
+    plural="items from north"
+    coverage={{
+      text: 'south gives no rows: not connected',
+      mark: 'attention',
+      action: { label: 'Connect', onSelect: () => undefined },
+    }}
+  />
+);
+
+/** A state that needs nothing of the person has no button, and the lane is as high as with one. */
+export const CoverageReading = () => (
+  <CollectionFooter
+    shown={52}
+    total={{ kind: 'exact', value: 52 }}
+    noun="item from north"
+    plural="items from north"
+    coverage={{ text: 'Reading south: 12,000 of 40,000', mark: 'progress' }}
+    status={{ text: '47 items from west', action: { label: 'Show', onSelect: () => undefined } }}
+  />
+);

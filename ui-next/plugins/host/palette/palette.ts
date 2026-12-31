@@ -188,6 +188,14 @@ export type HostPaletteDeps = {
   readonly updates?: Pick<Updates, 'getSnapshot' | 'request'> | undefined;
   /** Opens the Report a problem window for a category (`shell/report`). Absent: the window has none, and the two commands are not offered. */
   readonly openReport?: ((category: ReportCategory) => void) | undefined;
+  /** The way from the page on screen to one list over several connections (`together/host.ts`): what it is called, `undefined` where the page has none, and its key. Absent: the window has no such lists. */
+  readonly several?:
+    | {
+        readonly title: () => string | undefined;
+        readonly shortcut: () => string | undefined;
+        readonly open: () => void;
+      }
+    | undefined;
   /** The window's temporary theme paint and its committed theme selection. */
   readonly themePreview?: ThemePreview | undefined;
   /** The Add filter control of the active, readable and visible list. */
@@ -745,6 +753,7 @@ function commandsOf(
     slots,
     bindings,
     pageLayouts,
+    several,
   }: HostPaletteDeps,
   changeTheme: (() => boolean) | undefined,
   bars: ChromeBindings | undefined,
@@ -830,6 +839,22 @@ function commandsOf(
         return true;
       },
     });
+    const title = several?.title();
+    if (several !== undefined && title !== undefined) {
+      commands.push({
+        id: 'host.place.several',
+        title,
+        context: 'Places',
+        icon: 'layers',
+        shortcut: several.shortcut(),
+        keywords: 'several together multiple combine compare',
+        run: () => {
+          several.open();
+          return true;
+        },
+      });
+    }
+
     commands.push({
       id: 'host.sidebar.toggle',
       title: 'Toggle sidebar',

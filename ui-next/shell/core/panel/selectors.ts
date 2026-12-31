@@ -2,7 +2,15 @@ import { connectionGroup, NO_CONTEXT, sameContext } from '../tabs/context';
 import { sameItems } from '../tabs/json';
 import { sameSubject } from '../tabs/subject';
 import type { TabContext } from '../tabs/types';
-import { cutNames, cutPlaces, drawnText, SESSION_RULE, splitTitle, type Place } from '../title';
+import {
+  cutAlike,
+  cutNames,
+  cutPlaces,
+  drawnText,
+  SESSION_RULE,
+  splitTitle,
+  type Place,
+} from '../title';
 import { heardAs, sameWords } from './names';
 import {
   effectiveSession,
@@ -76,10 +84,10 @@ const placeLimit = (count: number): number => (count === 1 ? PLACE_MAX : PART_MA
 const END_MAX = 12;
 const BEGINNING = 5;
 
-/** What the layout surely draws of a title: its first letters and its end. */
-function endsOf(title: string): string {
+/** What the layout surely draws of a title: its first letters and its end, where there is room for that. */
+function endsOf(title: string): string | undefined {
   const [head, end] = splitTitle(title, SESSION_RULE);
-  return `${head.slice(0, BEGINNING)}\u0000${end}`;
+  return end.length > END_MAX ? undefined : `${head.slice(0, BEGINNING)}\u0000${end}`;
 }
 
 type Cuts = {
@@ -104,22 +112,12 @@ function cutsOf(titles: ReadonlyMap<SessionId, string>, faces: ReadonlyMap<Sessi
       { title: titles.get(id) ?? '', ordinal },
     ]),
   );
-  const cut = new Map(
-    cutNames(new Map(Array.from(titles.values(), (title) => [title, title])), TITLE_MAX),
-  );
   // The beginning and the end say more than the part that differs. A title that no other is like in both is left to the layout, which cuts it before its end.
-  const like = new Map<string, number>();
-  for (const title of new Set(titles.values())) {
-    const ends = endsOf(title);
-    like.set(ends, (like.get(ends) ?? 0) + 1);
-  }
-
-  for (const title of cut.keys()) {
-    if (like.get(endsOf(title)) === 1 && splitTitle(title, SESSION_RULE)[1].length <= END_MAX) {
-      cut.delete(title);
-    }
-  }
-
+  const cut = cutAlike(
+    new Map(Array.from(titles.values(), (title) => [title, title])),
+    TITLE_MAX,
+    endsOf,
+  );
   if (
     cut.size === 0 ||
     (cut.size === 1 && Array.from(faces.values()).every((face) => face.scope === ''))

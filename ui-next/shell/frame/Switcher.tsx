@@ -1,3 +1,4 @@
+import type { AreaKey } from '../core/tabs';
 import {
   Avatar,
   Icon,
@@ -19,11 +20,14 @@ import {
 import { platformOf } from '../core/chords';
 import type { ShellScopePicker } from '../registration';
 import styles from './Switcher.module.css';
+import { TickList } from './TickList';
 import type { PlacesSource, SwitcherRow, SwitcherSection } from './types';
 
 /** Puts the connection of a row into the page on screen, which waits for one. It answers whether that is done. */
 type Fill = (row: SwitcherRow) => boolean;
 type Act = NonNullable<ShellScopePicker['actions']>[number];
+/** The mark of the last row, which is no connection. */
+const SEVERAL = 'several';
 
 /** The rows that hold each word that was typed, those whose name begins with it first. */
 export function foundIn(
@@ -102,6 +106,7 @@ function List({
   listId,
   fill,
   onClose,
+  onSeveral,
 }: {
   readonly places: PlacesSource;
   /** What can be done with the connection on screen. */
@@ -109,6 +114,8 @@ function List({
   readonly listId: string;
   readonly fill: Fill | undefined;
   readonly onClose: () => void;
+  /** Turns the list into the one in which several are ticked, with what was typed. */
+  readonly onSeveral: (typed: string) => void;
 }) {
   // It follows what the places follow.
   useSyncExternalStore(places.subscribe, places.getSnapshot);
@@ -117,14 +124,18 @@ function List({
   const [marked, setMarked] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
   const typed = query.trim() !== '';
+  const several = places.several?.label();
   const drawn: readonly SwitcherSection[] = typed
     ? [{ id: 'found', label: 'Connections', rows: foundIn(sections, query) }]
     : sections;
   const rows = drawn.flatMap((section) => section.rows);
+  // The last row is no connection: it is reached by the arrows as they are, and stays there whatever is typed.
+  const onLast = several !== undefined && marked === SEVERAL;
   // The mark stays on its connection when the list changes. Before one is chosen it is on the first that is not already on screen.
-  const active =
-    rows.find(({ id }) => id === marked) ??
-    (typed ? rows[0] : (rows.find((_, at) => drawn[0]?.id !== 'here' || at > 0) ?? rows[0]));
+  const active = onLast
+    ? undefined
+    : (rows.find(({ id }) => id === marked) ??
+      (typed ? rows[0] : (rows.find((_, at) => drawn[0]?.id !== 'here' || at > 0) ?? rows[0])));
   const idOf = (row: SwitcherRow): string => `${listId}-${encodeURIComponent(row.id)}`;
   useEffect(() => {
     list.current?.querySelector<HTMLElement>('[data-active]')?.scrollIntoView({ block: 'nearest' });
@@ -143,10 +154,16 @@ function List({
     const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (by !== undefined && !event.altKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
-      const at = rows.findIndex((row) => row === active);
-      setMarked(rows[Math.min(Math.max(at + by, 0), rows.length - 1)]?.id);
+      const ids = [...rows.map(({ id }) => id), ...(several === undefined ? [] : [SEVERAL])];
+      const at = ids.indexOf(onLast ? SEVERAL : (active?.id ?? ''));
+      setMarked(ids[Math.min(Math.max(at + by, 0), ids.length - 1)]);
     } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
+      if (onLast || (active === undefined && several !== undefined)) {
+        onSeveral(query);
+        return;
+      }
+
       go(active, platformOf(navigator) === 'mac' ? event.metaKey : event.ctrlKey);
     } else if (event.key === 'Escape') {
       event.preventDefault();
@@ -164,7 +181,7 @@ function List({
           aria-label="Go to a connection"
           aria-expanded="true"
           aria-controls={listId}
-          aria-activedescendant={active && idOf(active)}
+          aria-activedescendant={onLast ? `${listId}-several` : active && idOf(active)}
           placeholder="Go to a connection"
           autoComplete="off"
           spellCheck={false}
@@ -231,6 +248,29 @@ function List({
             ))}
           </div>
         ))}
+        {several === undefined ? null : (
+          <div
+            id={`${listId}-several`}
+            role="option"
+            aria-selected={onLast}
+            className={styles.several}
+            data-ov-chosen={onLast ? '' : undefined}
+            onPointerMove={() => {
+              setMarked(SEVERAL);
+            }}
+            onClick={() => {
+              onSeveral(query);
+            }}
+          >
+            <Icon name="layers" />
+            <Text>{several}</Text>
+            {places.several?.shortcut?.() === undefined ? null : (
+              <Text variant="caption" tone="muted">
+                {places.several.shortcut() ?? ''}
+              </Text>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -244,6 +284,7 @@ export function Switcher({
   said,
   asked,
   fill,
+  onOver,
   children,
 }: {
   readonly places: PlacesSource;
@@ -253,10 +294,37 @@ export function Switcher({
   readonly said?: string | undefined;
   readonly asked?: ShellScopePicker['asked'];
   readonly fill?: Fill | undefined;
+  /** The pointer is over it, or has left. */
+  readonly onOver?: ((over: boolean) => void) | undefined;
   readonly children: ReactNode;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  // What was typed when the list turned into the one in which several are ticked, and the place whose page they are for.
+  const [draft, setDraft] = useState<{ readonly typed: string; readonly at: AreaKey }>();
+  const at = places.here();
+  const ticking = draft?.typed;
+  const setTicking = (typed: string | undefined): void => {
+    setDraft(typed === undefined ? undefined : { typed, at: places.here() });
+  };
+  if (draft !== undefined && draft.at !== at) {
+    // Another page came while they were open: they are not for it.
+    setDraft(undefined);
+    setOpen(false);
+  }
+
+  const ticks = open && ticking !== undefined ? places.several?.list() : undefined;
+  const { several } = places;
+  useEffect(
+    () =>
+      several?.asked(() => {
+        if (several.label() !== undefined) {
+          setDraft({ typed: '', at: places.here() });
+          setOpen(true);
+        }
+      }),
+    [several, places],
+  );
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   useEffect(
@@ -272,7 +340,8 @@ export function Switcher({
       popup.current?.showPopover();
       popup.current?.querySelector('input')?.focus({ preventScroll: true });
     }
-  }, [open]);
+  }, [open, ticking]);
+  const kept = draft !== undefined;
   useEffect(() => {
     if (!open) {
       return undefined;
@@ -280,19 +349,25 @@ export function Switcher({
 
     const leave = (): void => {
       setOpen(false);
+      setDraft(undefined);
     };
     const holds = (node: Node): boolean =>
       popup.current?.contains(node) === true || trigger.current?.contains(node) === true;
-    const stops = [whenUsedElsewhere(document, holds, leave), whenWindowLeft(window, leave)];
+    // Ticks are a draft: who looks something up in another app finds them on the way back.
+    const stops = [
+      whenUsedElsewhere(document, holds, leave),
+      ...(kept ? [] : [whenWindowLeft(window, leave)]),
+    ];
     return () => {
       for (const stop of stops) {
         stop();
       }
     };
-  }, [open]);
+  }, [open, kept]);
   const close = (): void => {
     trigger.current?.focus({ preventScroll: true });
     setOpen(false);
+    setTicking(undefined);
   };
   return (
     <div className={styles.seat}>
@@ -307,7 +382,14 @@ export function Switcher({
         aria-label={said === undefined ? `Switch from ${name}` : `Switch from ${name}, ${said}`}
         data-shell-part="headerCell"
         data-shell-focus=""
+        onPointerEnter={() => {
+          onOver?.(true);
+        }}
+        onPointerLeave={() => {
+          onOver?.(false);
+        }}
         onClick={() => {
+          setTicking(undefined);
           setOpen(!open);
         }}
       >
@@ -322,7 +404,18 @@ export function Switcher({
           data-ov-area="floating"
           data-shell-part="switcher"
         >
-          <List places={places} acts={acts} listId={id} fill={fill} onClose={close} />
+          {ticks === undefined ? (
+            <List
+              places={places}
+              acts={acts}
+              listId={id}
+              fill={fill}
+              onClose={close}
+              onSeveral={setTicking}
+            />
+          ) : (
+            <TickList list={ticks} listId={id} typed={ticking ?? ''} onClose={close} />
+          )}
         </div>
       ) : null}
     </div>

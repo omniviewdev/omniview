@@ -562,6 +562,13 @@ import { preloadSchemaList, SchemaListPart } from './schemaPages/listPart';
 import { isSchemaPage, SCHEMA_OBJECT_PAGE } from './schemaPages/routes';
 import { SCHEMA_LIST_PAGE } from '../../../packages/omniviewdev-runtime/src/ui/contract/sidebarTargets';
 import { NEW_FRAME } from '../../shell/newFrame';
+import type { HostConnection } from '../../shell/connections/types';
+import type { LinkHandler } from '@omniviewdev/kit';
+import type { ColumnLayouts } from '../../page/columnLayout';
+import { createTogether, faceOfSet, type TogetherHost } from './together/host';
+import { dimensionsOf, useTogetherLane } from './together/lane';
+import { recordsOf, togetherOf } from './together/route';
+import { createSets, type Together } from './together/sets';
 import { placeMenu } from './places/menu';
 import { createPlaces } from './places/store';
 import { HOME_ROUTE } from '../../shell/hostPages';
@@ -736,6 +743,8 @@ export type PluginHostProps = {
 };
 
 type Host = {
+  /** The lists over several connections. Absent: the window has none. */
+  readonly together: TogetherHost | undefined;
   /** How often a connection was lost (`countLosses`). Absent: the window has no connection API. */
   readonly lost: ((plugin: string, key: string) => number) | undefined;
   readonly frames: PageFrames;
@@ -1146,6 +1155,11 @@ function createWarmup({
 
   // The page a route opens, found as `HostPage` finds it, when its plugin is ready and the page has a warm-up.
   const warmPage = (route: Route) => {
+    // The host reads such a list itself.
+    if (togetherOf(route) !== undefined) {
+      return undefined;
+    }
+
     const entry = entryOf(plugins, route.plugin);
     if (entry?.phase !== 'ready') {
       return undefined;
@@ -1310,6 +1324,7 @@ function createHost(
   sourceNeeds: HostPaletteDeps['sourceNeeds'],
   onQuit: (() => void) | undefined,
   leftOpenApi?: LeftOpenApi,
+  columnLayouts?: ColumnLayouts,
 ): Host {
   // Where a choice of a row of the panel, or of a sidebar's own, goes.
   const opening = () => ({
@@ -1331,10 +1346,36 @@ function createHost(
   const ownerOf = (id: string) => entryOf(plugins, id);
   const mountNodes = (route: ExtensionViewRoute) =>
     (route.connection === undefined ? pluginScopeNodes : nodes).get(route.plugin);
+  // The lists over several connections, in the new frame alone. What the tabs name is read before the tabs are.
+  const sets =
+    NEW_FRAME && connectionsApi?.together !== undefined ? createSets(session?.sets) : undefined;
+  const model: { current: TabsStore | undefined } = { current: undefined };
   const contributions = createContributions({
     plugins,
     frames,
     names,
+    together: sets && {
+      nameOf: (id) => {
+        const set = sets.get(id);
+        return (
+          set &&
+          faceOfSet(
+            set,
+            known.current?.store.getSnapshot().connections ?? [],
+            known.current?.organization?.getSnapshot().home,
+          ).name
+        );
+      },
+      backOf: (id) => {
+        const from = sets.get(id)?.from;
+        const state = model.current?.getSnapshot();
+        const area = from && contributions.area?.(from);
+        const last = state?.recent.find((tab) => model.current?.areaOf(tab) === area);
+        const route = last === undefined ? undefined : state?.tabs[last]?.location.route;
+        return route?.kind === undefined ? (route ?? from) : from;
+      },
+      subscribe: sets.subscribe,
+    },
     choice: (plugin) => choiceOf(known.current, plugin),
     describeView: (route, said) => {
       const owner = ownerOf(route.plugin);
@@ -1370,7 +1411,9 @@ function createHost(
     }),
     store,
     windows,
+    sets && { of: ({ route }) => sets.get(togetherOf(route)), take: sets.take },
   );
+  model.current = tabs;
   frames.follow(tabs);
   const navigation = createTabNavigation(
     tabs,
@@ -1767,6 +1810,28 @@ function createHost(
     pageGraph: graphs.page,
   });
 
+  const together =
+    !NEW_FRAME ||
+    sets === undefined ||
+    connections === undefined ||
+    connectionsApi?.together === undefined
+      ? undefined
+      : createTogether({
+          api: connectionsApi.together,
+          sets,
+          tabs: navigation.tabs,
+          plugins,
+          connections,
+          selection: scopes?.saved.store,
+          panel: store,
+          layouts: () => columnLayouts,
+          open: (plugin, connection) => {
+            openers.sidebar({ kind: 'connection', plugin, connection }, undefined);
+          },
+          tell: (title) => {
+            notices.store.notify({ severity: 'info', title, initiator: 'user' });
+          },
+        });
   const openers = {
     problems: subjectOpener(opening(), 'problems'),
     operations: subjectOpener(opening(), 'operations'),
@@ -1774,6 +1839,7 @@ function createHost(
   };
   return {
     lost: connections && countLosses(connections.store),
+    together,
     frames,
     parts,
     pageContext,
@@ -1863,6 +1929,11 @@ function createHost(
       onCloseWindow,
       openSettings: settings.open,
       pageLayouts,
+      several: together && {
+        title: together.places.way.label,
+        shortcut: () => together.places.way.shortcut?.(),
+        open: together.places.way.open,
+      },
       sourceNeeds,
       homeNeeds: followNeeds(plugins, connections, operations),
       updates,
@@ -1894,6 +1965,7 @@ function createHost(
     connections: connections &&
       verbs && {
         ...connections,
+        folderItems: together?.folderItems,
         disconnect: (plugin, key) => {
           void verbs.disconnect(plugin, key);
         },
@@ -4069,6 +4141,83 @@ function CustomContribution({
   );
 }
 
+const TogetherPage = NEW_FRAME
+  ? lazy(async () => import('./together/TogetherPage'))
+  : (): null => null;
+
+/** The entries of a sidebar whose lists can be drawn over several connections, in their groups. */
+function severalNodes(
+  plugin: string,
+  nodes: readonly SidebarNodeV1[],
+  pages: ContributionV1['pages'],
+): readonly SidebarNodeV1[] {
+  return nodes.flatMap((node): readonly SidebarNodeV1[] => {
+    if (node.children === undefined) {
+      return recordsOf(plugin, pages[node.page ?? node.id]) === undefined ? [] : [node];
+    }
+
+    const children = severalNodes(plugin, node.children, pages);
+    return children.length === 0 ? [] : [{ ...node, children }];
+  });
+}
+
+const NO_CONNECTIONS: readonly HostConnection[] = [];
+const NO_DIMENSIONS: readonly ScopeDimensionV1[] = [];
+
+/** What the list over several connections on screen is narrowed to, for the line of its page. */
+function useWindowTogetherLane(
+  host: Host,
+  set: Together | undefined,
+  entry: ReadyEntry | undefined,
+  route: TabRoute | undefined,
+  known: ConnectionsState | undefined,
+): readonly ShellLaneFace[] | undefined {
+  const home = useSyncExternalStore(
+    host.connections?.organization?.subscribe ?? ABSENT.subscribe,
+    () => host.connections?.organization?.getSnapshot().home,
+  );
+  const connections = known?.connections ?? NO_CONNECTIONS;
+  const face = useMemo(
+    () => (set === undefined ? undefined : faceOfSet(set, connections, home)),
+    [set, connections, home],
+  );
+  const page = route?.kind === undefined ? route?.contribution : undefined;
+  const dimensions = useMemo(() => {
+    const records =
+      set === undefined || page === undefined
+        ? undefined
+        : recordsOf(set.plugin, entry?.contribution.pages[page]);
+    return records === undefined
+      ? NO_DIMENSIONS
+      : dimensionsOf(entry?.contribution.scopes, records);
+  }, [set, entry, page]);
+  return useTogetherLane({
+    sets: host.together?.sets,
+    set,
+    members: face?.members ?? NO_NAMES,
+    names: face?.names ?? NO_NAMES,
+    connections,
+    dimensions,
+    values: host.scopes?.values,
+    reaches: face?.reaches ?? NO_NOUNS,
+  });
+}
+
+const NO_NAMES: readonly string[] = [];
+const NO_NOUNS = { one: '', other: '' };
+
+/** A link handler for each connection of an app, the same one for a connection each time it is asked for. */
+function linksOfConnections(
+  given: Omit<Parameters<typeof createLinkHandler>[0], 'connection'>,
+): (connection: string) => LinkHandler {
+  const made = new Map<string, LinkHandler>();
+  return (connection) => {
+    const links = made.get(connection) ?? createLinkHandler({ ...given, connection });
+    made.set(connection, links);
+    return links;
+  };
+}
+
 type HostPageProps = {
   readonly entries: readonly PluginEntry[];
   readonly route: Route;
@@ -4122,6 +4271,7 @@ type HostPageProps = {
   readonly intent: Warmup['intent'];
   /** What the host's own Findings section of a detail page reads the list of problems with, and how what it lists is opened. */
   readonly findings: Omit<FindingsSlotProps, 'subject'>;
+  readonly together: TogetherHost | undefined;
 };
 
 type OwnerStateProps = Pick<
@@ -4694,6 +4844,7 @@ function HostPage({
   operations,
   intent,
   findings,
+  together,
 }: HostPageProps) {
   // Asked for after the first frame of any page of a plugin, so that the first custom type's list is drawn without waiting.
   useEffect(preloadSchemaList, []);
@@ -4729,6 +4880,18 @@ function HostPage({
         },
       }),
     [external, tabs, platform, route.plugin, connection, intent, source, entries],
+  );
+  // The links of a row of a list over several connections: those of a page read in the row's connection.
+  const linksOf = useMemo(
+    () =>
+      linksOfConnections({
+        external,
+        tabs,
+        platform,
+        plugin: route.plugin,
+        resources: handler.resources,
+      }),
+    [external, tabs, platform, route.plugin, handler.resources],
   );
   // What a page keeps is the `pageState` of the tab's entry it is drawn for (`usePageMemory`): the same object for as long as the page is, so the page's own hooks may depend on it. A page the tab left, held on screen while the next one loads, reads its own and writes nothing.
   const memory = usePageMemory(tabs, tabId);
@@ -4790,6 +4953,58 @@ function HostPage({
 
   const { contribution } = entry;
   const page = pageOf(contribution, route);
+  if (togetherOf(route) !== undefined) {
+    const set = together?.sets.get(togetherOf(route));
+    const records = recordsOf(entry.id, found);
+    return NEW_FRAME &&
+      set !== undefined &&
+      records !== undefined &&
+      found?.kind === 'filter-list' &&
+      together !== undefined &&
+      connections !== undefined ? (
+      <PlacementBoundary
+        placement={`${entry.id} page ${page} over several connections`}
+        plugin={entry.id}
+        resetKey={page}
+        fallback={(retry) => (
+          <FailedPluginPage
+            tabs={tabs}
+            tabId={tabId}
+            location={location}
+            title={found.definition.title}
+            retry={retry}
+          />
+        )}
+      >
+        <Suspense
+          fallback={<StatePage title={found.definition.title} state={{ kind: 'loading' }} />}
+        >
+          <TogetherPage
+            host={together}
+            set={set}
+            entry={entry}
+            pageId={page}
+            page={found}
+            records={records}
+            tabs={tabs}
+            tabId={tabId}
+            memory={memory}
+            connections={connections}
+            linksOf={linksOf}
+          />
+        </Suspense>
+      </PlacementBoundary>
+    ) : (
+      <StatePage
+        title={found?.kind === 'filter-list' ? found.definition.title : entry.name}
+        state={{
+          kind: 'failed',
+          message: `This version of ${entry.name} has no list over several connections here.`,
+        }}
+      />
+    );
+  }
+
   const title =
     found === undefined
       ? entry.name
@@ -5742,7 +5957,8 @@ export function PluginHost({
     async () => windows === undefined || (await windows.name()) === MAIN_WINDOW,
     [windows],
   );
-  const pageLayouts = useContext(ColumnLayoutsContext)?.pages;
+  const columnLayouts = useContext(ColumnLayoutsContext);
+  const pageLayouts = columnLayouts?.pages;
   const [host] = useState(() =>
     createHost(
       plugins,
@@ -5773,6 +5989,7 @@ export function PluginHost({
       sourceNeeds,
       onQuit,
       leftOpenApi,
+      columnLayouts,
     ),
   );
   const [platform] = useState(() => platformOf(navigator));
@@ -6079,6 +6296,7 @@ export function PluginHost({
         tabs,
         panel: host.panel,
         terminalScreenReader: host.terminals.screenReader,
+        sets: host.together?.sets,
       }),
     [session, tabs, host],
   );
@@ -6234,6 +6452,10 @@ export function PluginHost({
           candidate.id === route?.plugin && candidate.phase === 'ready',
       );
   const sidebarLocation = shown === undefined ? undefined : route;
+  // A list over several connections is the host's own page: no hook of the plugin is called for it, and what is contributed in a connection has none to be in.
+  const together = useSyncExternalStore(host.together?.sets.subscribe ?? ABSENT.subscribe, () =>
+    host.together?.sets.get(togetherOf(route)),
+  );
 
   // The connection the route of the page on screen names, as the window's facts of the page have it (`PageFacts.connection`). Read in the render the change of the tab on screen already causes: it adds no subscription and no commit.
   const namedOnScreen = host.pageContext.facts()?.connection.readIn;
@@ -6295,7 +6517,7 @@ export function PluginHost({
   const mount = useSidebarMount(
     authority,
     inventory === 'ready' ? shown : undefined,
-    sidebarLocation,
+    together === undefined ? sidebarLocation : undefined,
     knownConnections,
     published,
     origin,
@@ -6333,17 +6555,19 @@ export function PluginHost({
   }, [host, chrome]);
   // A tree of a connection that is not listed is the plugin's skeleton: no hook of the plugin is called for it.
   const verifiedTree =
-    sidebarLocation?.kind !== 'extension-view'
-      ? railRoute === undefined ||
-        resolveConnection(
-          railRoute,
-          shown?.phase === 'ready'
-            ? shown.contribution.pages[pageOf(shown.contribution, railRoute)]
-            : undefined,
-          knownConnections,
-        ).kind !== 'gone'
-      : shown?.phase === 'ready' &&
-        sidebarScope(shown, sidebarLocation, knownConnections) !== undefined;
+    together !== undefined
+      ? false
+      : sidebarLocation?.kind !== 'extension-view'
+        ? railRoute === undefined ||
+          resolveConnection(
+            railRoute,
+            shown?.phase === 'ready'
+              ? shown.contribution.pages[pageOf(shown.contribution, railRoute)]
+              : undefined,
+            knownConnections,
+          ).kind !== 'gone'
+        : shown?.phase === 'ready' &&
+          sidebarScope(shown, sidebarLocation, knownConnections) !== undefined;
   // Whether the trees are read in a connection, so that an object an entry names is one of it: not on a page that is read in none, nor where a route names none and the plugin has several. A plugin with none has nowhere else to look.
   const bound =
     !bare &&
@@ -6362,8 +6586,17 @@ export function PluginHost({
       : useNodes === undefined
         ? unconnected(declared, contributed.pages)
         : [];
-    return openable((verifiedTree ? published : undefined) ?? skeleton, contributed.pages, bound);
-  }, [contributed, verifiedTree, published, bare, bound]);
+    return together === undefined
+      ? openable((verifiedTree ? published : undefined) ?? skeleton, contributed.pages, bound)
+      : severalNodes(together.plugin, declared, contributed.pages);
+  }, [contributed, verifiedTree, published, bare, bound, together]);
+  const togetherLane = useWindowTogetherLane(
+    host,
+    together,
+    shown?.phase === 'ready' ? shown : undefined,
+    route,
+    knownConnections,
+  );
   const mountedScope: FrameV1['scope'] =
     route?.kind === 'extension-view' && route.connection !== undefined
       ? [
@@ -6421,91 +6654,96 @@ export function PluginHost({
   // The scope lane of the page on screen, with its connection face made a control (HM1): the picker is the host's, made from the state of the plugin's connections, and what it chooses is the tab's change of connection (`actions.switchTab`).
   const laneKey = namedOnScreen ?? readIn;
   const lane =
-    emptied === undefined
-      ? laneFor(
-          route?.kind === 'extension-view' ? mountedScope : frame?.scope,
-          hostConnections === undefined ||
-            knownConnections === undefined ||
-            route === undefined ||
-            activeId === null
-            ? undefined
-            : (face) =>
-                pickerOf({
-                  plugin: route.plugin,
-                  connections: knownConnections.connections,
-                  named: namedOnScreen,
-                  pending: pendingKey,
-                  text: face.text.trim() === '' ? undefined : face.text,
-                  icon: face.icon,
-                  onOpen: () => {
-                    void hostConnections.store.refresh();
-                  },
-                  onChoose: (key) => {
-                    const now = tabs.getSnapshot();
-                    if (
-                      (route.kind === 'extension-view' ||
-                        now.tabs[activeId]?.location.route.kind === 'extension-view') &&
-                      staleOrigin(now, origin)
-                    ) {
-                      return;
-                    }
+    together !== undefined
+      ? togetherLane
+      : emptied === undefined
+        ? laneFor(
+            route?.kind === 'extension-view' ? mountedScope : frame?.scope,
+            hostConnections === undefined ||
+              knownConnections === undefined ||
+              route === undefined ||
+              activeId === null
+              ? undefined
+              : (face) =>
+                  pickerOf({
+                    plugin: route.plugin,
+                    connections: knownConnections.connections,
+                    named: namedOnScreen,
+                    pending: pendingKey,
+                    text: face.text.trim() === '' ? undefined : face.text,
+                    icon: face.icon,
+                    onOpen: () => {
+                      void hostConnections.store.refresh();
+                    },
+                    onChoose: (key) => {
+                      const now = tabs.getSnapshot();
+                      if (
+                        (route.kind === 'extension-view' ||
+                          now.tabs[activeId]?.location.route.kind === 'extension-view') &&
+                        staleOrigin(now, origin)
+                      ) {
+                        return;
+                      }
 
-                    // The list the choice is made in, which says itself why a start failed: no other that is open does.
-                    const list = document.querySelector('[data-ov-scope-picker="popup"]');
-                    void hostConnections.actions.switchTab(
-                      activeId,
-                      key,
-                      () => list?.isConnected === true,
-                    );
-                  },
-                  onDisconnect: (key) => {
-                    hostConnections.disconnect?.(route.plugin, key);
-                  },
-                  onSignIn: (key) => {
-                    void hostConnections.store.startOver(route.plugin, key);
-                  },
-                  onCancel: (key) => {
-                    void hostConnections.store.cancel(route.plugin, key);
-                  },
-                  onEdit:
-                    hostConnections.identity === undefined
-                      ? undefined
-                      : (key) => {
-                          hostConnections.identity?.open(route.plugin, key);
-                        },
-                  edit:
-                    cardsOf === undefined
-                      ? undefined
-                      : cardsOf === 'here'
-                        ? {
-                            label: 'Edit details…',
-                            run: (key) => {
-                              hostConnections.cards?.edit(route.plugin, key);
-                            },
-                          }
-                        : {
-                            label: `Edit in ${onScreen?.name ?? route.plugin}`,
-                            run: () => {
-                              const home = host.contributions.home?.(route.plugin);
-                              if (home !== undefined) {
-                                tabs.open({ route: home }, { how: 'smart', source: 'connection' });
-                              }
-                            },
+                      // The list the choice is made in, which says itself why a start failed: no other that is open does.
+                      const list = document.querySelector('[data-ov-scope-picker="popup"]');
+                      void hostConnections.actions.switchTab(
+                        activeId,
+                        key,
+                        () => list?.isConnected === true,
+                      );
+                    },
+                    onDisconnect: (key) => {
+                      hostConnections.disconnect?.(route.plugin, key);
+                    },
+                    onSignIn: (key) => {
+                      void hostConnections.store.startOver(route.plugin, key);
+                    },
+                    onCancel: (key) => {
+                      void hostConnections.store.cancel(route.plugin, key);
+                    },
+                    onEdit:
+                      hostConnections.identity === undefined
+                        ? undefined
+                        : (key) => {
+                            hostConnections.identity?.open(route.plugin, key);
                           },
-                }),
-          route === undefined || laneKey === undefined
-            ? undefined
-            : {
-                name: hostName,
-                identity: connectionIdentity({
-                  plugin: route.plugin,
-                  key: laneKey,
-                  name: hostName ?? '',
-                }),
-              },
-          controls,
-        )
-      : undefined;
+                    edit:
+                      cardsOf === undefined
+                        ? undefined
+                        : cardsOf === 'here'
+                          ? {
+                              label: 'Edit details…',
+                              run: (key) => {
+                                hostConnections.cards?.edit(route.plugin, key);
+                              },
+                            }
+                          : {
+                              label: `Edit in ${onScreen?.name ?? route.plugin}`,
+                              run: () => {
+                                const home = host.contributions.home?.(route.plugin);
+                                if (home !== undefined) {
+                                  tabs.open(
+                                    { route: home },
+                                    { how: 'smart', source: 'connection' },
+                                  );
+                                }
+                              },
+                            },
+                  }),
+            route === undefined || laneKey === undefined
+              ? undefined
+              : {
+                  name: hostName,
+                  identity: connectionIdentity({
+                    plugin: route.plugin,
+                    key: laneKey,
+                    name: hostName ?? '',
+                  }),
+                },
+            controls,
+          )
+        : undefined;
   // The values of each dimension whose control the lane on screen draws are followed while it is drawn (SC1, S5b): the host says when the plugin's backend lists them otherwise, so a picker that is open, and what a chosen value that is gone says, follow it with no
   // timer. A connection that is not connected is not followed (its backend refuses a watch, and a watch is asked again when the connection is connected); a window with no list of connections follows whatever is drawn. What the page on screen draws a control of is
   // known once it has published its frame, which is after its first draw: until then nothing is said of it (`useScopeFollow`), and a view of another plugin draws none.
@@ -6837,6 +7075,7 @@ export function PluginHost({
               host.openers.sidebar({ kind: 'connection', plugin, connection }, undefined);
             }
           },
+          several: host.together?.places,
           home: () => {
             userTabs.open({ route: HOME_ROUTE }, { how: 'smart', source: 'home' });
           },
@@ -7459,6 +7698,7 @@ export function PluginHost({
                                   operations={host.operationsPage}
                                   intent={host.warmup.intent}
                                   findings={host.findings}
+                                  together={host.together}
                                 />
                               </ObjectEditorHold>
                             </PageStopsContext.Provider>

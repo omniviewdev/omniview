@@ -759,6 +759,8 @@ describe('the examples of CollectionFooter', () => {
   it('has an example for every wording of the count and for each ambient item', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
       [
+        'CoverageOneMissing',
+        'CoverageReading',
         'Default',
         'Estimated',
         'Filtered',
@@ -784,4 +786,42 @@ describe('the examples of CollectionFooter', () => {
       expect(container.querySelector('[title], [style]')).toBeNull();
     });
   }
+});
+
+describe('what the count leaves out', () => {
+  const draw = (coverage: CollectionFooterProps['coverage']) =>
+    render(
+      <MenuHost
+        menus={{ why: [{ kind: 'action', id: 'south', label: 'south', onSelect: vi.fn() }] }}
+      >
+        <CollectionFooter
+          shown={52}
+          total={{ kind: 'exact', value: 52 }}
+          noun="item"
+          plural="items"
+          coverage={coverage}
+        />
+      </MenuHost>,
+    );
+
+  it('is read out with the count, and its button is no part of what is read', () => {
+    const onSelect = vi.fn();
+    draw({
+      text: 'south gives no rows',
+      mark: 'attention',
+      action: { label: 'Connect', onSelect },
+    });
+    const live = screen.getByRole('status');
+    expect(live.textContent).toContain('52 items');
+    expect(live.textContent).toContain('south gives no rows');
+    expect(within(live).queryByRole('button')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the reasons as a menu', () => {
+    draw({ text: '2 give no rows', action: { label: 'Why', menu: 'why' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Why' }));
+    expect(screen.getAllByRole('menuitem', { name: 'south', hidden: true })).toHaveLength(1);
+  });
 });

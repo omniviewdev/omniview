@@ -1,7 +1,13 @@
 import { addListener, tellAll } from '../../../listen';
 import { connectionArea, type AreaKey, type TabId, type TabsStore } from '../../../shell/core/tabs';
 import { worseMark } from '../../../shell/frame/marks';
-import type { Place, PlaceMark, PlacesSource, ShellPlaces } from '../../../shell/frame/types';
+import type {
+  Place,
+  PlaceMark,
+  PlacesSource,
+  SeveralWay,
+  ShellPlaces,
+} from '../../../shell/frame/types';
 import { fallbackGlyphOf, railOf } from '../../../shell/pluginRail';
 import type { PanelStore } from '../../../shell/core/panel';
 import { TERMINAL_TOOL_ID } from '../../../shell/panel/terminal/tool';
@@ -34,6 +40,17 @@ export type PlacesDeps = {
   readonly home: () => void;
   readonly folders?: Pick<Folders, 'put'> | undefined;
   readonly itemsOf: (place: PlaceOfMenu) => readonly MenuItem[];
+  /** The lists over several connections. Absent: the window has none. */
+  readonly several?:
+    | {
+        /** What is drawn of the one of an area, `undefined` for any other area. */
+        readonly placeOf: (area: AreaKey) => Omit<Place, 'id' | 'kept'> | undefined;
+        readonly subscribe: (listener: () => void) => () => void;
+        readonly getSnapshot: () => unknown;
+        readonly way: SeveralWay;
+        readonly folderItems: PlacesSource['folderItems'];
+      }
+    | undefined;
 };
 
 const NONE: ShellPlaces = { units: [] };
@@ -51,6 +68,7 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     home,
     folders,
     itemsOf,
+    several,
   } = deps;
   const listeners = new Set<() => void>();
   let said = NONE;
@@ -161,10 +179,20 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       ]),
     );
     const marks = marksOf(listed);
+    const sets = new Map<AreaKey, Place>();
+    for (const area of [...tabs.getSnapshot().order.map(of), here()]) {
+      const place = sets.has(area) ? undefined : several?.placeOf(area);
+      if (place !== undefined) {
+        // It gives way last: it is the way back.
+        sets.set(area, { ...place, id: area, kept: true });
+      }
+    }
+
     const next = placesOf({
       home: state?.home,
       connections: listed,
-      open: openPlaces(),
+      open: openPlaces().filter(({ area }) => !sets.has(area)),
+      several: [...sets.values()],
       here: here(),
       app,
       markOf: (area) => marks.get(area),
@@ -212,6 +240,7 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       connections?.getSnapshot(),
       plugins.getSnapshot(),
       panel.getSnapshot().sessions,
+      several?.getSnapshot(),
     ];
     if (inputs.every((one, at) => one === read[at]) && read.length > 0) {
       return;
@@ -245,7 +274,7 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     subscribe: (listener) => {
       const stop = addListener(listeners, listener);
       if (stops.length === 0) {
-        stops = [tabs, plugins, connections, organization, panel].flatMap((one) =>
+        stops = [tabs, plugins, connections, organization, panel, several].flatMap((one) =>
           one === undefined ? [] : [one.subscribe(update)],
         );
         update();
@@ -305,6 +334,8 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
         appName: (plugin) => app(plugin).name,
       });
     },
+    several: several?.way,
+    folderItems: several?.folderItems,
     home,
     itemsOf: (id) =>
       itemsOf({

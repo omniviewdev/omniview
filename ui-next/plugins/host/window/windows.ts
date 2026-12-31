@@ -114,6 +114,11 @@ export function withWindows(
   tabs: TabsStore,
   panel: PanelStore,
   service: WindowService | undefined,
+  sets?: {
+    /** What a tab names by an id, which goes with it to another window. */
+    readonly of: (tab: Pick<PersistedTab, 'route'>) => unknown;
+    readonly take: (set: unknown) => void;
+  },
 ): TabsStore {
   if (service === undefined) {
     return {
@@ -133,10 +138,13 @@ export function withWindows(
       named = undefined;
       throw error;
     }));
+  const packed = (tab: Pick<PersistedTab, 'id' | 'route'> | undefined): string =>
+    JSON.stringify(tab && { ...tab, set: sets?.of(tab) });
   const launch = async (tab: Pick<PersistedTab, 'id' | 'route'>, at?: WindowPoint) =>
     service.open(
       JSON.stringify({
         version: SESSION_VERSION,
+        ...(sets?.of(tab) === undefined ? {} : { sets: [sets.of(tab)] }),
         // It stands beside no tab there (`Tab.beside`).
         tabs: {
           version: STATE_VERSION,
@@ -267,7 +275,7 @@ export function withWindows(
     }
 
     const sessionId = newUuid();
-    const payload = JSON.stringify(tabs.serialise().tabs.find((tab) => tab.id === id));
+    const payload = packed(tabs.serialise().tabs.find((tab) => tab.id === id));
     let latest: WindowPoint = { x: 0, y: 0 };
     let queued = false;
     let tail: Promise<unknown> = Promise.resolve();
@@ -347,7 +355,7 @@ export function withWindows(
         .emit(DELIVER, {
           deliveryId,
           targetWindow: target,
-          payloadJson: JSON.stringify(tab),
+          payloadJson: packed(tab),
         } satisfies Delivery)
         .catch(fail);
     });
@@ -371,7 +379,9 @@ export function withWindows(
 
   // A tab handed to this window is shown here with its id, route, history and pin (`adopt`), and where it was dropped on the strip, in the place the strip says.
   const take = (json: string, place?: TabPlace) => {
-    const taken = tabs.adopt(JSON.parse(json));
+    const { set, ...tab } = (JSON.parse(json) ?? {}) as { readonly set?: unknown };
+    sets?.take(set);
+    const taken = tabs.adopt(tab);
     if (taken.status === 'done' && place !== undefined) {
       tabs.reorder(taken.id, place.to, { pinned: place.pinned });
     }

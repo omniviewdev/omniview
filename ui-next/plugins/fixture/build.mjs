@@ -169,6 +169,7 @@ const ENTRIES = {
   connectionSettings: 'src/entry-connection-settings.tsx',
   extensionOwner: 'src/entry-extension-owner.tsx',
   landing: 'src/entry-landing.tsx',
+  together: 'src/entry-together.tsx',
   panes: 'src/entry-panes.tsx',
   ports: 'src/entry-ports.tsx',
   scopes: 'src/entry-scopes.tsx',
@@ -279,12 +280,19 @@ export async function writePlugin(root, id, binary = undefined) {
  * the page it is opened at when no connection is named; without it the plugin is what it always was. With `scopes` its bundle declares one scope dimension, zones, whose face its list of items places and whose rows depend on what is chosen (SC1: `src/entry-scopes.tsx`); the process is the same,
  * and implements no `ScopeValues`, so the picker of the face takes a typed zone. Another variant of the fifth plugin, never combined with `landing`. With `connectionSettings` its bundle has one page more, `connection-settings`, that reads, writes and subscribes to the one setting the process declares for its connection north
  * (LH5, `src/connection-settings-pages.tsx`); the process is the same, and its setting is one that each connection may hold (`ConnectionOverridable`). Another variant, never combined with `landing` or `scopes`.
+ * With `together` its bundle has one page more, `records`, whose list the host can draw over both connections (`src/entry-together.tsx`).
  * With `panes` it has its landing and two more trees in its sidebar (`src/entry-panes.tsx`), for a look at the panes in a real host.
  */
 export async function writeConnectionsPlugin(
   root,
   binary = undefined,
-  { landing = false, panes = false, scopes = false, connectionSettings = false } = {},
+  {
+    landing = false,
+    panes = false,
+    scopes = false,
+    connectionSettings = false,
+    together = false,
+  } = {},
 ) {
   const variant = panes
     ? 'panes'
@@ -294,7 +302,9 @@ export async function writeConnectionsPlugin(
         ? 'scopes'
         : connectionSettings
           ? 'connectionSettings'
-          : undefined;
+          : together
+            ? 'together'
+            : undefined;
   return install(
     root,
     CONNECTIONS_ID,

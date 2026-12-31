@@ -262,7 +262,7 @@ describe('UI Next production bundle', () => {
     for (const file of files.filter((name) => /\.(?:js|css)$/.test(name))) {
       assert.doesNotMatch(
         await readFile(path.join(output, file), 'utf8'),
-        /homePlace|headerCell|morePlaces/,
+        /homePlace|headerCell|morePlaces|omniview\.connection/,
         file,
       );
     }

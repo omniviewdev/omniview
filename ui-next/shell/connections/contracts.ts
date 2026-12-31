@@ -6,7 +6,7 @@ import type { ConnectionVerbResultV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { TabsStore, TabId } from '..';
 import type { PluginSource } from '../../plugins/loader/pluginSource';
 import type { PanelStore } from '../core/panel';
-import type { IconName, ButtonTone, ConfirmSubject } from '@omniviewdev/kit';
+import type { IconName, ButtonTone, ConfirmSubject, MenuItem } from '@omniviewdev/kit';
 import type { NamedKey } from '../organization/environment';
 import type {
   OrganizationStore,
@@ -325,6 +325,8 @@ export type HostConnections = {
   /** What the person does to the folders of the host. Absent: nothing can be done. */
   readonly folders?: Folders | undefined;
   readonly actions: ConnectionActions;
+  /** The items of a folder's menu that open its connections in one list. Absent: the window has no such lists. */
+  readonly folderItems?: ((folder: string) => readonly MenuItem[]) | undefined;
   /** The sign-ins the host runs for the connections, which the window's dialog shows (`SignInPrompt`). */
   readonly signIns?: SignInsStore | undefined;
   /** The editor of how a connection looks. Absent: the host keeps no looks. */

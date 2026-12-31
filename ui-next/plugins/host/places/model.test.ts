@@ -28,6 +28,8 @@ function home(
     folders: Object.entries(folders).map(([name, keys]) => ({ key: name, name, rows: at(keys) })),
     loose: { rows: [] },
     by: 'folder',
+    headings: [],
+    offers: [],
     look: undefined,
     recents: { rows: [] },
     apps: [{ plugin: 'cloud', name: 'Cloud', rows: rows.map((_, index) => index) }],

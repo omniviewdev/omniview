@@ -32,11 +32,21 @@ export type PlacesInput = {
   readonly here: AreaKey;
   readonly app: (plugin: string) => AppFace;
   readonly markOf: (area: AreaKey) => PlaceMark | undefined;
+  /** The lists over several connections that are open or on screen. */
+  readonly several?: readonly Place[] | undefined;
 };
 
 const AWAY = new Set<SaidRow['place']>(['notListed', 'turnedOff', 'appMissing']);
 
-export function placesOf({ home, connections, open, here, app, markOf }: PlacesInput): ShellPlaces {
+export function placesOf({
+  home,
+  connections,
+  open,
+  here,
+  app,
+  markOf,
+  several = [],
+}: PlacesInput): ShellPlaces {
   const rows = home?.rows ?? [];
   const areaOf = (row: Pick<SaidRow, 'plugin' | 'key'>): AreaKey =>
     connectionArea(row.plugin, row.key);
@@ -85,7 +95,7 @@ export function placesOf({ home, connections, open, here, app, markOf }: PlacesI
     if (places.length > 0) {
       units.push({
         id: `folder:${key}`,
-        folder: { name, key: keeper === undefined ? key : undefined },
+        folder: { name, id: key, key: keeper === undefined ? key : undefined },
         places,
       });
     }
@@ -114,6 +124,12 @@ export function placesOf({ home, connections, open, here, app, markOf }: PlacesI
     const place: Place = { id: area, name, app: name, ...mark, kept: false, mark: markOf(area) };
     drawn.set(area, place);
     units.push({ id: area, places: [place] });
+  }
+
+  // Last, so that none of the others moves for one while there is room.
+  for (const place of several) {
+    drawn.set(place.id, place);
+    units.push({ id: place.id, places: [place] });
   }
 
   return { units, chosen: drawn.get(here) };

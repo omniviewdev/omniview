@@ -3,6 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { Button, type ButtonTone } from '../Button';
 import { widthOf, useMeasure } from '../../shared/useMeasure';
 import type { IconName } from '../Icon';
+import { StatusMark, type StatusRole } from '../Status';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import { CollectionCount, grouped, type CollectionCountProps } from './CollectionCount';
 import styles from './CollectionFooter.module.css';
@@ -58,6 +59,21 @@ export type CollectionFooterProps = {
   readonly selection?: CollectionFooterSelection | undefined;
   /** Columns the width dropped, not the person's choice: one muted note, named in its tip. The Columns chooser lists them as available. */
   readonly hiddenColumns?: { readonly names: readonly string[] } | undefined;
+  /**
+   * What the count leaves out, beside it: whose items are missing or old, and the one press that ends it. In the color of the text and with a mark, for it changes what the count means. It is read out with the count when it changes. Where the lane is narrow it is
+   * cut, never its button nor the count, and its text is its tip.
+   */
+  readonly coverage?:
+    | {
+        readonly text: string;
+        readonly mark?: StatusRole | undefined;
+        /** `menu`: the id of the menu that the button opens (`useMenu`), in place of `onSelect`. */
+        readonly action?:
+          | CollectionFooterStatusAction
+          | { readonly label: string; readonly menu: string }
+          | undefined;
+      }
+    | undefined;
   /**
    * The ambient state of the data ("Refreshing…", "Updated just now"): one muted item at the end of the lane, after the hidden-columns note. It is not a
    * live region, because the page's own operation slot announces the work, so it is said once. `busy` marks the work under way (`aria-busy`). Its text is also its tip, for when the lane cuts it short.
@@ -173,6 +189,7 @@ export function CollectionFooter({
   withoutCount,
   selection,
   hiddenColumns,
+  coverage,
   status,
   ...rest
 }: CollectionFooterProps) {
@@ -245,6 +262,7 @@ export function CollectionFooter({
       ref={lane}
       className={styles.root}
       data-ov-selecting={chosen === undefined ? undefined : ''}
+      data-ov-covering={coverage === undefined ? undefined : ''}
       onFocus={hold.onFocus}
       onBlur={hold.onBlur}
     >
@@ -256,7 +274,22 @@ export function CollectionFooter({
           {chosen === undefined ? null : (
             <span className={styles.selected}>{`${grouped(chosen.count)} selected`}</span>
           )}
+          {coverage === undefined ? null : (
+            <span className={styles.coverage} data-ov-part="coverage" data-ov-tip={coverage.text}>
+              {coverage.mark === undefined ? null : <StatusMark role={coverage.mark} />}
+              <span className={styles.note}>{coverage.text}</span>
+            </span>
+          )}
         </span>
+        {coverage?.action === undefined ? null : 'menu' in coverage.action ? (
+          <Button size="row" chevron {...menuTrigger(coverage.action.menu)}>
+            {coverage.action.label}
+          </Button>
+        ) : (
+          <Button size="row" onClick={coverage.action.onSelect}>
+            {coverage.action.label}
+          </Button>
+        )}
         {chosen === undefined ? null : (
           <span className={styles.clear} data-ov-selection="">
             <Button variant="ghost" size="row" onClick={chosen.onClear}>

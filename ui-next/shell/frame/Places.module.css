@@ -95,6 +95,27 @@
     overflow: hidden;
   }
 
+  .several {
+    display: flex;
+    flex: none;
+    gap: var(--ov-spacing-4);
+  }
+
+  .one {
+    position: relative;
+    display: grid;
+  }
+
+  /* On the header's tile alone: a chip says what is wrong in a slot of its own. */
+  .corner {
+    position: absolute;
+    inset-block-end: calc(-1 * var(--ov-spacing-4));
+    inset-inline-end: calc(-1 * var(--ov-spacing-4));
+    display: grid;
+    border-radius: 50%;
+    background-color: var(--ov-fill);
+  }
+
   .word {
     padding-inline-end: var(--ov-spacing-4);
   }

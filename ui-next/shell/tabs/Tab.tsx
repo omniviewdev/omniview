@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import {
   Icon,
   MiddleEllipsis,
@@ -10,11 +11,12 @@ import {
   tip,
 } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
-import { splitName, splitTitle } from '../core/title';
+import { kindOf, splitName, splitTitle } from '../core/title';
+import { CutParts } from '../CutName';
 import type { TabId, TabMark, VisualSubject } from '../core/tabs';
 import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
-import { useTabs } from './context';
+import { TabCutsContext, useTabs } from './context';
 import { useStripItem } from './hooks';
 import { NEW_FRAME } from '../newFrame';
 import styles from './TabStrip.module.css';
@@ -139,6 +141,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   const store = useTabs();
   const item = useStripItem(store, id);
   const labels = useTabLabels();
+  const cuts = useContext(TabCutsContext);
   if (item === undefined) {
     return null;
   }
@@ -147,14 +150,14 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   const title = labels === 'short' ? identity.shortTitle : identity.title;
   // A title that says "{name} · {Kind}", whoever made it (the host of a resource's page, a page that publishes its own, a saved tab): the name is cut keeping its end, which tells it from its siblings, and the kind,
   // which the glyph says too, is drawn whole beside a whole name or not at all.
-  const at = title.lastIndexOf(' · ');
-  const [name, kind] = at > 0 ? [title.slice(0, at), title.slice(at)] : [title, ''];
+  const [name, kind] = kindOf(title);
   // A tab with a qualifier leaves its kind to the glyph, and a short name is then one part.
   const qualified = identity.qualifier !== '';
   const whole = qualified && splitTitle(name)[1] === '';
   // A resource's own name, which the short label is, keeps the same end.
   const named = !whole && (kind !== '' || title !== identity.title);
   const [head, tail] = whole ? [name, ''] : named ? splitName(name) : splitTitle(name);
+  const cut = qualified ? undefined : cuts.get(name);
   const closeLabel = `Close ${identity.title}`;
   return (
     <div
@@ -241,7 +244,13 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         {labels === 'icon' ? null : (
           <span className={styles.content}>
             <span className={styles.title} data-whole={whole ? '' : undefined} dir="auto">
-              {qualified || kind === '' ? (
+              {cut !== undefined ? (
+                <span className={styles.head}>
+                  <Text>
+                    <CutParts parts={cut} />
+                  </Text>
+                </span>
+              ) : qualified || kind === '' ? (
                 <TitleParts head={head} tail={tail} named={named} />
               ) : (
                 <>

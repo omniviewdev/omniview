@@ -86,8 +86,10 @@ export interface UnionPart {
   readonly records: ReadonlyMap<string, HostRecord>;
   /** Its rows are here. A `ready` one whose rows are still on their way is not `arrived`. */
   readonly arrived: boolean;
-  /** How many of its rows have come so far, of `member.rows`, while they are not all here. None of them is shown: in which order they come is the connection's, and the list has another. */
+  /** How many of its rows have come so far, of `member.rows`, while they are not all here. */
   readonly arriving: number;
+  /** Those rows, for a list that has none to show yet. In which order they come is the connection's, and the list has another, so each step moves what is shown. The map grows: read it when it is told. */
+  readonly first?: ReadonlyMap<string, HostRecord> | undefined;
 }
 
 export interface UnionSnapshot {
@@ -113,7 +115,7 @@ interface Held {
   readonly viewId: string;
   client?: SourceViewClient;
   gone: boolean;
-  arriving: number;
+  first?: ReadonlyMap<string, HostRecord>;
   /** The failure during which the last of the rows on their way came. Once something else is here, those rows are over. It holds no rows. */
   during?: SourceViewSnapshot;
   /** Its rows were let go here: what is said of it in place of what the host says. */
@@ -146,6 +148,10 @@ const isHere = (rows: SourceViewSnapshot) =>
   rows.state.phase !== 'denied' &&
   (rows.state.asOf !== undefined ||
     (rows.state.phase !== 'failed' && rows.state.phase !== 'unavailable'));
+
+/** The rows of a snapshot may not be read, now or any more. */
+const isRefused = (rows: SourceViewSnapshot) =>
+  rows.state.phase === 'denied' || retiredSourceSnapshots.get(rows)?.kind === 'access';
 
 /** What is said of a connection, whose own words stay the same object while nothing changes. */
 function saidOf(member: UnionMember, one?: Held, rows?: SourceViewSnapshot): UnionMember {
@@ -210,6 +216,7 @@ export async function openUnionView(
     one.gone = true;
     void one.client?.close();
     one.client = undefined;
+    one.first = undefined;
     setTimeout(() => {
       if (held.get(connection) !== one) return;
       held.delete(connection);
@@ -219,7 +226,7 @@ export async function openUnionView(
   }
 
   function take(connection: string, opened: ViewDataOpened) {
-    const one: Held = { viewId: opened.viewId, gone: false, arriving: 0 };
+    const one: Held = { viewId: opened.viewId, gone: false };
     held.set(connection, one);
     openView({
       request: { binding: '', projection: JSON.stringify(projection) },
@@ -230,9 +237,11 @@ export async function openUnionView(
         opened,
         lost: () => miss(connection, one),
         arriving: (rows) => {
-          one.arriving = rows;
-          const now = one.client?.getSnapshot();
-          one.during = now && retiredSourceSnapshots.has(now) ? now : undefined;
+          one.first = rows.size > 0 ? rows : undefined;
+          if (one.first) {
+            const now = one.client?.getSnapshot();
+            one.during = now && retiredSourceSnapshots.has(now) ? now : undefined;
+          }
           tell();
         },
       },
@@ -273,14 +282,17 @@ export async function openUnionView(
       const member = saidOf(from, one, rows);
       const arrived = rows !== undefined && isHere(rows);
       const records = arrived ? rows.records : none;
-      const arriving = arrived || member !== from ? 0 : (one?.arriving ?? 0);
+      // They are over once all are here, and once they may not be read: what was taken away is not given again.
+      if (one && (arrived || (rows !== undefined && isRefused(rows)))) one.first = undefined;
+      const first = member.state === 'ready' ? one?.first : undefined;
+      const arriving = first?.size ?? 0;
       const last = before.get(member.connection);
       return last?.member === member &&
         last.records === records &&
         last.arrived === arrived &&
         last.arriving === arriving
         ? last
-        : { member, records, arrived, arriving };
+        : { member, records, arrived, arriving, first };
     });
     const same =
       parts.length === snapshot.parts.length &&

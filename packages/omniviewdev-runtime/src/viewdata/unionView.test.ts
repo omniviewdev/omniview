@@ -299,6 +299,7 @@ it('says how many rows of a connection have come before all of them are here', a
   chunk('1', ['web', 'api']);
   await settled();
   expect(part()).toMatchObject({ arrived: false, arriving: 2 });
+  expect(part()?.first?.size).toBe(2);
   expect(part()?.records.size).toBe(0);
   chunk('2', ['db']);
   await settled();
@@ -306,7 +307,64 @@ it('says how many rows of a connection have come before all of them are here', a
   emit({ data: { events: [ends('a', 'view-a', 3, '3')] } });
   await settled();
   expect(part()).toMatchObject({ arrived: true, arriving: 0 });
+  expect(part()?.first).toBeUndefined();
   expect(part()?.records.size).toBe(3);
+});
+
+/** The host refuses the view of a connection, which the list's own answer has not said so far. */
+const refuses = (sequence: string) => {
+  const status = {
+    state: 'failed',
+    mode: 'snapshotAndUpdates',
+    count: { kind: 'unknown' },
+    error: { code: 'FORBIDDEN', class: 'denied', message: 'no' },
+  } as unknown as ViewDataEvent['status'];
+  const state: DataState = { ...ready, phase: 'denied', coverage: 'unknown' };
+  emit({ data: { events: [event('view-a', { kind: 'status', sequence, status, state })] } });
+};
+
+it.each([['once they are here'], ['on their way']])(
+  'gives no row back that a refusal took away, %s',
+  async (when) => {
+    stands(member('a', 'ready', { view: viewOf('a'), rows: 2, complete: true }));
+    await settled();
+    const names = ['web', 'api'];
+    if (when === 'on their way') {
+      const records = names.map((name) => record('a', name));
+      emit({ data: { events: [event('view-a', { kind: 'snapshot', records })] } });
+      await settled();
+      expect(list.getSnapshot().parts[0]?.first?.size).toBe(2);
+      refuses('2');
+    } else {
+      gives('a', names);
+      await settled();
+      expect(list.getSnapshot().parts[0]?.records.size).toBe(2);
+      refuses('3');
+    }
+
+    await settled();
+    const [after] = list.getSnapshot().parts;
+    expect(after).toMatchObject({ member: { state: 'ready' }, arrived: false, arriving: 0 });
+    expect(after?.first).toBeUndefined();
+    expect(after?.records.size).toBe(0);
+  },
+);
+
+it.each([
+  ['is bound to another system', undefined],
+  ['is gone', { reason: 'reopen', message: '' }],
+] as const)('lets the rows on their way go when their view %s', async (_, reset) => {
+  stands(member('a', 'ready', { view: viewOf('a'), rows: 2, complete: true }));
+  await settled();
+  const records = ['web', 'api'].map((name) => record('a', name));
+  emit({ data: { events: [event('view-a', { kind: 'snapshot', records })] } });
+  await settled();
+  expect(list.getSnapshot().parts[0]?.first?.size).toBe(2);
+  emit({ data: { events: [event('view-a', { kind: 'reset', sequence: '2', reset })] } });
+  await settled();
+  const [after] = list.getSnapshot().parts;
+  expect(after).toMatchObject({ arrived: false, arriving: 0 });
+  expect(after?.first).toBeUndefined();
 });
 
 const part = () => list.getSnapshot().parts[0];

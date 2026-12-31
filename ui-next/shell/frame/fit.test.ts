@@ -36,6 +36,12 @@ describe('what stands in the row of places', () => {
     expect(fit([tray('a', { hand: 'folded' }), tray('b')], 2000).folded).toEqual(['a']);
   });
 
+  it('sends away last what is the way back', () => {
+    const units = ['a', 'b', 'set'].map((id) => chip(id, { open: 400, last: id === 'set' }));
+    expect(fit(units, 1110)).toEqual({ folded: [], gone: ['b'] });
+    expect(fit(units, 705).gone).toEqual(['b', 'a']);
+  });
+
   it('sends away whole units, those with nothing kept first', () => {
     const units = [tray('a'), tray('b', { kept: false }), tray('c'), chip('d')];
     expect(fit(units, 610)).toEqual({ folded: ['c', 'b', 'a'], gone: ['b', 'd'] });

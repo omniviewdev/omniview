@@ -797,6 +797,10 @@ describe("the files that read a route's connection parameter", () => {
       'checks that a terminal menu opens or selects the detail in the originating connection; the key is compared, never displayed',
     'plugins/host/PluginHost.tsx':
       "tells a page's hook the connection it is read in, opens a link, and carries the connection of the plugin a sidebar was last shown for",
+    'plugins/host/together/host.ts':
+      'ticks the connection of the page on screen in the list of several, and starts from the values chosen in it: the key is compared and carried, never drawn',
+    'plugins/host/together/route.ts':
+      'says which list of several connections a route is at: the parameter is only looked for, as a route with one is no such list',
     'plugins/host/palette/palette.ts':
       "opens a place in the connection it was last used in, and compares a chip's id with the key: what is drawn is the name",
     'plugins/host/panel/panel.ts': 'addresses a route a session of the bottom panel can open again',

@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
 import type { ChromeSeat } from '../chrome/types';
+import { isSeveralKey, useChordRoute } from '../chords/router';
 import type { TabId, TabsStore } from '../core/tabs';
 import type { ShellLaneFace } from '../registration';
-import { TabsProvider } from '../tabs/context';
+import { kindOf, tabEnds } from '../core/title';
+import { TabCutsContext, TabsProvider } from '../tabs/context';
 import { useTabIds, useTabsSelector } from '../tabs/hooks';
 import { NavButtons } from '../tabs/NavButtons';
 import { TabStrip } from '../tabs/TabStrip';
@@ -12,6 +14,10 @@ import { Places, type PlacesProps } from './Places';
 import styles from './TabRow.module.css';
 import type { PlacesSource } from './types';
 import { useSlide } from './useSlide';
+import { useStillCuts } from './useStillCuts';
+
+/** The most characters of a name that is told apart in a tab: the narrowest has room for its first ones. */
+const TITLE_MAX = 18;
 
 type FrameTopProps = {
   readonly places: PlacesSource;
@@ -48,12 +54,19 @@ function Strip({
     arrangement: `${ids.join(' ')} ${String(pinned)} ${String(width)}`,
     group: places.here(),
   });
+  const names = JSON.parse(
+    useTabsSelector(row, ({ order, tabs }) =>
+      JSON.stringify(order.map((id) => kindOf(tabs[id]?.face.title ?? '')[0])),
+    ),
+  ) as readonly string[];
+  const { cuts, hold, free } = useStillCuts(names, TITLE_MAX, tabEnds);
   return (
     <div
       ref={seat}
       className={styles.strip}
       style={{ '--_tab': width === undefined ? undefined : `${String(width)}px` }}
       onPointerEnter={() => {
+        hold();
         setWidth(
           seat.current
             ?.querySelector('[data-shell-part="tab"]:not([data-pinned])')
@@ -61,11 +74,14 @@ function Strip({
         );
       }}
       onPointerLeave={() => {
+        free();
         setWidth(undefined);
       }}
     >
       <TabsProvider store={row}>
-        <TabStrip {...strip} />
+        <TabCutsContext value={cuts}>
+          <TabStrip {...strip} />
+        </TabCutsContext>
       </TabsProvider>
     </div>
   );
@@ -85,6 +101,16 @@ export function FrameTop({
   chrome,
 }: FrameTopProps) {
   const { connection, others } = partsOf(scope);
+  const { several } = places;
+  // The route has the one key alone (`isSeveralKey` of the router).
+  useChordRoute('places', (event) => {
+    if (isSeveralKey(event, window) && several?.label() !== undefined) {
+      event.preventDefault();
+      if (!event.repeat) {
+        several.open();
+      }
+    }
+  });
   return (
     <div className={styles.top}>
       <Places places={places} homeMenu={homeMenu} chrome={chrome} />

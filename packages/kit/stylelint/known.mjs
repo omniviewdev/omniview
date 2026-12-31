@@ -117,7 +117,6 @@ export const HEIGHTS_BY_HAND = {
   'ui-next/shell/data-sources-page/parts/Found.module.css': 1,
   'ui-next/shell/data-sources-page/workbench/SourceWorkbench.module.css': 1,
   'ui-next/shell/frame/Places.module.css': 4,
-  'ui-next/shell/frame/Switcher.module.css': 5,
   'ui-next/shell/frame/TabRow.module.css': 1,
   'ui-next/shell/panel/SessionRow.module.css': 1,
   'ui-next/shell/notices/Centre.module.css': 1,

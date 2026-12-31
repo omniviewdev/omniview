@@ -5,8 +5,41 @@ import styles from './CutName.module.css';
 /** The name of a place, cut in its middle where it does not fit (`splitTitle`): two names are often the same but for their end, so the end stays and the beginning gives way with an ellipsis. */
 export function CutName({
   text,
+  parts,
+  rest,
   ...drawn
-}: { readonly text: string } & Pick<TextProps, 'variant' | 'tone'>) {
+}: {
+  readonly text: string;
+  /** Its cut where the usual one would make it look like another of its row (`cutAlike`). */
+  readonly parts?: readonly string[] | undefined;
+  /** The end of the text that stays whole, where what is before it is short already: the layout cuts that alone, at its end. */
+  readonly rest?: string | undefined;
+} & Pick<TextProps, 'variant' | 'tone'>) {
+  if (rest !== undefined) {
+    return (
+      <span className={styles.name} data-shell-part="cutName">
+        <span className={styles.head}>
+          <Text {...drawn}>{text.slice(0, -rest.length)}</Text>
+        </span>
+        <span className={styles.rest} data-shell-part="cutRest">
+          <Text {...drawn}>{rest}</Text>
+        </span>
+      </span>
+    );
+  }
+
+  if (parts !== undefined) {
+    return (
+      <span className={styles.name} data-shell-part="cutName">
+        <span className={styles.head}>
+          <Text {...drawn}>
+            <CutParts parts={parts} />
+          </Text>
+        </span>
+      </span>
+    );
+  }
+
   const [head, tail] = splitTitle(text, PLACE_RULE);
   return (
     <span className={styles.name} data-shell-part="cutName">

@@ -323,7 +323,12 @@ export function Shell({
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}
-        <StatusBar platform={platform} chrome={chrome?.statusBar} activity={activity} />
+        <StatusBar
+          platform={platform}
+          chrome={chrome?.statusBar}
+          activity={activity}
+          places={placed}
+        />
         <HistoryGestures />
         {notices === undefined ? null : <Toasts />}
         {/* Settings before the palette: both listen on the window in the capture phase, and Settings' listener must be the first, so that a palette chord pressed over the open sheet is taken before the palette sees it. */}

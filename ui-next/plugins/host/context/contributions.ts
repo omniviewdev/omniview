@@ -48,6 +48,7 @@ import type { Published } from './published';
 import { isSchemaPage, sameSchemaSubject } from '../schemaPages/routes';
 import { tabContextOf, type PageAbout } from '../pages/tabContext';
 import { entryOf } from '../../loader/pluginSource';
+import { recordsOf, togetherArea, togetherOf, togetherRoute } from '../together/route';
 
 // The tab model's side of the seam (ui-next/shell/core/tabs/README.md, "The seam: Contributions"): what the model asks the plugin host, answered from what the host knows of each
 // installed plugin. The model asks five pure, synchronous questions and never a plugin; each answer here is read from the loaded contributions and from the frames the mounted pages
@@ -236,6 +237,15 @@ export type ContributionsDeps = {
    * instead of being left for the plugin to answer with its first one, an arbitrary one (`complete`). Absent, or `undefined` for a plugin: the window knows none, and such a route stays as it is.
    */
   readonly choice?: ((plugin: string) => PluginChoice | undefined) | undefined;
+  /** The lists over several connections: what each is called, and the page that its last tab leads back to. Absent: the window has none, and a saved tab of one is not brought back. */
+  readonly together?:
+    | {
+        readonly nameOf: (id: string) => string | undefined;
+        readonly backOf: (id: string) => Route | undefined;
+        /** What they are called, or which there are, changed. */
+        readonly subscribe: (listener: () => void) => () => void;
+      }
+    | undefined;
 };
 
 /** The glyph of the sidebar entry that opens a page, for a page the host draws in the place of the plugin's. */
@@ -320,7 +330,8 @@ export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boole
     b.kind !== undefined ||
     a.plugin !== b.plugin ||
     a.contribution !== b.contribution ||
-    connectionOf(a) !== connectionOf(b)
+    connectionOf(a) !== connectionOf(b) ||
+    togetherOf(a) !== togetherOf(b)
   ) {
     return false;
   }
@@ -421,6 +432,11 @@ export function areaConnectionOf(
  * The area of a page, which a tab never leaves (`Contributions.area`): its connection; else the app's, or the window's own. None for a page of a connection, and the graph of one, that names none: it waits for a choice. Not known while its plugin has not loaded.
  */
 function areaOf(entries: readonly PluginEntry[], route: TabRoute): AreaKey | undefined {
+  const set = togetherOf(route);
+  if (set !== undefined) {
+    return togetherArea(set);
+  }
+
   const connection = areaConnectionOf(entries, route);
   if (connection !== undefined) {
     return connectionArea(connection.plugin, connection.key);
@@ -493,6 +509,7 @@ export function inOnlyConnection(
 ): Route {
   if (
     connectionOf(route) !== undefined ||
+    togetherOf(route) !== undefined ||
     entry?.phase !== 'ready' ||
     choice?.state !== 'ready' ||
     choice.keys.length === 0 ||
@@ -654,6 +671,7 @@ export function createContributions({
   names = new ConnectionNames(),
   choice,
   describeView,
+  together,
 }: ContributionsDeps): Contributions {
   // What every page published says of its connection is learned when a page publishes, before the tabs are described again: a tab described before the tab whose page names the connection (a background tab earlier in the
   // strip) has the name in the same pass.
@@ -670,9 +688,21 @@ export function createContributions({
   return {
     describeView,
     area: (route) => areaOf(plugins.getSnapshot(), route),
-    afterLast: (route) =>
-      areaConnectionOf(plugins.getSnapshot(), route) === undefined ? HOME_ROUTE : undefined,
-    describeArea: (route) => areaFaceOf(plugins.getSnapshot(), names, route),
+    afterLast: (route) => {
+      const set = togetherOf(route);
+      return set !== undefined
+        ? (together?.backOf(set) ?? HOME_ROUTE)
+        : areaConnectionOf(plugins.getSnapshot(), route) === undefined
+          ? HOME_ROUTE
+          : undefined;
+    },
+    describeArea: (route) => {
+      const set = togetherOf(route);
+      const face = areaFaceOf(plugins.getSnapshot(), names, route);
+      return set === undefined
+        ? face
+        : face && { ...face, name: together?.nameOf(set) ?? face.name };
+    },
     describe: (route): Description | undefined => {
       // A page of the host's own (the Plugins page, Home): no scope, no path and no plugin name (ch16 X7). Plugins is a singleton tab of the whole window (ch16 S9); Home is an ordinary tab, and several may exist.
       const hosted = hostPageOf(route);
@@ -734,6 +764,22 @@ export function createContributions({
       const { contribution } = entry;
       const page = pageOf(contribution, route);
       const found = contribution.pages[page];
+      const set = togetherOf(route);
+      if (set !== undefined && found?.kind === 'filter-list') {
+        const icon = iconOfPage(contribution, page);
+        const called = together?.nameOf(set);
+        const words = called === undefined ? [] : [called];
+        return {
+          title: found.definition.title,
+          icon,
+          subject: { type: found.definition.tile?.type ?? found.resourceType, fallback: icon },
+          pluginName: contribution.plugin.name,
+          path: [contribution.plugin.name, ...words, found.definition.title],
+          facets: words,
+          context: tabContextOf({ entry }),
+        };
+      }
+
       if (found?.kind === 'detail') {
         // An object's face is the route's, the definition's and the connection's name alone: it is the same before the page's hook has run (the name is the one this window has learned, if any), in every state of the data, and in a tab that was never shown.
         // The one thing the page adds is the key of its object's visual, once it has read the object: the tab keeps it, so a restored tab draws the object as its page does.
@@ -890,6 +936,20 @@ export function createContributions({
         (route.contribution === HOME_PAGE ||
           (!Object.hasOwn(loaded.pages, route.contribution) && !isSchemaPage(route.contribution)));
       const page = asksHome ? loaded.home : route.contribution;
+      // A list over several connections opens the lists that can be such a one in the same place. Every other page is read in one connection, which the place does not say.
+      if (togetherOf(route) !== undefined) {
+        return route;
+      }
+
+      const set = route.params.connection === undefined ? togetherOf(from) : undefined;
+      if (
+        set !== undefined &&
+        from?.plugin === route.plugin &&
+        recordsOf(route.plugin, loaded?.pages[route.contribution]) !== undefined
+      ) {
+        return togetherRoute(route.plugin, route.contribution, set);
+      }
+
       // A page that is read in no connection (the landing) keeps none (KL2): the connection of the tab it is opened from is not carried to it, and the one a link or an entry names is dropped, so the page is one place whoever opens it.
       if (
         loaded !== undefined &&
@@ -955,6 +1015,11 @@ export function createContributions({
     },
     // A tab that comes back once the window knows its plugin's only connection names it from the start. A saved tab of a host page the window does not offer (the Graph page, in a build with no graph history) is not brought back, and neither is an entry of a tab's history that names it: a window that has no page does not draw one.
     restore: (route) => {
+      const set = togetherOf(route);
+      if (set !== undefined) {
+        return together?.nameOf(set) === undefined ? false : route;
+      }
+
       const page = hostPageOf(route);
       return page?.unavailable?.() !== undefined
         ? false
@@ -973,6 +1038,7 @@ export function createContributions({
         frames.onPublish(learnFrames),
         frames.subscribe(listener),
         names.onListed(listener),
+        ...(together === undefined ? [] : [together.subscribe(listener)]),
       ];
       return () => {
         for (const stop of stops) {

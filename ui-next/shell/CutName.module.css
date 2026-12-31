@@ -19,6 +19,10 @@
     min-inline-size: 3ch;
   }
 
+  .rest {
+    flex: none;
+  }
+
   /* The end: where there is no room for all of it either, its last characters stay. */
   .tail {
     display: flex;

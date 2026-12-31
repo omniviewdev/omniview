@@ -544,7 +544,7 @@ export function HomeContent({
     });
     const own =
       folder !== undefined
-        ? (folderItemsOf(folder) ?? [])
+        ? [...(connections?.folderItems?.(folder.key) ?? []), ...(folderItemsOf(folder) ?? [])]
         : app === undefined
           ? []
           : [

@@ -92,6 +92,105 @@ function mount(said: ShellPlaces, width = 1440) {
 }
 
 describe('the rows at the top of the window', () => {
+  it('tell two long names apart in the row and at the head, and keep the cut while the pointer is there', () => {
+    const west = 'harbor-production-payments-west-primary';
+    const east = 'harbor-production-payments-east-primary';
+    const of = (chip: Element | null) => {
+      const cut = chip?.querySelector('[data-shell-part="cutName"]')?.cloneNode(true) as Element;
+      for (const gone of cut.querySelectorAll('[data-shell-part="cutGone"]')) {
+        gone.replaceWith('…');
+      }
+      return cut.textContent;
+    };
+    const both: ShellPlaces = { units: [alone(west), alone(east)], chosen: place(west) };
+    const { nav, say } = mount(both);
+    const chips = () => [...nav.querySelectorAll('[data-shell-part="place"]')].map(of);
+    const cell = document.querySelector('[data-shell-part="headerCell"]')!;
+    expect(chips()[0]).toContain('west');
+    expect(chips()[1]).toContain('east');
+    const apart = of(cell);
+    expect(apart).toContain('west');
+
+    fireEvent.pointerEnter(cell);
+    say({ units: [alone(west)], chosen: place(west) });
+    expect(of(cell)).toBe(apart);
+    // A name alone is cut as before, once the pointer has left.
+    fireEvent.pointerLeave(cell);
+    expect(of(cell)).toBe(west);
+
+    say(both);
+    const before = chips()[0];
+    fireEvent.pointerEnter(nav);
+    say({ units: [alone(west)], chosen: place(west) });
+    expect(chips()[0]).toBe(before);
+    fireEvent.pointerLeave(nav);
+    expect(chips()).toEqual([west]);
+  });
+
+  it('draw a place of several connections with two tiles, and say how many of them are production', () => {
+    const several: Place = {
+      ...place('eu + 2 more'),
+      identity: undefined,
+      several: {
+        count: 3,
+        tiles: [
+          { identity: { visual: 'eu', name: 'eu' }, mark: undefined },
+          {
+            identity: { visual: 'us', name: 'us' },
+            mark: { role: 'error', word: 'did not answer' },
+          },
+        ],
+        marked: {
+          environment: { word: 'production', production: true, doubt: 'replaced' },
+          count: 2,
+        },
+      },
+    };
+    mount({ units: [{ id: 'all', places: [several] }], chosen: several });
+    const cell = document.querySelector<HTMLElement>('[data-shell-part="headerCell"]')!;
+    expect(cell).toHaveTextContent('eu + 2 more');
+    expect(cell).toHaveTextContent(/production\? 2 of 3/i);
+    expect(cell.querySelector('[data-shell-part="plate"]')).toHaveAttribute(
+      'data-ov-tip',
+      'production? 2 of 3\nMay be another system now',
+    );
+    expect(cell.querySelectorAll('[data-ov-part="avatar"]')).toHaveLength(2);
+    expect(
+      screen.getByRole('button', {
+        name: /production\? 2 of 3, May be another system now, us: did not answer/,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('cut the name of a list once, keep how many more there are whole, and say all of them in the tip', () => {
+    const several: Place = {
+      ...place('…west-primary + 1 more'),
+      identity: undefined,
+      full: 'harbor-west-primary + harbor-east-primary',
+      several: { count: 2, rest: ' + 1 more', tiles: [] },
+    };
+    const { nav, say } = mount({ units: [{ id: 'all', places: [several] }], chosen: several });
+    const chip = nav.querySelector('[data-shell-part="place"]')!;
+    expect(chip).toHaveTextContent('…west-primary + 1 more');
+    // The whole of it has room: nothing is left for the layout to cut.
+    expect(chip.querySelector('[data-shell-part="cutName"]')).toBeNull();
+    expect(chip.getAttribute('data-ov-tip')).toContain('harbor-west-primary + harbor-east-primary');
+    const cell = document.querySelector('[data-shell-part="headerCell"]')!;
+    expect(cell.querySelector('[data-shell-part="cutRest"]')).toHaveTextContent('+ 1 more');
+    // The layout cuts its end where there is no room, so its beginning has no ellipsis of its own.
+    const title = cell.querySelector('[data-shell-part="cutName"]')!;
+    expect(title.textContent).toBe('west-primary + 1 more');
+    // Another has that very name: the ellipsis says that it is not that one.
+    say({ units: [{ id: 'all', places: [several] }, alone('west-primary')], chosen: several });
+    expect(cell.querySelector('[data-shell-part="cutName"]')?.textContent).toBe(
+      '…west-primary + 1 more',
+    );
+    say({ units: [{ id: 'all', places: [several] }], chosen: several });
+    expect(cell.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe(
+      'harbor-west-primary + harbor-east-primary',
+    );
+  });
+
   it('draw the places in their folders, mark the one on screen and head its tabs with it', () => {
     const { nav } = mount({
       units: [folder('Store', 'eu', 'us'), alone('lab')],

@@ -347,6 +347,69 @@ export function cutNames(
   return cut;
 }
 
+/**
+ * The names of a list (`cutNames`) that the usual cut would draw alike, in the parts of the cut that keeps what differs. `ends` says what is surely drawn of a name that is cut as usual, or nothing where that says too little to be drawn at all. A
+ * name whose ends no other has is not in the answer: it is cut as it is where it stands alone.
+ */
+export function cutAlike(
+  names: ReadonlyMap<string, string>,
+  max: number,
+  ends: (name: string) => string | undefined,
+): ReadonlyMap<string, readonly string[]> {
+  const like = new Map<string | undefined, number>();
+  for (const name of names.keys()) {
+    const said = ends(name);
+    like.set(said, (like.get(said) ?? 0) + 1);
+  }
+
+  return new Map(
+    [...cutNames(names, max)].filter(([name]) => {
+      const said = ends(name);
+      return said === undefined || like.get(said) !== 1;
+    }),
+  );
+}
+
+/** A title that says `{name} · {Kind}` as its two parts. */
+export function kindOf(title: string): readonly [name: string, kind: string] {
+  const at = title.lastIndexOf(' · ');
+  return at > 0 ? [title.slice(0, at), title.slice(at)] : [title, ''];
+}
+
+/** What a tab surely draws of a name: its first letters and its end, of a resource's name the one that `splitName` keeps. */
+export function tabEnds(name: string): string {
+  const [head, tail] = splitName(name);
+  const [start, end] = tail === '' ? splitTitle(name) : [head, tail];
+  return `${start.slice(0, SIBLINGS)}\u0000${end}`;
+}
+
+/** What the row of places and its header surely draw of a name: its first letters and its end. */
+export function placeEnds(name: string): string {
+  const [head, tail] = splitTitle(name, PLACE_RULE);
+  return `${head.slice(0, SIBLINGS)}\u0000${tail}`;
+}
+
+/** The names in at most `max` characters, as a text: the middle of a long one is left out, and what differs stays (`cutAlike`). `names` gives each name the key of what it names. */
+export function shortNames(
+  names: ReadonlyMap<string, string>,
+  max: number,
+): ReadonlyMap<string, string> {
+  const middle = (name: string): string => {
+    const parts = name.length <= max ? [] : graphemes(name);
+    return parts.length <= max
+      ? name
+      : `${parts.slice(0, Math.ceil(max / 2) - 1).join('')}…${parts.slice(-Math.floor(max / 2)).join('')}`;
+  };
+
+  const cut = cutAlike(names, max, middle);
+  return new Map(
+    [...names.keys()].map((name) => {
+      const parts = cut.get(name);
+      return [name, parts === undefined ? middle(name) : drawnText(parts)];
+    }),
+  );
+}
+
 const JOINT = ' · ';
 
 /** Where a tab is, as its words say it: the parts of a place are joined by a dot. `connection`: the one it is in, by its key and what it is called, whose name may say its app after the same dot. */

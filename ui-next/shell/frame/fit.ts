@@ -9,6 +9,8 @@ export type FitUnit = {
   /** What the person did with it by hand: folded, unfolded, or nothing. */
   readonly hand?: 'folded' | 'unfolded' | undefined;
   readonly kept: boolean;
+  /** It leaves after all others: it is the way back. */
+  readonly last?: boolean | undefined;
 };
 
 export type FitRoom = {
@@ -54,13 +56,14 @@ export function fitUnits(units: readonly FitUnit[], { width, gap, more, slot }: 
     }
   }
 
-  for (const kept of [false, true]) {
+  const rankOf = (unit: FitUnit): number => (unit.last === true ? 2 : unit.kept ? 1 : 0);
+  for (const rank of [0, 1, 2]) {
     for (const unit of last) {
       if (used() <= width) {
         return { folded, gone };
       }
 
-      if (unit.kept === kept) {
+      if (rankOf(unit) === rank) {
         gone.add(unit.id);
       }
     }

@@ -372,6 +372,10 @@ export type DataTableProps<TRow> = {
    * Keep one function: it is told of changes, not of itself.
    */
   readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
+  /**
+   * Of a flat table: another value than in the commit before says that many rows came in at once among those that are drawn. The row at the top of the region then stays where it is, and the others make room above it. At the very start of the table nothing is held: the first rows are what a person sees there.
+   */
+  readonly keepTop?: number | undefined;
   /** Receives the handle that moves the table from outside. */
   readonly handle?: Ref<DataTableHandle> | undefined;
 } & DataAttributes;
