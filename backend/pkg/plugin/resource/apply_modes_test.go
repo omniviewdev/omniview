@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -379,7 +380,15 @@ func TestApplyOwnedRefusalFitsABlocker(t *testing.T) {
 // A type whose values are not shown shows none in the question either, and still every change.
 func TestApplyQuestionOfASensitiveTypeShowsNoValue(t *testing.T) {
 	f := newApplyFixture(t)
-	f.withoutResolver(t)
+	catalog := f.provider.currentCatalog()
+	f.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		out, err := catalog(ctx, request)
+		out.Revision, out.Types = "sensitive", slices.Clone(out.Types)
+		for i := range out.Types {
+			out.Types[i].History = &resourcev2.HistoryPolicy{Sensitive: true}
+		}
+		return out, err
+	})
 	_, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))
 	require.NoError(t, err)
 	require.Equal(t, []access.Change{{Path: "/replicas", Op: "replace"}}, f.asked[0].Context.Changes)
