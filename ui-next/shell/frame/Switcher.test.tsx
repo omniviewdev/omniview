@@ -290,6 +290,25 @@ describe('the ticks of a list over several connections', () => {
     expect(on()).toEqual(['eu']);
   });
 
+  it('are given up by an Enter that is held on Cancel, and nothing opens after them', async () => {
+    const stop = guardHeldKeys(window);
+    const { choose, cell } = await ticks();
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    for (const repeat of [false, true, true, true]) {
+      const on = document.activeElement!;
+      if (fireEvent.keyDown(on, { key: 'Enter', code: 'Enter', repeat })) {
+        act(() => {
+          (on as HTMLElement).click();
+        });
+      }
+    }
+
+    stop();
+    expect(choose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(cell).toHaveFocus();
+  });
+
   it('are given up with the button, and when another page comes while the list is away', async () => {
     const { user, apply, on, open, goTo } = await ticks();
     await user.click(screen.getByRole('button', { name: 'Show' }));
