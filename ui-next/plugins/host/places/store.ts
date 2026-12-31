@@ -1,5 +1,11 @@
 import { addListener, tellAll } from '../../../listen';
-import { connectionArea, type AreaKey, type TabId, type TabsStore } from '../../../shell/core/tabs';
+import {
+  connectionArea,
+  type AreaKey,
+  type TabId,
+  type TabRoute,
+  type TabsStore,
+} from '../../../shell/core/tabs';
 import { worseMark } from '../../../shell/frame/marks';
 import type {
   Place,
@@ -21,6 +27,7 @@ import type { MenuItem } from '@omniviewdev/kit';
 import type { PluginSource } from '../../loader/pluginSource';
 import { HOST_PLUGIN } from '../../../shell/hostPages';
 import { appArea, areaConnectionOf, HOME_AREA } from '../context/contributions';
+import { newTabPlace } from '../pages/newTabRoute';
 import { connectionMark, SHELL, UNSAVED } from './marks';
 import { switcherOf } from './switcher';
 import type { PlaceOfMenu } from './menu';
@@ -55,6 +62,10 @@ export type PlacesDeps = {
 
 const NONE: ShellPlaces = { units: [] };
 
+/** The app a tab stands in: the page of an empty one is the window's own, and says whose place it is in. */
+const ownerOf = (route: TabRoute | undefined): string =>
+  newTabPlace(route)?.plugin ?? route?.plugin ?? HOST_PLUGIN;
+
 /** The window's places, for the row at its top: it follows the tabs, the connections and what the host says of them, and holds nothing of its own but the last answer. */
 export function createPlaces(deps: PlacesDeps): PlacesSource {
   const {
@@ -78,11 +89,8 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
   let read: readonly unknown[] = [];
 
   const of = (id: TabId): AreaKey => {
-    const plugin = tabs.getSnapshot().tabs[id]?.location.route.plugin;
-    return (
-      tabs.areaOf(id) ??
-      (plugin === undefined || plugin === HOST_PLUGIN ? HOME_AREA : appArea(plugin))
-    );
+    const plugin = ownerOf(tabs.getSnapshot().tabs[id]?.location.route);
+    return tabs.areaOf(id) ?? (plugin === HOST_PLUGIN ? HOME_AREA : appArea(plugin));
   };
 
   const here = (): AreaKey => {
@@ -127,7 +135,7 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       const one = [areaConnectionOf(plugins.getSnapshot(), route), keys.get(area)].find(
         (known) => known !== undefined && connectionArea(known.plugin, known.key) === area,
       );
-      found.set(area, { area, plugin: route.plugin, name, ...one });
+      found.set(area, { area, plugin: ownerOf(route), name, ...one });
     }
 
     return [...found.values()];
