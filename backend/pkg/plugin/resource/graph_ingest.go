@@ -44,7 +44,7 @@ type ingestConnectionKey struct {
 // interest in the types of such a connection that take part in a recorded relationship, follows each through the source
 // sessions the host already keeps, and hands what it sees to the history's sink. It is the only caller of the sink's
 // frames, and each connection writes a unit of the history, a type of an environment in a scope, with one source: the one that
-// follows it. Two connections to one cluster or account write the same units (see [GraphIngest.leaveCoverage]). What the
+// follows it. Two connections to one cluster or account write the same units (see [GraphIngest.leaveCoverage] and [GraphIngest.takeListingTurn]). What the
 // host knows of itself is recorded in an environment of its own by writers of their own (graph_host_writers.go), under the same
 // switches, and a unit of that environment has one writer.
 //
@@ -78,10 +78,11 @@ type GraphIngest struct {
 	// latest call, whichever call the limit changed between. It guards no other field and is held across the call into the sink, which covering is too and no other lock of the
 	// ingest is.
 	capMu sync.Mutex
-	// observers are the sources that observe each population that is recorded, which keep its coverage open (see leaveCoverage). covering guards it and nothing else, and is
-	// held across the reset that the last of them leaves behind.
-	covering  sync.Mutex
-	observers map[graphhistory.Population]map[*ingestSource]bool
+	// observers are the sources that observe each population that is recorded, which keep its coverage open (see leaveCoverage), and listingTurns the listings that are being
+	// written (see takeListingTurn). covering guards both and nothing else, and is held across the reset that the last observer leaves behind.
+	covering     sync.Mutex
+	observers    map[graphhistory.Population]map[*ingestSource]bool
+	listingTurns map[ingestListingKey]*ingestListingTurn
 	// settingsChanged is called when the person's settings change, once the connections have decided again. The admin service sets it to wake the loop
 	// that maintains the history: a history that was off is looked at when it is turned on, and not when the pause of the loop ends.
 	settingsChanged atomic.Pointer[func()]
@@ -569,10 +570,57 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 	}
 }
 
+// ingestListingKey names the listings that are written one at a time: those of a type of an environment, whichever scopes they are of, for a population of every scope and one
+// of a scope hold the same resources.
+type ingestListingKey struct {
+	environment graphhistory.Environment
+	typ         string
+}
+
+// ingestListingTurn is a listing of a type that is being written.
+type ingestListingTurn struct {
+	// ended is closed when the turn is given up.
+	ended chan struct{}
+	// owed are the resets of the populations that lost their last observer while the listing was written. A reset ends the run of the listing in the history, which would refuse
+	// its end: they are sent when the turn is given up, to the populations that nobody observes then.
+	owed map[graphhistory.Population]graphhistory.ResetReason
+}
+
+// takeListingTurn gives a source the turn to write a listing of the type, which done gives up, or else no done and what is closed when the turn is given up.
+//
+// The history has one listing run of a population. A listing that begins while another of it is open takes the run over, and the end of the first then records as gone what the
+// second has not named yet. Several connections to one cluster write the same populations, so one of them writes at a time and the others wait, outside the read of their
+// session. The wait ends by itself: a listing is written from what the session already holds whole, into calls of the history that return at once, so that no plugin, no
+// network and no file is waited for while the turn is held, and the turn is given up however the listing ends.
+func (g *GraphIngest) takeListingTurn(environment graphhistory.Environment, typ string) (func(), <-chan struct{}) {
+	key := ingestListingKey{environment: environment, typ: typ}
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	if turn := g.listingTurns[key]; turn != nil {
+		return nil, turn.ended
+	}
+	if g.listingTurns == nil {
+		g.listingTurns = make(map[ingestListingKey]*ingestListingTurn)
+	}
+	turn := &ingestListingTurn{ended: make(chan struct{}), owed: nil}
+	g.listingTurns[key] = turn
+	return func() {
+		g.covering.Lock()
+		delete(g.listingTurns, key)
+		for population, reason := range turn.owed {
+			if len(g.observers[population]) == 0 {
+				g.resetPopulation(population, reason)
+			}
+		}
+		g.covering.Unlock()
+		close(turn.ended)
+	}, nil
+}
+
 // The history holds one coverage of a population however many connections record it, and a reset by any of them ends it for all.
 // So the ingest keeps which sources observe each population, those that ended a whole listing of it and have not let go since,
-// and resets it for the last of them alone. Nothing is listed again for this: the history records as gone what one of two
-// listings at once has not named yet, and a source whose plugin has stopped answering would list what it last knew.
+// and resets it for the last of them alone. Nothing is listed again for this: a source whose plugin has stopped answering
+// would list what it last knew.
 
 // holdCoverage says that a source observes the population from the whole listing it is about to end.
 func (g *GraphIngest) holdCoverage(population graphhistory.Population, source *ingestSource) {
@@ -594,20 +642,43 @@ func (g *GraphIngest) dropCoverage(population graphhistory.Population, source *i
 	delete(g.observers[population], source)
 }
 
-// leaveCoverage says that a source stops observing the population, and resets it in the history when no other source observes it. It reports whether one does. The lock is
-// held over the reset, so that a source that begins to observe does so before the history is told, and lets go of nothing, or after.
-func (g *GraphIngest) leaveCoverage(population graphhistory.Population, source *ingestSource, reason graphhistory.ResetReason) bool {
+// observedBesides says that a source other than this one observes the population.
+func (g *GraphIngest) observedBesides(population graphhistory.Population, source *ingestSource) bool {
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	for other := range g.observers[population] {
+		if other != source {
+			return true
+		}
+	}
+	return false
+}
+
+// leaveCoverage says that a source stops observing the population, and resets it in the history when no other source observes it: at once, or after the listing of its type
+// that is being written. The lock is held over the reset, so that a source that begins to observe does so before the history is told, and lets go of nothing, or after.
+func (g *GraphIngest) leaveCoverage(population graphhistory.Population, source *ingestSource, reason graphhistory.ResetReason) {
 	g.covering.Lock()
 	defer g.covering.Unlock()
 	delete(g.observers[population], source)
 	if len(g.observers[population]) > 0 {
-		return true
+		return
 	}
 	delete(g.observers, population)
-	if err := g.sink.Reset(population, reason); err != nil {
-		g.log.Warnw(source.ctx, "graph history could not take a reset", "errorClass", telemetryutil.ErrorClass(err))
+	if turn := g.listingTurns[ingestListingKey{environment: population.Environment, typ: population.Type}]; turn != nil {
+		if turn.owed == nil {
+			turn.owed = make(map[graphhistory.Population]graphhistory.ResetReason)
+		}
+		turn.owed[population] = reason
+		return
 	}
-	return false
+	g.resetPopulation(population, reason)
+}
+
+// resetPopulation tells the history that nobody observes the population any more. The caller holds covering.
+func (g *GraphIngest) resetPopulation(population graphhistory.Population, reason graphhistory.ResetReason) {
+	if err := g.sink.Reset(population, reason); err != nil {
+		g.log.Warnw(g.ctx, "graph history could not take a reset", "errorClass", telemetryutil.ErrorClass(err))
+	}
 }
 
 // each calls visit on every source the ingest holds.
