@@ -397,3 +397,40 @@ func TestWhatAnEarlierAttemptSaysIsNotHeard(t *testing.T) {
 		assert.Equal(t, 2, r.count("a"))
 	})
 }
+
+func TestOneThatWasOneTooManyIsTriedWhenThereIsRoom(t *testing.T) {
+	for name, fails := range map[string]error{"refused": errDenied, "waits for the next try": errors.New("no")} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newRig(t, 100)
+				r.does("b", func(context.Context, Watch) error { return fails })
+				r.reads("a", "b")
+				require.Equal(t, 1, r.count("b"))
+				a, b := Member{Connection: "a"}, Member{Connection: "b"}
+				r.Read([]Member{a}, []Member{b}, false)
+				synctest.Wait()
+				assert.Equal(t, "a:ready+1 b:overCount", r.says())
+				time.Sleep(time.Hour)
+				synctest.Wait()
+				assert.Equal(t, 1, r.count("b"), "one that is too many is not tried")
+				r.does("b", gives(2))
+				r.Read([]Member{a, b}, nil, false)
+				synctest.Wait()
+				assert.Equal(t, "a:ready+1 b:ready+2", r.says())
+			})
+		})
+	}
+}
+
+// The race detector is what this test asks.
+func TestANameThatChangesWhileTheConnectionsAreAsked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, 100)
+		r.does("a", func(context.Context, Watch) error { return errDenied })
+		for i := range 50 {
+			r.Read([]Member{{Connection: "a", Name: strconv.Itoa(i)}}, nil, true)
+		}
+		synctest.Wait()
+		assert.Equal(t, "49", r.Members()[0].Name)
+	})
+}

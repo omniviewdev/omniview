@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/union"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -1122,8 +1123,8 @@ func (v *sourceView) queueResetLocked(reason, message string) {
 }
 
 // failSnapshotLocked emits a terminal, empty snapshot rather than repeatedly
-// resynchronizing an envelope that can never fit.
-func (v *sourceView) failSnapshotLocked(message string) {
+// resynchronizing an envelope that can never fit. code is why, for a list of several connections.
+func (v *sourceView) failSnapshotLocked(message, code string) {
 	// Envelope construction can fail on the delivery worker after Sync returned.
 	if v.syncParent.IsValid() {
 		ctx := trace.ContextWithSpanContext(context.Background(), v.syncParent)
@@ -1169,6 +1170,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 		syncDeferred: false,
 	}
 	v.synced = false
+	v.member.untold(code)
 	v.signal()
 }
 func (v *sourceView) snapshotMemberTransient(member sourceMember) (int, bool) {
@@ -1239,6 +1241,16 @@ func (v *sourceView) logError(stage string, err error) {
 			telemetryutil.ErrorClass(err),
 		)
 	}
+}
+
+// untellable is why a record is not told whose size was refused, for a list of several connections: a body that cannot be read has no size either.
+func (v *sourceView) untellable(member sourceMember) string {
+	if v.fields != nil {
+		if _, readable := v.fields.projectedBound(member.body, 0); !readable {
+			return union.CodeUnreadable
+		}
+	}
+	return scopeCodeResourceLimit
 }
 
 func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (int, string) {
@@ -1316,7 +1328,7 @@ func (v *sourceView) syncLocked(reason string) {
 		const arrayOverhead = 256
 		perMember := int(unsafe.Sizeof(sourceMember{})) + 32
 		if count > (limit-arrayOverhead)/perMember {
-			v.failSnapshotLocked("Source view snapshot exceeds host limits.")
+			v.failSnapshotLocked("Source view snapshot exceeds host limits.", scopeCodeResourceLimit)
 			return
 		}
 		bytes := arrayOverhead + count*perMember
@@ -1341,7 +1353,7 @@ func (v *sourceView) syncLocked(reason string) {
 	for member := range rows {
 		cost, valid := v.snapshotMemberTransient(member)
 		if !valid || cost > chunkTransientLimit {
-			v.failSnapshotLocked("Source view record transient exceeds host limits.")
+			v.failSnapshotLocked("Source view record transient exceeds host limits.", scopeCodeResourceLimit)
 			return
 		}
 		size, failure := v.snapshotRecordSize(member, cost, sourceViewQueueBytes-baseBytes-1)
@@ -1353,7 +1365,7 @@ func (v *sourceView) syncLocked(reason string) {
 			if failure == "" {
 				failure = "Source view record exceeds host limits."
 			}
-			v.failSnapshotLocked(failure)
+			v.failSnapshotLocked(failure, v.untellable(member))
 			return
 		}
 		if len(v.snapshot) > chunkStart && (len(v.snapshot)-chunkStart == sourceViewChunkRecords || size+1 > viewdata.BatchBytes-chunk.bytes || chunk.with(cost, size+1).total() > chunkTransientLimit) {
@@ -1375,7 +1387,7 @@ func (v *sourceView) syncLocked(reason string) {
 	base.Status, base.State = &status.HostSourceStatus, status.state
 	base.Route, base.TargetID = status.route, v.targetID
 	if status.bytes, ok = sourceViewSize(base, viewdata.BatchBytes); !ok {
-		v.failSnapshotLocked("Source view status exceeds host limits.")
+		v.failSnapshotLocked("Source view status exceeds host limits.", scopeCodeResourceLimit)
 		return
 	}
 	if status.Coverage != nil {
@@ -1425,7 +1437,7 @@ func (v *sourceView) statusLocked() {
 	}
 	v.mu.Unlock()
 }
-func (v *sourceView) failChangesLocked(event viewdata.Event, message string) {
+func (v *sourceView) failChangesLocked(event viewdata.Event, message, code string) {
 	if v.ctrl != nil && v.ctrl.logger != nil {
 		v.ctrl.logger.Warnw(
 			context.Background(),
@@ -1444,7 +1456,7 @@ func (v *sourceView) failChangesLocked(event viewdata.Event, message string) {
 	v.releaseQueueLocked()
 	v.control = &event
 	v.generation = uuid.NewString()
-	v.failSnapshotLocked(message)
+	v.failSnapshotLocked(message, code)
 }
 
 // viewChangeEvents is how many events of several changes a reader's scratch holds at least, so that a few of large objects can wait for a slow reader.
@@ -1581,7 +1593,7 @@ func (v *sourceView) queueChangesLocked(members []sourceMember, refs []resourcev
 	}
 	transient, ok := v.changeTransientEstimate(members[:told], refs, size+referenceBytes)
 	if !ok {
-		v.failChangesLocked(event, "Source view transient exceeds host limits.")
+		v.failChangesLocked(event, "Source view transient exceeds host limits.", scopeCodeResourceLimit)
 		return len(members), false
 	}
 	if !v.transientLedger.reserve(transient) {
@@ -1596,7 +1608,7 @@ func (v *sourceView) queueChangesLocked(members []sourceMember, refs []resourcev
 		removes, err := v.removals(refs)
 		if err != nil {
 			v.logError("removal_identity", err)
-			v.failChangesLocked(event, "Source view removal could not be enveloped.")
+			v.failChangesLocked(event, "Source view removal could not be enveloped.", union.CodeUnreadable)
 			return len(members), false
 		}
 		event.Removes = removes
@@ -1825,9 +1837,9 @@ func (v *sourceView) emitLoop() {
 					}
 				}
 				if err != nil {
-					message := "Source view record could not be decoded."
+					message, code := "Source view record could not be decoded.", union.CodeUnreadable
 					if resourcev2.ErrorCode(err) == scopeCodeResourceLimit {
-						message = "Source view record exceeds the delivery limit."
+						message, code = "Source view record exceeds the delivery limit.", scopeCodeResourceLimit
 					}
 					event.Kind = viewdata.KindReset
 					event.State = nil
@@ -1836,7 +1848,7 @@ func (v *sourceView) emitLoop() {
 					item.bytes = viewdata.ControlBytes
 					v.releaseQueueLocked()
 					v.generation = uuid.NewString()
-					v.failSnapshotLocked(message)
+					v.failSnapshotLocked(message, code)
 				}
 				v.mu.Unlock()
 				// This worker orders admitted deliveries ahead of the next control. The event is given to the delivery of the view's window, which tells the window in order,

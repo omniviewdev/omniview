@@ -30,6 +30,9 @@ const (
 	spare = 20
 )
 
+// CodeUnreadable is the code of a connection that failed because the host cannot read a row that it gave. The row would be as it was, so it is tried again only when a person asks.
+const CodeUnreadable = "ROW_UNREADABLE"
+
 // Standing is how a connection stands. An empty State is one that can be read.
 type Standing struct {
 	State viewdata.UnionState
@@ -141,6 +144,7 @@ type Set struct {
 
 type member struct {
 	set *Set
+	// Member names the connection, which stays as it was made and is read without the lock. Only its name changes.
 	Member
 	over  bool
 	stand Standing
@@ -191,12 +195,12 @@ func (s *Set) Read(members []Member, over []Member, again bool) {
 	for i, one := range slices.Concat(members, over) {
 		m := held[one.Connection]
 		if m == nil {
-			m = &member{set: s} //nolint:exhaustruct // Nothing is known of it.
+			m = &member{set: s, Member: one} //nolint:exhaustruct // Nothing is known of it.
 		}
 		delete(held, one.Connection)
-		m.Member, m.over = one, i >= len(members)
+		m.Name, m.over = one.Name, i >= len(members)
 		if m.over {
-			m.letGo()
+			m.startOver()
 		}
 		next = append(next, m)
 	}
@@ -311,6 +315,11 @@ func (m *member) forget() {
 	if m.reader != nil && (m.told.State == viewdata.UnionReady || m.told.State == viewdata.UnionReading) || m.cancel != nil {
 		return
 	}
+	m.startOver()
+}
+
+// startOver lets go of the member with all that came of its attempts, so that the next one is made as soon as it may be read. The caller holds mu.
+func (m *member) startOver() {
 	m.letGo()
 	m.stopRetry()
 	m.ended, m.failures = false, 0
@@ -361,9 +370,7 @@ func (s *Set) stands() {
 		s.mu.Lock()
 		m.heard()
 		if stand.State != "" && stand.State != viewdata.UnionStale {
-			m.letGo()
-			m.stopRetry()
-			m.ended, m.failures = false, 0
+			m.startOver()
 		}
 		m.stand = stand
 		s.mu.Unlock()
@@ -494,6 +501,10 @@ func (m *member) failed(why Progress) {
 		m.ended = true
 	case viewdata.UnionTooLarge, viewdata.UnionKindNotServed:
 		m.ended = true
+	case viewdata.UnionFailed:
+		if m.ended = why.Code == CodeUnreadable; !m.ended {
+			m.retryLater()
+		}
 	default:
 		m.retryLater()
 	}
