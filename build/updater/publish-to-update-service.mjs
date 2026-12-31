@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, parseBuildOverrides, signEnvelope } from './envelope.mjs';
+import { requireNewFrame } from './new-frame.mjs';
 
 // Artifact URLs must match the update service's CDN origin. Release workflows keep the default;
 // local lifecycle tests point both at a local service with UPDATE_SERVICE_CDN_URL.
@@ -212,6 +213,9 @@ async function main() {
       'UPDATE_SERVICE_URL, UPDATE_SERVICE_PUBLISH_TOKEN and UPDATER_SIGNING_KEYS are required',
     );
   const keys = JSON.parse(process.env.UPDATER_SIGNING_KEYS);
+  // Here and not in the workflow: a merge that takes the workflows of main loses the switch, and must not lose this with it.
+  if (channel === 'feature-look')
+    await requireNewFrame((suffix) => join(dir, `Omniview_${version}_${suffix}`));
   const artifacts = await Promise.all([
     describeFile(dir, channel, version, 'darwin', 'universal', 'update', 'darwin_universal.zip'),
     describeFile(dir, channel, version, 'darwin', 'universal', 'installer', 'darwin_universal.dmg'),

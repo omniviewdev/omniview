@@ -126,20 +126,6 @@ jobs:
         with:
           name: feature-windows-binary
           path: dist
-      # A merge of main can take the switch out of desktop-build.yml, and the app would show the old frame. All platforms are
-      # built with the same switch; the frontend lies uncompressed in these two files.
-      - name: Check that the app has the new frame
-        if: needs.resolve.outputs.channel == 'feature-look'
-        shell: bash
-        env:
-          VERSION: ${{ needs.resolve.outputs.version }}
-        run: |
-          for app in "dist/Omniview_${VERSION}_linux_amd64" "dist/Omniview_${VERSION}_windows_amd64.exe"; do
-            if ! grep -qF homePlace "$app"; then
-              echo "::error::$app has the old frame: OMNIVIEW_NEW_FRAME is not set in desktop-build.yml"
-              exit 1
-            fi
-          done
       - name: Publish signed update
         shell: bash
         env:

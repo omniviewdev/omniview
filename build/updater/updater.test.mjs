@@ -192,7 +192,7 @@ test('the composition needs neither Base UI nor the old UI, and fails without a 
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), content);
   };
-  for (const file of ['publish-to-update-service.mjs', 'envelope.mjs']) {
+  for (const file of ['publish-to-update-service.mjs', 'envelope.mjs', 'new-frame.mjs']) {
     await mkdir(join(root, 'build/updater'), { recursive: true });
     await copyFile(new URL(file, import.meta.url), join(root, 'build/updater', file));
   }

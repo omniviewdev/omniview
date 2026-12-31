@@ -12,7 +12,7 @@ How the `feature-ui-next` channel is built from `main`, how it is installed, how
 - **Two channels can run at once**: the single-instance id is `com.omniview.<channel>` [main.go:319–322]. **UNVERIFIED** natively: no channel app has been launched beside stable.
 - **Version.** `X.Y.Z-feature-<slug>.<N>.<M>` [internal/releasechannel/channel.go:34–39; US api/internal/channels.go:16–18]. The update client treats a higher semver as newer [internal/updater/provider.go:243].
 - **Feature builds** pass `development: 'true'` and inject the registry key [.github/workflows/feature-channel.yaml:46–47]. `development: true` makes `CompatibilityVersion()` the source baseline `0.38.0`, not the build's version [internal/version/version.go:10,31–40]; this matters for plugins (§4).
-- **Frontend.** Every channel builds the UI in `ui-next/`. Only `feature-look` builds it with the window's new frame (`OMNIVIEW_NEW_FRAME=1`), and its app is not published without it. A feature build takes no Base UI override [.github/workflows/feature-channel.yaml; .github/workflows/desktop-build.yml].
+- **Frontend.** Every channel builds the UI in `ui-next/`. Only `feature-look` builds it with the window's new frame (`OMNIVIEW_NEW_FRAME=1`), and the publisher refuses an app of that channel in which a platform is missing or has the old frame. A feature build takes no Base UI override [.github/workflows/feature-channel.yaml; .github/workflows/desktop-build.yml].
 
 ## 2. From a branch to a channel build
 
