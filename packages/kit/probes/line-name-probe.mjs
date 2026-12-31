@@ -2,10 +2,10 @@
 //
 //   pnpm --filter @omniviewdev/kit run build && node packages/kit/probes/line-name-probe.mjs      (EDITOR_KIT_DIST=<dir> for another build of the kit)
 //
-//   gone    the name is drawn: all of it, or 80 px at least
+//   gone    the name is drawn: all of it, or 80 px at least (with no tabs that could fold, and below 500 px beside what is `wide`, it gives way to the commands)
 //   first   a name that is as short as those 80 px or shorter is whole: the tabs fold before it is cut
 //   hole    the name's place is not wider than the name while something beside it gives way
-//   over    what stands in the line is not wider than the line
+//   over    what stands in the line is not wider than the line, from 440 px on
 //
 // NEGATIVE_CONTROL=gone (the name gives way to nothing) or hole (its place is as wide for a short name) plants one fault: exit 0 when it is seen and the clean line is silent. SHOTS=<dir> saves the line of each name at each width.
 import { mkdirSync } from 'node:fs';
@@ -17,6 +17,8 @@ import { serve } from './serve.mjs';
 const fixture = 'packages/kit/probes/line-name-fixture.html';
 const WIDTHS = Array.from({ length: 55 }, (_, at) => 360 + 20 * at);
 const LEAST = 80;
+/** Below it an item of the host and a wide command alone are as wide as the line. */
+const NARROW = 440;
 const CASES = [
   ['db', 'Rollout Restart', ['Overview', 'Containers', 'Permissions', 'Events', 'Editor'], 3],
   ['catalog', 'Rollout Restart', ['Overview', 'Containers', 'Permissions', 'Events', 'Editor'], 3],
@@ -27,7 +29,45 @@ const CASES = [
   ['iiiiiiiillllllll-1', 'Logs', ['Overview', 'Containers', 'Permissions', 'Events'], 1],
   ['catalog-7df9cbcd9d-6wtcg', 'Logs', ['Overview', 'Containers', 'Permissions', 'Events'], 3],
   ['a-name-that-goes-on-and-on-to-sixty-letters-and-ends-in-7x5nx', '', ['Overview'], 0],
-].map(([name, primary, sections, facts]) => ({
+  [
+    'catalog-7df9cbcd9d-6wtcg',
+    'Rollout Restart',
+    ['Overview', 'Containers', 'Events'],
+    3,
+    { wide: true },
+  ],
+  [
+    'web-0',
+    'Synchronize all applications',
+    ['Overview', 'Containers', 'Events'],
+    3,
+    { wide: true },
+  ],
+  [
+    'catalog',
+    'Rollout Restart',
+    ['Overview', 'Events'],
+    3,
+    { before: 'Group: Namespace', wide: true },
+  ],
+  [
+    'catalog-7df9cbcd9d-6wtcg',
+    'Logs',
+    ['Overview', 'Events'],
+    1,
+    { work: 'Upgrading the storefront to version 1.4.2 of its chart', wide: true },
+  ],
+  [
+    'catalog-7df9cbcd9d-6wtcg',
+    'Logs',
+    ['Overview', 'Events'],
+    0,
+    { path: ['Acme', 'Storefront', 'Workloads'], wide: true },
+  ],
+  ['Deployments', 'Rollout Restart', [], 0],
+  ['Validating webhook configurations', 'Rollout Restart', [], 0, { before: 'Group: Namespace' }],
+].map(([name, primary, sections, facts, more]) => ({
+  ...more,
   name,
   primary,
   sections,
@@ -89,15 +129,17 @@ try {
               const { whole, drawn, over, wraps, folded } = await read(page);
               const where = `${one.name} (${one.primary}) at ${width} px`;
               const px = `${drawn.toFixed(1)} of ${whole.toFixed(1)} px`;
-              if (drawn < Math.min(whole, LEAST) - 0.5)
+              const yields = one.sections.length === 0 || (one.wide === true && width < 500);
+              if (!yields && drawn < Math.min(whole, LEAST) - 0.5)
                 found.push(`${whole <= LEAST ? 'first' : 'gone'} ${where}: ${px}`);
               // Under the name the tabs leave it the rest of its line.
               if (!wraps && folded && drawn > whole + 1) found.push(`hole ${where}: ${px}`);
-              if (over > 0.5) found.push(`over ${where}: ${over.toFixed(1)} px past the end`);
+              if (over > 0.5 && width >= NARROW)
+                found.push(`over ${where}: ${over.toFixed(1)} px past the end`);
               if (process.env.SHOTS && css === '') {
                 mkdirSync(process.env.SHOTS, { recursive: true });
                 await page.screenshot({
-                  path: path.join(process.env.SHOTS, `${engine}-${one.name}-${width}.png`),
+                  path: path.join(process.env.SHOTS, `${engine}-${CASES.indexOf(one)}-${one.name}-${width}.png`),
                 });
               }
             }

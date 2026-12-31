@@ -18,18 +18,20 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* The tabs are under the name there (`ViewFrame`), which has the rest of its line. The chrome around the line is as wide as it is. */
-  @container (max-width: 520px) {
-    .line:has(> [data-ov-part='view-frame-tabs']) {
-      flex-wrap: wrap;
-      height: auto;
-      padding-block-start: var(--ov-spacing-4);
-    }
+  /* The tabs are under the name there (`tabsUnder.ts` says when, `ViewFrame` places them), which has the rest of its line. */
+  .line[data-ov-tabs-under] {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block-start: var(--ov-spacing-4);
+  }
 
-    .line:has(> [data-ov-part='view-frame-tabs']) .title {
-      flex: 1000 1 0;
-      min-width: 0;
-    }
+  .line[data-ov-tabs-under] .title {
+    flex: 1000 1 0;
+  }
+
+  /* Beside tabs, which fold, the name keeps its least. With none there it gives way to the commands. */
+  .line:has(> [data-ov-part='view-frame-tabs']):not([data-ov-tabs-under]) .title {
+    min-width: auto;
   }
 
   /* The element that the header's parts are in: the frame's place is the box. */
@@ -72,9 +74,9 @@
 
   .title {
     flex: 0 1000 auto;
-    min-width: auto;
+    min-width: 0;
     margin: 0;
-    /* `hidden` would let it give way to nothing: what it holds would not count as its least. */
+    /* `hidden` would let it give way to nothing beside its tabs too: what it holds would not count as its least. */
     overflow: clip;
     outline: none;
     font-size: var(--ov-fs-13);
@@ -216,9 +218,10 @@
     margin-inline-end: calc(-1 * var(--ov-spacing-8));
   }
 
+  /* As wide as what it says, and no wider than this: it gives way to nothing, so the line can tell what it needs. */
   .operation {
-    flex: 0 1 320px;
-    min-width: 0;
+    flex: none;
+    max-width: 240px;
     border-radius: var(--ov-radius-control);
   }
 

@@ -17,6 +17,7 @@
       import { flushSync } from 'react-dom';
       import { createRoot } from 'react-dom/client';
       import {
+        Button,
         MenuHost,
         PageHeader,
         PageLineProvider,
@@ -30,8 +31,8 @@
       const command = (label) => ({ id: label, label, onSelect: noop });
       const root = createRoot(document.querySelector('main'));
       window.lineProbe = {
-        /** An object of a kind: its name, the words of its primary command and of its sections, and its facts. */
-        show: ({ name, primary, sections, facts, state = true }) =>
+        /** An object of a kind: its name, the words of its primary command and of its sections, and its facts; what the host puts before the commands, the work that runs in their place, and the pages above. */
+        show: ({ name, primary, sections, facts, before, work, path }) =>
           flushSync(() =>
             root.render(
               h(
@@ -42,15 +43,22 @@
                   null,
                   h(
                     PageLineProvider,
-                    null,
+                    { before: before && h(Button, { variant: 'ghost' }, before) },
                     h(
                       ViewFrame,
                       {
-                        key: `${name} ${primary}`,
+                        key: [name, primary, before, work, path].join(),
                         label: 'Item content',
                         header: h(PageHeader, {
                           title: name,
-                          state: state ? { role: 'healthy', label: 'Available' } : undefined,
+                          state: { role: 'healthy', label: 'Available' },
+                          path: path && [...path, name].map((label) => ({ label, onSelect: noop })),
+                          operation: work && {
+                            title: work,
+                            text: work,
+                            state: 'running',
+                            progress: 0.5,
+                          },
                           facts: facts.map((text) => ({ text })),
                           commands: {
                             primary: primary === '' ? undefined : command(primary),
@@ -58,13 +66,16 @@
                             utility: command('Refresh'),
                           },
                         }),
-                        tabs: h(Tabs, {
-                          label: 'Sections',
-                          id: 'sections',
-                          selected: sections[0],
-                          onSelect: noop,
-                          tabs: sections.map((label) => ({ id: label, label })),
-                        }),
+                        tabs:
+                          sections.length === 0
+                            ? undefined
+                            : h(Tabs, {
+                                label: 'Sections',
+                                id: 'sections',
+                                selected: sections[0],
+                                onSelect: noop,
+                                tabs: sections.map((label) => ({ id: label, label })),
+                              }),
                       },
                       'Content',
                     ),

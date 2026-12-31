@@ -23,6 +23,7 @@ import { StatusMark } from '../Status';
 import { Facts } from './Facts';
 import type { PageHeaderCrumb, PageHeaderFact, PageHeaderState } from './PageHeader';
 import styles from './line.module.css';
+import { useTabsPlaced } from './tabsUnder';
 
 type SeatName = 'start' | 'facts' | 'end' | 'lead';
 
@@ -344,6 +345,7 @@ export function HeaderLine({
   useLayoutEffect(() => {
     seated.current = seats === null ? own.current : seats.at.facts.parentElement;
   });
+  useTabsPlaced(seats?.at.end);
   const room = useMeasure(seated, roomOf, FACTS_ROOM);
   const named = seats === null || seats.named;
   const end = (
