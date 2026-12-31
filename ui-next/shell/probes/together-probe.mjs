@@ -266,6 +266,14 @@ for (const engine of engines) {
 
 server.close();
 rmSync(dist, { recursive: true, force: true });
+if (control) {
+  // A planted fault is seen by its own check, and by no other.
+  const own = { 'hidden-owner': / narrow: the column /, 'row-jumps': / top: / }[control];
+  const isSeen = problems.length > 0 && problems.every((problem) => own.test(problem));
+  console.log(`${isSeen ? 'detected' : 'NOT DETECTED'}: ${control}: ${problems.join(' | ')}`);
+  process.exit(isSeen ? 0 : 1);
+}
+
 for (const problem of problems) console.log(`FAIL ${problem}`);
 console.log(
   problems.length === 0 ? 'one list over several connections: ok' : `${problems.length} problems`,

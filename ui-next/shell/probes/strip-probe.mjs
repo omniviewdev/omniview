@@ -1105,6 +1105,8 @@ async function drag(browser, engine, viewportName, viewport, origin) {
       d.source === null,
     [await order(), d],
   );
+  // It slides home first: before that another part of the row stands in its place.
+  await page.waitForTimeout(250);
   d = await take(4, r[0].x + 4, r[0].y + r[0].height + 40);
   check(
     'past the band below the row a picture as big as the tab goes with the pointer',
