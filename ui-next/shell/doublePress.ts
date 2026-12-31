@@ -10,14 +10,17 @@ const REPEATS = 'data-press-repeats';
  * is ever taken for the one before. What stays the same element (`+`, Back, a stepper, the next match) needs no mark.
  *
  * - `tab`: the cross of a tab, and of the next, which moves there. A tab comes back (Reopen). The cross of a session of the panel has no mark, nor has any other control that ends something: what runs in the neighbour would not come back.
+ * - `face`: a tab itself, which the middle button closes.
  * - `split`: Split terminal, of the pane that the first press made.
  */
-export const pressRepeats = (as: 'tab' | 'split'): { readonly [REPEATS]: string } => ({
+export const pressRepeats = (as: 'tab' | 'face' | 'split'): { readonly [REPEATS]: string } => ({
   [REPEATS]: as,
 });
 
 type Press = {
   readonly at: number;
+  /** The main button, or the middle one, which closes. */
+  readonly button: number;
   readonly x: number;
   readonly y: number;
   /** What was pressed first, however many presses came after it. */
@@ -60,18 +63,19 @@ export function guardDoublePress(win: Window): () => void {
   const down = (event: PointerEvent): void => {
     const target = controlOf(event.target);
     isDropped = false;
-    if (event.button !== 0 || target === undefined) {
+    const { button } = event;
+    if (button > 1 || target === undefined) {
       first = undefined;
       return;
     }
 
     const { timeStamp: at, clientX: x, clientY: y } = event;
     isDropped =
-      first !== undefined &&
+      first?.button === button &&
       at - first.at < TIME &&
       Math.hypot(x - first.x, y - first.y) <= NEAR &&
       isReplaced(first, target);
-    first = { at, x, y, on: isDropped && first !== undefined ? first.on : target };
+    first = { at, x, y, button, on: isDropped && first !== undefined ? first.on : target };
     if (isDropped) {
       drop(event);
     }
@@ -93,7 +97,7 @@ export function guardDoublePress(win: Window): () => void {
     }
   };
 
-  const REST = ['mousedown', 'pointerup', 'mouseup', 'click', 'dblclick'] as const;
+  const REST = ['mousedown', 'pointerup', 'mouseup', 'click', 'auxclick', 'dblclick'] as const;
   win.addEventListener('pointerdown', down, true);
   for (const type of REST) {
     win.addEventListener(type, rest, true);

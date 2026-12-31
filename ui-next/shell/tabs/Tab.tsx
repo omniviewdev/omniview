@@ -183,6 +183,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
       ) : null}
       <button
         type="button"
+        {...pressRepeats('face')}
         role="tab"
         id={tabDomId(prefix, id)}
         className={styles.tab}

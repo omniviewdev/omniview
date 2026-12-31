@@ -36,8 +36,9 @@ const button = (name: string, repeats?: string) => {
   return { made, heard };
 };
 
-const press = (on: Element, at: number, x = 100, to = x): void => {
-  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+const press = (on: Element, at: number, x = 100, to = x, button = 0): void => {
+  const last = button === 0 ? 'click' : 'auxclick';
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', last]) {
     const Kind = type.startsWith('pointer') ? PointerEvent : MouseEvent;
     const event = new Kind(type, {
       bubbles: true,
@@ -118,4 +119,22 @@ it('hears a press where a drag began a moment ago', () => {
   under = now.made;
   press(now.made, 1200);
   expect(now.heard).toHaveBeenCalledTimes(2);
+});
+
+it('guards the middle button too, which ends a session of the panel, and lets it close one tab after another', () => {
+  const heard = vi.fn();
+  const one = button('build');
+  const next = button('server');
+  next.made.addEventListener('auxclick', heard);
+  press(one.made, 1000, 100, 100, 1);
+  under = next.made;
+  press(next.made, 1100, 100, 100, 1);
+  expect(heard).not.toHaveBeenCalled();
+  const page1 = button('Page 1', 'face');
+  const page2 = button('Page 2', 'face');
+  page2.made.addEventListener('auxclick', heard);
+  press(page1.made, 3000, 100, 100, 1);
+  under = page2.made;
+  press(page2.made, 3100, 100, 100, 1);
+  expect(heard).toHaveBeenCalledTimes(1);
 });
