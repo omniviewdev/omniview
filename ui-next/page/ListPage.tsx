@@ -116,6 +116,7 @@ import { keepSort, keptSort, sortInForce } from './sort';
 import { confirmedFor, refusedWords, StandingContext } from './standing';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
+import { useRowReturn, type RowReturn } from './useRowReturn';
 import { useScrollMemory } from './useScrollMemory';
 import { useStaleAnnouncement } from './useStaleAnnouncement';
 import { deriveListView, normalizeSearch } from './view';
@@ -872,6 +873,8 @@ function FilterList<TRow>({
 
 type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly several?: SeveralSaid | undefined;
+  /** Absent: nobody comes back to a row of it. */
+  readonly back?: RowReturn | undefined;
   readonly identity?: IdentityRef | undefined;
   readonly definition: ListPageDefinition<TRow>;
   readonly state: DataViewState;
@@ -945,6 +948,7 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
     | 'layout'
     | 'onLayoutChange'
     | 'columnsSlot'
+    | 'back'
   > & {
     /** The filter catalog of a filter list: each key of its keyed fields can be a column of the table (`fieldColumns.ts`). Absent for a list with none. */
     readonly catalog?: ListFilterCatalog<TRow> | undefined;
@@ -1045,6 +1049,8 @@ function ListLayout<TRow>({
     settled,
     availability,
   });
+  const back = useRowReturn({ root: page, memory, opened, settled });
+  const leave = back.leave;
   // The sort the person chose stays in the page's state and memory while its column is hidden, and is in force again when the column is shown: only a column that is drawn can be the one the rows are sorted by.
   const sort = sortInForce(resolveColumns(columns, layout), chosenSort, definition.defaultSort);
   // The list's Refresh reads the linked columns again with the rows.
@@ -1157,6 +1163,7 @@ function ListLayout<TRow>({
       scope={scope}
       ready={visibleRows !== undefined && !firstPage}
       settled={settled}
+      back={back}
       revoked={refreshAvailability === 'denied'}
       verifyFilter={verifyFilter}
       commands={{
@@ -1185,7 +1192,12 @@ function ListLayout<TRow>({
         ref={page}
         onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture}
         onPointerDownCapture={scroll.flush}
-        onKeyDownCapture={scroll.flush}
+        onKeyDownCapture={(event) => {
+          scroll.flush();
+          leave(event);
+        }}
+        onClickCapture={leave}
+        onContextMenuCapture={leave}
       >
         {withMenus === undefined
           ? draw()
@@ -1247,6 +1259,7 @@ function ListCollection<TRow>({
   onDrawnRows,
   identity,
   several,
+  back,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const signIn = useContext(SignInContext);
@@ -1905,11 +1918,13 @@ function ListCollection<TRow>({
                 : (row) => {
                     onRowActivate(row);
                   },
+            handle: back?.handle,
             onRowFocus:
-              onRowFocus === undefined
+              onRowFocus === undefined && back === undefined
                 ? undefined
                 : (row, key) => {
-                    onRowFocus(ready ? row : undefined, ready ? key : undefined);
+                    back?.onRow(key);
+                    onRowFocus?.(ready ? row : undefined, ready ? key : undefined);
                   },
             selection,
             // With Copy, or a page to open, there is a menu whatever the rows may be used for, so that its column stays.
