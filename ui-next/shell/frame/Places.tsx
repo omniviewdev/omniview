@@ -23,7 +23,7 @@ import { useMaybePalette } from '../palette/context';
 import { Search } from '../palette/Search';
 import { useMaybeSettings } from '../settings/context';
 import { Gear } from '../settings/Gear';
-import { maximiseByDragRegion, WindowControls } from '../WindowControls';
+import { WindowControls } from '../WindowControls';
 import { bindPlaceDrag } from './placeDrag';
 import { fitUnits } from './fit';
 import styles from './Places.module.css';
@@ -416,13 +416,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   }, [move]);
   const count = gone.reduce((sum, { places: held }) => sum + held.length, 0);
   return (
-    <header
-      ref={row}
-      className={styles.row}
-      data-shell-region="topRow"
-      aria-label="Window"
-      onDoubleClick={frameless ? maximiseByDragRegion : undefined}
-    >
+    <header ref={row} className={styles.row} data-shell-region="topRow" aria-label="Window">
       {controls ? <div className={styles.controls} data-shell-part="safeArea" /> : null}
       <nav
         ref={nav}

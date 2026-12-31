@@ -136,6 +136,15 @@ describe('the window with its new frame', () => {
     expect(order()).toEqual(['us', 'us2']);
   });
 
+  it('gives the keyboard to the page of a tab that is pressed', async () => {
+    const { user } = await mount(TABS);
+    await user.click(place('prod-us'));
+    await user.click(screen.getAllByRole('tab')[1]);
+    await waitFor(() => {
+      expect(document.activeElement?.closest('[data-page-layer="shown"]')).not.toBeNull();
+    });
+  });
+
   it('counts the tabs that are drawn', async () => {
     const { user } = await mount(TABS);
     await user.click(place('prod-us'));

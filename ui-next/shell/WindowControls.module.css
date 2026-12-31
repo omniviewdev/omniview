@@ -21,6 +21,15 @@
   }
   /* stylelint-enable property-disallowed-list */
 
+  /* Where the row has them, over a dialog's scrim and under its frame. */
+  .controls[data-over] {
+    position: fixed;
+    z-index: -1;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    block-size: var(--ov-height-40);
+  }
+
   .button {
     display: inline-flex;
     flex: 0 0 46px;
@@ -57,6 +66,15 @@
     background-color: #c42b1c;
     /* stylelint-disable-next-line color-no-hex, declaration-property-value-allowed-list -- the white glyph on it */
     color: #fff;
+  }
+
+  /* High contrast paints these over, and a system's title bar shows there what the pointer is on, too. */
+  @media (forced-colors: active) {
+    .button:hover,
+    .button:active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 
   .glyph {

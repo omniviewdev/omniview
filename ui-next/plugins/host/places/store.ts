@@ -121,7 +121,9 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       }
 
       const { route } = tab.location;
-      const name = tab.face.context?.connection?.name;
+      const said = tab.face.context?.connection?.name;
+      // No letters: nobody has named it, which is no word of it until the host has said which there are.
+      const name = said === '' && connections?.getSnapshot().loaded === true ? undefined : said;
       const one = [areaConnectionOf(plugins.getSnapshot(), route), keys.get(area)].find(
         (known) => known !== undefined && connectionArea(known.plugin, known.key) === area,
       );

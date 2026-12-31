@@ -77,6 +77,14 @@ describe('the places of the row', () => {
     expect(said({ home: home([...seven, gone], {}, ['z']) }).row).toEqual(['z']);
   });
 
+  it('says of a connection that nobody can name that it has none', () => {
+    const { row: names, chosen } = said({
+      open: [{ ...opened('a'), name: undefined }],
+      here: area('a'),
+    });
+    expect([names, chosen]).toEqual([['Unnamed connection'], 'Unnamed connection']);
+  });
+
   it('puts a place that opens late in the spot that Home has for it', () => {
     const tree = home(seven, { Two: ['e', 'b'], One: ['a', 'd'] });
     const open = [opened('g'), opened('d'), opened('a'), opened('b')];
