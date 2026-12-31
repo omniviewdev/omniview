@@ -126,9 +126,10 @@ describe('the switcher', () => {
     expect(screen.getByText('No connections')).toBeVisible();
   });
 
-  it('gives the focus back on Escape', async () => {
+  it('is a dialog with a name, and gives the focus back on Escape', async () => {
     const { user, cell } = mount();
     await user.click(cell);
+    expect(screen.getByRole('dialog', { name: 'Connections' })).toBeVisible();
     expect(screen.getByRole('combobox')).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(cell).toHaveFocus();

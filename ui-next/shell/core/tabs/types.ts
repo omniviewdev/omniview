@@ -160,6 +160,8 @@ export type Description = {
   /** Where the page belongs, for the tab's tooltip and its short label (`TabContext`). Absent: the host says none. */
   readonly context?: TabContext | undefined;
   readonly scope?: Scope | undefined;
+  /** What the page is read over where that is no one connection: the names of all, said with the tab where another says its scope. */
+  readonly among?: string | undefined;
   /** The status bar's crumbs, root first; the last is the page itself (S61). Empty for a host page. */
   readonly path?: readonly CrumbInput[] | undefined;
   /** The plugin's qualifiers, most to least preferred: from them the model builds the qualifier of a tab that would read like another (TI1). */
@@ -255,6 +257,7 @@ export type Face = {
   readonly subject?: VisualSubject | undefined;
   /** Where the tab belongs (`TabContext`). */
   readonly context?: TabContext | undefined;
+  readonly among?: string | undefined;
   /** Whose the view is, where another plugin added it (`Description.mark`, `Description.note`). */
   readonly mark?: TabMark | undefined;
   readonly note?: string | undefined;

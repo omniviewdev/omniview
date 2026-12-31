@@ -130,6 +130,7 @@ describe('the rows at the top of the window', () => {
   it('draw a place of several connections with two tiles, and say how many of them are production', () => {
     const several: Place = {
       ...place('eu + 2 more'),
+      full: 'eu + us + lab',
       identity: undefined,
       several: {
         count: 3,
@@ -157,7 +158,7 @@ describe('the rows at the top of the window', () => {
     expect(cell.querySelectorAll('[data-ov-part="avatar"]')).toHaveLength(2);
     expect(
       screen.getByRole('button', {
-        name: /production\? 2 of 3, May be another system now, us: did not answer/,
+        name: /^Switch from eu \+ us \+ lab, production\? 2 of 3, May be another system now, us: did not answer/,
       }),
     ).toBeInTheDocument();
   });

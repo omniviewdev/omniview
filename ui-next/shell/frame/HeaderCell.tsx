@@ -136,7 +136,7 @@ export function HeaderCell({
       }}
       places={places}
       acts={waits ? [] : (picker?.actions ?? [])}
-      name={name}
+      name={waits ? name : (chosen?.full ?? name)}
       said={
         [
           environment?.word ?? word,

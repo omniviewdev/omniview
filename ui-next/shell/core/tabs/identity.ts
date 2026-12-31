@@ -195,7 +195,7 @@ function identityOf(
   const where =
     scope !== '' && parts.some((part) => part !== face.qualifier && part.includes(scope))
       ? parts
-      : [scope, ...parts];
+      : [face.among ?? scope, ...parts];
   const labels = face.path.map((crumb) => crumb.label).join(' › ');
   const path: Crumb[] = face.path.slice();
   const leaf = path.at(-1);
