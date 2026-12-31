@@ -22,7 +22,7 @@ const CONTROLS = {
   copy: '[data-dragging] { inline-size: 90px !important; min-inline-size: 0 !important; }',
 };
 CONTROLS['two-speeds'] =
-  '[data-slide="new"] { position: relative; inset-inline-start: var(--_late, 0px); transition: inset-inline-start 400ms linear; } [role="tablist"]:has(> :nth-child(3):last-child) + [data-slide="new"] { --_late: 9px; }';
+  '[data-slide="new"] { position: relative; inset-inline-start: var(--_late, 0px); transition: inset-inline-start 400ms linear; } [role="tablist"]:has(> :nth-child(3):last-child) + [data-slide="new"] { --_late: 40px; }';
 const control = process.env.NEGATIVE_CONTROL;
 if (control && !Object.hasOwn(CONTROLS, control)) throw new Error(`Unknown control ${control}`);
 const TAB = '[data-shell-part="tab"]';
