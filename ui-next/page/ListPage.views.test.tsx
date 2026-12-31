@@ -83,7 +83,9 @@ const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({
 
 const page = (
   definition: ListPageDefinition<Item>,
-  extra: Partial<Pick<ListPageProps<Item>, 'pluginLead' | 'memory' | 'onRowActivate'>> = {},
+  extra: Partial<
+    Pick<ListPageProps<Item>, 'pluginLead' | 'memory' | 'onDrawnRows' | 'onRowActivate'>
+  > = {},
   rows?: readonly Item[],
 ) => (
   <MenuHost>
@@ -172,6 +174,17 @@ describe('a list with groups', () => {
   });
 });
 
+it('lists a row with no group where the words of its group are no text', async () => {
+  const user = userEvent.setup();
+  const by = (row: Parameters<typeof groups.by>[0]) =>
+    row.name === 'beta'
+      ? { id: 'odd', label: { not: 'text' } as unknown as string }
+      : groups.by(row);
+  render(page({ ...base, groups: { ...groups, by } }));
+  await user.click(screen.getByRole('radio', { name: 'By family' }));
+  expect(screen.getByRole('cell', { name: 'beta' })).toBeDefined();
+});
+
 describe('a group that is folded', () => {
   it('opens for a search, whose matches it would hide, and is folded again after it', async () => {
     const user = userEvent.setup();
@@ -196,6 +209,16 @@ describe('a group that is folded', () => {
 });
 
 describe('a list with cards', () => {
+  it('goes on saying which rows are on screen when the table takes the place of the cards', async () => {
+    const user = userEvent.setup();
+    const drawn = vi.fn();
+    render(page({ ...base, cards }, { onDrawnRows: drawn }));
+    await user.click(screen.getByRole('radio', { name: 'Table' }));
+    expect(drawn.mock.lastCall![0]).toHaveLength(4);
+    await user.click(screen.getByRole('radio', { name: 'Cards' }));
+    expect(drawn.mock.lastCall![0]).toHaveLength(4);
+  });
+
   it('draws cards first, from the sorted and searched rows, with the row menu, and the table on choosing', async () => {
     const user = userEvent.setup();
     render(page({ ...base, cards }));

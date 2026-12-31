@@ -119,7 +119,7 @@ type Entry =
       readonly seen?: true;
     };
 
-/** It is the window's and not the page's: a person who leaves and comes back finds a run that goes on, or one whose end nobody knows, as it was. It holds nothing that an action answered. */
+/** It is the window's and not the page's: a person who leaves and comes back finds a run that goes on, or one whose end nobody knows, as it was. It ends with the window: after a reload or a restart nothing is held, and only the Activity still says so. It holds nothing that an action answered. */
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 
@@ -203,7 +203,7 @@ type Shown = { readonly key: string; readonly now: ActionRunState };
 
 /**
  * One action of the page's own plugin on one thing or one type, sent once: no second run while one goes on, an outcome in words, and an outcome that nobody knows kept apart from a failure. A run whose end is unknown is
- * `held` until the thing was read after it, also when the person leaves the page and comes back. Read the thing again after any answer but `declined`.
+ * `held` until the thing was read after it, also when the person leaves the page and comes back, but not after a reload of the window or a restart. Read the thing again after any answer but `declined`.
  *
  * It asks nothing itself: the host asks the person where it must (see `runAction`).
  */

@@ -70,7 +70,7 @@ func TestCreateKilledBeforeAndAfterTheSend(t *testing.T) {
 		call := r.call(pressOne, "db-1")
 		go func() { answered <- r.create(call) }()
 		<-working.reached
-		r.clock.advance(5 * time.Second)
+		r.passes(5 * time.Second)
 		run := (<-answered).Run
 		require.NotNil(t, run)
 		require.True(t, run.Open)
@@ -432,7 +432,7 @@ func TestASlowMutateEnds(t *testing.T) {
 	call := r.call(pressOne, "db-1")
 	go func() { answered <- r.made(call) }()
 	<-working.reached
-	r.clock.advance(5 * time.Second)
+	r.passes(5 * time.Second)
 	run := <-answered
 	require.Equal(t, "Creating db-1, 5 s", run.Words)
 	r.clock.advance(10*time.Minute - 6*time.Second)
@@ -489,7 +489,7 @@ func TestActivitySaysWhatTheRunSays(t *testing.T) {
 		call := r.call(pressOne, "db-1")
 		go func() { answered <- r.made(call) }()
 		<-working.reached
-		r.clock.advance(5 * time.Second)
+		r.passes(5 * time.Second)
 		run := <-answered
 		row, ok := r.row(run.ID)
 		require.True(t, ok)

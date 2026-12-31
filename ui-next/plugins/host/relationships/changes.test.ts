@@ -55,6 +55,44 @@ const on = (type: string): Partial<Record> => ({
 });
 
 describe('the end of what a person changed', () => {
+  it('lists the types that the members of a batch wrote, and all of them only where one does not say', () => {
+    const batch = run('batch', 'succeeded', { action: undefined, batchSize: 2 });
+    const member = (id: string, state: State, over: Partial<Record>) =>
+      run(id, state, { batchChild: true, parentId: 'batch', ...over });
+    const known = follow([]);
+    known.say(
+      batch,
+      member('1', 'succeeded', on('records')),
+      member('2', 'unknown', on('zones')),
+      member('3', 'failed', on('checks')),
+    );
+    expect(known.heard.mock.calls).toEqual([
+      [
+        {
+          pluginID: 'acme',
+          route: { connection: 'north' },
+          types: ['records', 'zones'],
+          written: true,
+        },
+      ],
+    ]);
+
+    const late = follow([]);
+    late.say(batch, member('1', 'succeeded', on('records')), member('2', 'running', on('zones')));
+    late.say(batch, member('1', 'succeeded', on('records')), member('2', 'succeeded', on('zones')));
+    late.say(batch, member('1', 'succeeded', on('records')), member('2', 'succeeded', on('zones')));
+    expect(late.heard.mock.calls.map((call: readonly unknown[]) => call[0])).toEqual([
+      { pluginID: 'acme', route: { connection: 'north' }, types: ['records'], written: true },
+      { pluginID: 'acme', route: { connection: 'north' }, types: ['zones'], written: true },
+    ]);
+
+    const unsaid = follow([]);
+    unsaid.say(batch, member('1', 'succeeded', on('records')), member('2', 'succeeded', {}));
+    expect(unsaid.heard.mock.calls).toEqual([
+      [{ pluginID: 'acme', route: { connection: 'north' }, written: true }],
+    ]);
+  });
+
   it('has the connection list the types that were written, in one request for each connection', () => {
     const { heard, say } = follow([]);
     say(

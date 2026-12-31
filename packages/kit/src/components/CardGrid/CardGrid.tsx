@@ -1,3 +1,4 @@
+import { toldLast } from '../../shared/toldLast';
 import { memo, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import styles from './CardGrid.module.css';
@@ -157,7 +158,13 @@ function useDrawnItems(tell: ((keys: readonly string[]) => void) | undefined): D
       owed.current = true;
       queueMicrotask(() => {
         owed.current = false;
-        latest.current?.([...keys.current]);
+        const told = latest.current;
+        if (told === undefined || (keys.current.size === 0 && toldLast.get(told) !== keys)) {
+          return;
+        }
+
+        toldLast.set(told, keys);
+        told([...keys.current]);
       });
     }
   }, []);

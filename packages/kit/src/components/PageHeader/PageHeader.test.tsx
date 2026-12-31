@@ -389,10 +389,17 @@ describe('PageHeader, the identity line (design 12 PH3, FS1)', () => {
   });
 
   it('is the 28 px line, never plain, as soon as it holds a state or a fact', () => {
-    const { container } = render(header({ state: { role: 'healthy', label: 'Ready' } }));
-    expect(
-      container.querySelector<HTMLElement>('[data-ov-meta]')!.hasAttribute('data-ov-line'),
-    ).toBe(false);
+    // A page that loads has facts alone, and its state comes with the object: the line is the same one, so that nothing moves.
+    for (const props of [
+      { state: { role: 'healthy', label: 'Ready' } },
+      { facts: [{ text: 'east' }] },
+    ] as const) {
+      const { container, unmount } = render(header(props));
+      expect(
+        container.querySelector<HTMLElement>('[data-ov-meta]')!.hasAttribute('data-ov-line'),
+      ).toBe(false);
+      unmount();
+    }
   });
 });
 
@@ -2547,22 +2554,5 @@ describe('PageHeader linked facts that change and that do not fit', () => {
     const long = (text: string) =>
       screen.getByText(text).closest('[data-ov-fact]')?.hasAttribute('data-ov-long');
     expect([long('eu'), long('production')]).toEqual([false, true]);
-  });
-
-  it('stands words alone close under the title, and a line with a chip or a Copy button as before', () => {
-    const lineOf = (props: Partial<Parameters<typeof PageHeader>[0]>) => {
-      const { container, unmount } = render(<PageHeader title="alpha" {...props} />);
-      const line = container.querySelector('[data-ov-meta]')?.getAttribute('data-ov-line');
-      unmount();
-      return line;
-    };
-
-    expect(lineOf({ facts: [{ text: 'east' }] })).toBe('text');
-    expect(
-      lineOf({ facts: [{ text: 'east' }], state: { role: 'running', label: 'Up' } }),
-    ).toBeNull();
-    expect(
-      lineOf({ facts: [{ text: 'east', copy: { label: 'Copy', onCopy: () => undefined } }] }),
-    ).toBeNull();
   });
 });

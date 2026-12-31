@@ -122,11 +122,6 @@
     margin-block-start: 0;
   }
 
-  /* Centred on what is drawn, where the second line holds words alone. */
-  .row[data-ov-tile='tall']:has(> .meta[data-ov-line='text']) > [data-ov-header-tile] {
-    margin-block-end: var(--ov-spacing-8);
-  }
-
   .row[data-ov-slot-row] > [data-ov-header-tile] {
     margin-inline-end: var(--ov-spacing-12);
   }
@@ -177,16 +172,6 @@
   /* A line with no state chip, no Copy button and no operation slot (a flow's step line) is plain text: 16 px. */
   .meta[data-ov-line='plain'] {
     min-height: var(--ov-lh-16);
-  }
-
-  /* Words alone stand at the top of the line, 4 px under the title as in the mock, and not in the middle of the room that it keeps for a chip or an operation: the line is as tall as ever, so that
-     nothing below moves when one comes. */
-  .meta[data-ov-line='text'] {
-    align-items: start;
-  }
-
-  .meta[data-ov-line='text'] > .facts {
-    min-height: var(--ov-lh-20);
   }
 
   .row[data-ov-tile] .meta {

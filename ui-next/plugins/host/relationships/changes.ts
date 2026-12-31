@@ -27,11 +27,22 @@ export function relistAfterChanges(
     const written = new Map<string, { pluginID: string; connection: string; types: string[] }>();
     const whole = new Set<string>();
     const now = records.getSnapshot();
-    const changedBatches = new Set(
-      now.flatMap(({ batchChild, parentId, task }) =>
-        batchChild === true && parentId !== undefined && mayHaveChanged(task) ? [parentId] : [],
-      ),
-    );
+    // The types that the members of a batch wrote, by the batch, which says none itself.
+    const changedBatches = new Map<string, Array<string | undefined>>();
+    for (const member of now) {
+      if (
+        member.batchChild === true &&
+        member.parentId !== undefined &&
+        mayHaveChanged(member.task)
+      ) {
+        const types = changedBatches.get(member.parentId) ?? [];
+        changedBatches.set(member.parentId, types);
+        types.push(typeOf(member));
+      }
+    }
+
+    // A batch can end while a member still runs: the end of that one is told on its own.
+    const toldBefore = new Set(told);
     for (const record of now) {
       const { id, task, action, actor, batchSize, batchChild, createdAt } = record;
       const { pluginID, connectionID } = record.lender ?? record.source;
@@ -45,7 +56,8 @@ export function relistAfterChanges(
           ? batchSize !== undefined
           : action.effect === 'write' || action.effect === 'destructive') &&
         actor?.kind === 'you' &&
-        batchChild !== true &&
+        (batchChild !== true ||
+          (record.parentId !== undefined && toldBefore.has(record.parentId) && going.has(id))) &&
         pluginID !== undefined &&
         connectionID !== undefined
       ) {
@@ -53,11 +65,12 @@ export function relistAfterChanges(
         const key = JSON.stringify([pluginID, connectionID]);
         const held = written.get(key) ?? { pluginID, connection: connectionID, types: [] };
         written.set(key, held);
-        const type = record.source.resource?.reference.address.type ?? record.typeTarget?.type;
-        if (type === undefined) {
-          whole.add(key);
-        } else if (!held.types.includes(type)) {
-          held.types.push(type);
+        for (const type of changedBatches.get(id) ?? [typeOf(record)]) {
+          if (type === undefined) {
+            whole.add(key);
+          } else if (!held.types.includes(type)) {
+            held.types.push(type);
+          }
         }
       }
     }
@@ -76,6 +89,9 @@ export function relistAfterChanges(
     }
   });
 }
+
+const typeOf = (record: ActivityRecordLike): string | undefined =>
+  record.source.resource?.reference.address.type ?? record.typeTarget?.type;
 
 const mayHaveChanged = (task: ActivityRecordLike['task']): boolean =>
   task?.state === 'succeeded' || task?.state === 'unknown';

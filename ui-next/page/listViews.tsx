@@ -92,7 +92,11 @@ function gather<TRow>(
       }
     }
 
-    if (typeof group?.id !== 'string') {
+    if (
+      typeof group?.id !== 'string' ||
+      typeof group.label !== 'string' ||
+      (group.detail !== undefined && typeof group.detail !== 'string')
+    ) {
       loose.push(row);
       continue;
     }

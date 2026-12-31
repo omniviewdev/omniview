@@ -171,7 +171,7 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 	}
 	var request resourcev2.ActionRequest
 	if err := decodeRun(ctx, "resource.Action", pluginID, lane, encoded, &request); err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, true)
 	}
 	if err := requirePageRequest(lane, request); err != nil {
 		return RunResult{}, classifyRunError(err, true)
