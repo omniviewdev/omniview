@@ -10,7 +10,7 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// connectionLife is what happens to a connection from its start to its end, with the credentials it runs on and its metadata.
+// connectionLife is what happens to a connection from its start to its end, with the credentials it runs on.
 // Every start, stop, listing and profile change goes through one gate (connection_calls.go).
 //
 // Where to look: starts, stops and states are in controller.go, lists in connection_change.go, profiles in connection_profiles.go,
@@ -20,6 +20,7 @@ type connectionLife struct {
 	generations            *generations
 	connectionBook         *connectionBook
 	connectionTargets      *connectionTargets
+	connectionMetadata     *connectionMetadata
 	viewOwners             *viewOwners
 	inventorySubscriptions *inventorySubscriptions
 	logger                 logging.Logger
@@ -80,18 +81,12 @@ type connectionLife struct {
 	autoConnectAttempts map[string]string
 	// backgroundWork is the work that the host started by itself. A quit ends it (background.go).
 	backgroundWork ownedWork
-	// lastKnownMetadata is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a leaf lock:
-	// take it after pluginsMu and a profile lock, never before them. Call nothing else of the host while holding it.
-	lastKnownMetadata *lastKnownMetadata
 }
 
 // connectionCatalogs is what connectionLife needs of the catalogs of a connection, and of its route: the way on which the host reads it.
 type connectionCatalogs interface {
 	// admitConnectionCatalog reads the catalog of a connection that has just answered, and refuses a connection that does not serve one.
 	admitConnectionCatalog(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (catalogAdmission, resourcev2.Catalog, error)
-	// recheckCatalog reads the catalog of a connection again if a window holds it, and stops when life, the context of the plugin's process,
-	// ends. It can wait, so call it on a goroutine of its own.
-	recheckCatalog(life context.Context, pluginID, connectionID string)
 	// fenceStoppedRoute retires the route of a connection that is about to stop, and lets nothing read it until the returned function is called.
 	// With admitted it refuses if another process of the plugin has taken over. releaseProfiles, if not nil, is called before the disk is written.
 	// Call it without pluginsMu.

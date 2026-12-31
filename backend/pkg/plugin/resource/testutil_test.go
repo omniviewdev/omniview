@@ -687,6 +687,7 @@ func logTo(ctrl *controller, logger logging.Logger) {
 	ctrl.identities.names.logger = logger
 	ctrl.identities.looks.logger = logger
 	ctrl.connectionTargets.logger = logger
+	ctrl.connectionMetadata.logger = logger
 	ctrl.connectionLife.logger = logger
 	ctrl.lastKnownMetadata.logger = logger
 }

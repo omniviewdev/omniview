@@ -13,8 +13,9 @@ func resourceModules() moduleRules {
 			{name: "connectionBook", methods: 70, fields: 23},
 			// 2 methods and 1 field more than #2760: the last answered move that a create is held to, and whether it is on the disk.
 			{name: "connectionTargets", methods: 35, fields: 24},
-			// 67 methods and 5 fields more than #2768, besides tellRuns: what starts, stops, checks and lists connections, and changes their profiles.
-			{name: "connectionLife", methods: 153, fields: 30},
+			{name: "connectionMetadata", methods: 12, fields: 5},
+			// 55 methods and 5 fields more than #2768, besides tellRuns: what starts, stops, checks and lists connections, and changes their profiles.
+			{name: "connectionLife", methods: 141, fields: 30},
 			// The creates that are followed: new with its first create, so nothing of the root moved.
 			{name: "createRuns", methods: 14, fields: 9},
 		},
@@ -25,7 +26,7 @@ func resourceModules() moduleRules {
 			"CredentialSources":   4,
 			"EventEmitter":        1,
 			"ResourceProvider":    1,
-			"connectionCatalogs":  7,
+			"connectionCatalogs":  6,
 			"connectionChecks":    3,
 			"connectionHistory":   2,
 			"connectionRecording": 4,
@@ -39,7 +40,6 @@ func resourceModules() moduleRules {
 		assertions: map[string]int{
 			"connectionLife.CancelStart":                  1,
 			"connectionLife.StandingFailure":              1,
-			"connectionLife.connectionMetadata":           1,
 			"connectionLife.connectionProfileSource":      1,
 			"connectionLife.credentialStops":              1,
 			"connectionLife.endExpected":                  1,
@@ -52,9 +52,10 @@ func resourceModules() moduleRules {
 			"connectionLife.pressExpected":                1,
 			"connectionLife.startConnection":              1,
 			"connectionLife.startForAgent":                1,
-			"connectionLife.startMetadata":                1,
 			"connectionLife.startWaitsForLogin":           1,
 			"connectionLife.tellEndedClients":             1,
+			"connectionMetadata.readMetadata":             1,
+			"connectionMetadata.startMetadata":            1,
 			// Each asks a plugin for a part of the SDK that it can lack.
 			"createRuns.FindNamed":                    1,
 			"createRuns.LookAtRun":                    1,

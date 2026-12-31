@@ -76,10 +76,18 @@ func (c *controller) joinModules(boundary *invocation.Boundary) {
 		onStopped:            nil,
 		isGiven:              nil,
 	}
+	c.connectionMetadata = connectionMetadata{
+		generations:       &c.generations,
+		connectionBook:    &c.connectionBook,
+		logger:            c.logger,
+		recheckCatalog:    c.recheckCatalog,
+		lastKnownMetadata: newLastKnownMetadata(c.logger, store),
+	}
 	c.connectionLife = connectionLife{
 		generations:            &c.generations,
 		connectionBook:         &c.connectionBook,
 		connectionTargets:      &c.connectionTargets,
+		connectionMetadata:     &c.connectionMetadata,
 		viewOwners:             &c.viewOwners,
 		inventorySubscriptions: &c.inventorySubscriptions,
 		logger:                 c.logger,
@@ -110,7 +118,6 @@ func (c *controller) joinModules(boundary *invocation.Boundary) {
 		autoConnectMu:          sync.Mutex{},
 		autoConnectAttempts:    make(map[string]string),
 		backgroundWork:         ownedWork{mu: sync.Mutex{}, running: sync.WaitGroup{}, ctx: nil, cancel: nil, closed: false},
-		lastKnownMetadata:      newLastKnownMetadata(c.logger, store),
 	}
 	c.creates = createRuns{
 		generations: &c.generations,
