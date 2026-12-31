@@ -721,3 +721,81 @@ func TestALineIsNotDrawnFromAnAccountHeardBeforeTheCreate(t *testing.T) {
 	second := r.made(r.call(pressTwo, "db-2"))
 	require.Contains(t, r.run(second.ID).Can, "look")
 }
+
+// secretsOfACreate are the values of withSecrets that only the host's own rule of names and shapes finds.
+func secretsOfACreate() map[string]string {
+	return map[string]string{"token by its shape": "ghp_0123456789abcdefghijklmnopqrstuvwxyz", "nested by its name": "correct-horse-battery"}
+}
+
+func withSecrets(call createCall) {
+	object := call["object"].(resourcev2.Value) //nolint:errcheck // The rig puts it there.
+	object.Map["region"], object.Map["note"] = text("eu-north-1"), text(secretsOfACreate()["token by its shape"])
+	object.Map["login"] = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"user": text("admin-user"), "password": text(secretsOfACreate()["nested by its name"])}}
+}
+
+func questionRows(r *createRig) map[string]string {
+	rows := map[string]string{}
+	for _, change := range r.question().Context.Changes {
+		rows[change.Path] = change.After
+	}
+	return rows
+}
+
+// Most plugins resolve no schema. Nothing is marked then, and the host's own rule says what may be secret.
+func TestTheQuestionOfAPluginWithoutSchemasShowsWhatIsNoSecret(t *testing.T) {
+	bothLanes := map[string][]func(*createPlug){"mutate": nil, "write": {byWrites}}
+	for lane, with := range bothLanes {
+		t.Run(lane, func(t *testing.T) {
+			r := newCreateRig(t, append(with, func(p *createPlug) { p.schemas = schemasNotResolved })...)
+			r.made(r.call(pressOne, "db-1", withSecrets))
+			rows := questionRows(r)
+			require.Equal(t, `"large-size"`, rows["/size"])
+			require.Equal(t, `"eu-north-1"`, rows["/region"])
+			require.Equal(t, `"admin-user"`, rows["/login/user"])
+			for _, path := range []string{"/password", "/note", "/login/password"} {
+				require.Contains(t, rows, path)
+				require.Empty(t, rows[path], path)
+			}
+			shown, err := json.Marshal(r.question())
+			require.NoError(t, err)
+			for name, secret := range secretsOfACreate() {
+				require.NotContains(t, string(shown), secret, name)
+			}
+			require.NotContains(t, string(shown), createSecret)
+		})
+	}
+}
+
+func TestTheQuestionOfAPluginWhoseSchemaCannotBeReadHidesAll(t *testing.T) {
+	r := newCreateRig(t, func(p *createPlug) { p.schemas = schemasFail })
+	r.made(r.call(pressOne, "db-1", withSecrets))
+	rows := questionRows(r)
+	require.Contains(t, rows, "/size")
+	for path, shown := range rows {
+		require.Empty(t, shown, path)
+	}
+}
+
+// What the question hid is in no file of the run, and in no name that the server gave.
+func TestNothingThatTheQuestionHidIsKeptWithoutASchema(t *testing.T) {
+	for name, secret := range secretsOfACreate() {
+		t.Run(name, func(t *testing.T) {
+			r := newCreateRig(t, byWrites, func(p *createPlug) { p.schemas, p.facts.Naming = schemasNotResolved, resourcev2.NamedByBackend })
+			facts := resourcev2.RunFacts{Warnings: []string{"It got " + secret + "."}, Objects: []resourcev2.RunObject{{Label: "Login " + secret, Change: "created"}}}
+			r.observes(reports(goesOn(resourcev2.RunStatus{AgainMS: 3_600_000, Waits: []string{"for " + secret}, RunFacts: facts})))
+			run := r.made(r.call(pressOne, "", withSecrets))
+			r.do(run.ID, "check")
+			f := r.file(run.ID)
+			require.Len(t, f.Objects, 1, "the object is kept, without its text")
+			for _, raw := range r.saved() {
+				require.NotContains(t, raw, secret)
+			}
+			r.madeAs("made-of-" + secret)
+			named := r.made(r.call(pressTwo, "", withSecrets))
+			require.Empty(t, r.file(named.ID).Named)
+			r.madeAs("large-size-41")
+			shown := r.made(r.call("press-cccccccccccccccccccccccc", "", withSecrets))
+			require.Equal(t, "large-size-41", r.file(shown.ID).Named, "the question showed what it is made of")
+		})
+	}
+}

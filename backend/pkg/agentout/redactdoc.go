@@ -56,12 +56,7 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 			depth--
 		}
 		if doc[i] == '{' && !declarations && depth <= maxPairDepth {
-			if from, to := pairValue(doc, i); to != 0 {
-				if pairs == nil {
-					pairs = map[int]int{}
-				}
-				pairs[from] = to
-			}
+			pairs = pairValues(doc, i, pairs)
 		}
 		if doc[i] != '"' {
 			i++
@@ -107,8 +102,16 @@ func redactDocument(doc []byte, declarations, nested bool, identifies func(membe
 // name does not hide it.
 func CredentialKey(name string) bool { return SecretKey(strings.Map(dropFormat, clean(name))) }
 
-// NamesPairValue says that a text, held by the member "name" or "key" of an object, names a credential, so that the
-// member "value" beside it holds one, as in an entry of a list of settings: {"name": "DB_PASSWORD", "value": "x"}.
+// PairLabel says that a member of an object is the label of a pair: its name or its key.
+func PairLabel(member string) bool {
+	return strings.EqualFold(member, "name") || strings.EqualFold(member, "key")
+}
+
+// PairValue says that a member of an object is the value of a pair: see [PairLabel].
+func PairValue(member string) bool { return strings.EqualFold(member, "value") }
+
+// NamesPairValue says that a text, held by the label of a pair (see [PairLabel]), names a credential, so that the
+// value beside it holds one, as in an entry of a list of settings: {"name": "DB_PASSWORD", "value": "x"}.
 func NamesPairValue(label string) bool {
 	lower := strings.ToLower(label)
 	return CredentialKey(label) || strings.Contains(lower, "passphrase") || strings.Contains(lower, "pwd")
@@ -155,10 +158,11 @@ func itemAfter(doc []byte, end int) int {
 	return at
 }
 
-// pairValue is where the member "value" of the object that opens at start stands, when its "name" or its "key" says
-// that it holds a credential; 0 and 0 otherwise.
-func pairValue(doc []byte, start int) (int, int) {
-	from, to, named := 0, 0, false
+// pairValues adds to pairs where the value of the object that opens at start stands, and where it ends, when its label
+// says that it holds a credential (see [PairLabel]). An object can write its value in more than one way: each is added.
+func pairValues(doc []byte, start int, pairs map[int]int) map[int]int {
+	var room [2][2]int
+	values, named := room[:0], false
 	for i := skipSpace(doc, start+1); i < len(doc) && doc[i] == '"'; {
 		end, key := readString(doc, i)
 		at, isKey := valueStart(doc, end)
@@ -166,10 +170,10 @@ func pairValue(doc []byte, start int) (int, int) {
 			break
 		}
 		after := valueEnd(doc, at)
-		switch key {
-		case "value":
-			from, to = at, after
-		case "name", "key":
+		switch {
+		case PairValue(key):
+			values = append(values, [2]int{at, after})
+		case PairLabel(key):
 			named = named || NamesPairValue(pairLabel(doc, at))
 		}
 		if i = skipSpace(doc, after); i < len(doc) && doc[i] == ',' {
@@ -177,9 +181,15 @@ func pairValue(doc []byte, start int) (int, int) {
 		}
 	}
 	if !named {
-		return 0, 0
+		return pairs
 	}
-	return from, to
+	for _, value := range values {
+		if pairs == nil {
+			pairs = map[int]int{}
+		}
+		pairs[value[0]] = value[1]
+	}
+	return pairs
 }
 
 // pairLabel is the text of the value that starts at at: a string, or a tagged value that holds one.
