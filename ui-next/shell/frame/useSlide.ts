@@ -303,7 +303,7 @@ export function useSlide(
         before.current.at = measure.current();
       }
     };
-    // Its first word comes before the first draw.
+    // Its first word comes with the first draw, or a frame after it.
     const observer = new ResizeObserver(() => {
       slide.current(true);
       shown.current = true;
