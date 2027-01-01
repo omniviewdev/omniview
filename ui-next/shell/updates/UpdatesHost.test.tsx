@@ -1,28 +1,37 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ChromeItemsProvider, useChromeItems } from '../chrome/hostItems';
+import type { BarFace } from '../chrome/itemFace';
 import { makeNotices, manualClock } from '../core/notices/testing';
 import { installDialog } from '../palette/testing';
-import { createUpdates } from './store';
+import { updatesItem } from './item';
+import { createUpdates, type Updates } from './store';
 import { available, fakeHost, gadgetUpdate, type FakeHost } from './testing';
 import { IDENTIFY_RETRY_MS, UpdatesHost } from './UpdatesHost';
 
 beforeAll(installDialog);
 afterEach(cleanup);
 
-function Items() {
-  const store = useChromeItems()!;
-  const items = useSyncExternalStore(store.subscribe, () => store.items('status-bar'));
+/** What the window's bar is told of the item, with none of the bar's own timing: `PluginHost.updates.test.tsx` has the real one. */
+function Items({ updates }: { readonly updates: Updates }) {
+  const [{ watch, run }] = useState(() => updatesItem(updates));
+  const [face, setFace] = useState<BarFace<'status-bar'> | null>(null);
+  useEffect(() => {
+    const watching = new AbortController();
+    watch(setFace, watching);
+    return () => {
+      watching.abort();
+    };
+  }, [watch]);
   return (
     <ul aria-label="Status bar">
-      {items.map((item) => (
-        <li key={item.id}>
-          <button type="button" onClick={item.press?.kind === 'press' ? item.press.run : undefined}>
-            {'text' in item.face ? item.face.text : undefined}
+      {face === null ? null : (
+        <li>
+          <button type="button" onClick={run}>
+            {face.text}
           </button>
         </li>
-      ))}
+      )}
     </ul>
   );
 }
@@ -33,15 +42,15 @@ const no = () => false;
 function mount(host: FakeHost, isMain: () => Promise<boolean> | boolean = yes) {
   const updates = createUpdates(host.client);
   render(
-    <ChromeItemsProvider>
-      <Items />
+    <>
+      <Items updates={updates} />
       <UpdatesHost
         updates={updates}
         isMain={isMain}
         notices={makeNotices({}, manualClock()).store}
         onReview={vi.fn()}
       />
-    </ChromeItemsProvider>,
+    </>,
   );
   return updates;
 }

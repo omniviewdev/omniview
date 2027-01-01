@@ -22,6 +22,7 @@ import {
 import { createChromeFacts } from './chromeFacts';
 import type { HostItemStore } from '../../../shell/chrome/hostItems';
 import type { ItemPlacement } from '../../../shell/chrome/itemFace';
+import { hostOfferOf } from './hostOffers';
 import { createItemController, type ChromeNavigation, type ItemController } from './items';
 import { hasItems, pointOf } from './points';
 import type { ChromeSources } from './useChromeBindings';
@@ -66,9 +67,8 @@ function choicesOf(
       return kept.choices;
     }
 
-    const hints = new Map(
-      authority.point(point).map((binding) => [binding.offer, hintOf(binding.declaration)]),
-    );
+    const bindings = authority.point(point);
+    const hints = new Map(bindings.map((binding) => [binding.offer, hintOf(binding.declaration)]));
     const entries = catalogue.points.find((candidate) => candidate.point === point)?.entries ?? [];
     const rows: Array<Ranked & { readonly header: string }> = [
       ...entries
@@ -77,6 +77,14 @@ function choicesOf(
           id: entry.offer,
           hint: hints.get(entry.offer) ?? OFFER_ORDER.default,
           header: entry.label,
+        })),
+      // The catalogue is of what plugins add.
+      ...bindings
+        .filter((binding) => hostOfferOf(binding) !== undefined)
+        .map(({ offer, declaration }) => ({
+          id: offer,
+          hint: hintOf(declaration),
+          header: declaration.label,
         })),
       ...specs.map((spec) => ({
         id: spec.id,

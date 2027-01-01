@@ -195,6 +195,7 @@ import { hostModalOpen } from '../../shell/consent/ConsentPrompt';
 import { UpdatesContext } from '../../shell/updates/context';
 import { createUpdates, type Updates } from '../../shell/updates/store';
 import type { UpdateClient } from '../../shell/updates/types';
+import { updatesItem } from '../../shell/updates/item';
 import { UpdatesHost } from '../../shell/updates/UpdatesHost';
 import { WhatsNewHost } from '../../shell/whats-new/WhatsNewHost';
 import type { SeenSlot } from '../../shell/whats-new/seen';
@@ -426,6 +427,7 @@ import { NoTabs } from './pages/NoTabs';
 import { runOnScreen, type OnScreen } from './pages/runOnScreen';
 import { contributorName, createHostNotices, type HostNotices } from './notices/notices';
 import type { HostValue } from '../../shell/settings/hostValue';
+import { offerBars } from './placements/hostOffers';
 import { useChromeBindings } from './placements/useChromeBindings';
 import { useChromeItems } from '../../shell/chrome/hostItems';
 import {
@@ -5752,6 +5754,14 @@ export function PluginHost({
     updateClient === undefined
       ? undefined
       : createUpdates(updateClient, { modalOpen: hostModalOpen }),
+  );
+  // What the window offers to its own bars.
+  useEffect(
+    () =>
+      authority === null || updates === undefined
+        ? undefined
+        : offerBars(authority, { status: { updates: updatesItem(updates) } }),
+    [authority, updates],
   );
   // Only the main window of the app owns the update dialog and its notices; a browser has one window.
   const isMainWindow = useCallback(

@@ -1,60 +1,12 @@
-import { lazy, Suspense, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react';
 import type { NoticesStore } from '../../shell';
-import { useHostBarItem, type HostBarSpec } from '../chrome/hostItems';
 import type { Updates } from './store';
 import type { PluginUpdate } from './types';
-import { channelName, percentOf, restartLabel } from './words';
 
 // Loaded when it is first opened: it is not part of a window's first frame.
 const UpdatesDialog = lazy(async () => ({
   default: (await import('./UpdatesDialog')).UpdatesDialog,
 }));
-
-/** The status bar's item: absent unless there is an app update to tell of, or the plugins are being updated, which goes on with the dialog closed. */
-function useStatusItem(updates: Updates): void {
-  const { status, progress, updating } = useSyncExternalStore(
-    updates.subscribe,
-    updates.getSnapshot,
-  );
-  const state = status?.state;
-  // A download that failed by itself leaves the update there to be taken.
-  const offered = state === 'available' || (state === 'error' && status?.availableVersion !== '');
-  const percent = percentOf(progress);
-  const what =
-    status === undefined || status.switchTarget === ''
-      ? 'update'
-      : channelName(status.switchTarget);
-  const downloading =
-    percent === 'indeterminate' ? `Downloading ${what}` : `Downloading ${what} ${percent}%`;
-  const word = updating
-    ? 'Updating plugins'
-    : offered
-      ? 'Update available'
-      : status?.state === 'ready'
-        ? restartLabel(status)
-        : state === 'downloading'
-          ? downloading
-          : undefined;
-  const spec = useMemo(
-    (): HostBarSpec | undefined =>
-      word === undefined
-        ? undefined
-        : {
-            id: 'host/updates',
-            point: 'status-bar',
-            label: 'Software update',
-            face: { icon: 'download', text: word, tip: 'Open Software update' },
-            press: {
-              kind: 'press',
-              run: () => {
-                updates.request();
-              },
-            },
-          },
-    [updates, word],
-  );
-  useHostBarItem(spec);
-}
 
 export type UpdatesHostProps = {
   readonly updates: Updates;
@@ -81,7 +33,6 @@ async function identify(isMain: UpdatesHostProps['isMain']): Promise<boolean> {
 }
 
 export function UpdatesHost({ updates, isMain, notices, onReview }: UpdatesHostProps) {
-  useStatusItem(updates);
   useEffect(() => {
     const main = identify(isMain);
     let stopNotices: (() => void) | undefined;

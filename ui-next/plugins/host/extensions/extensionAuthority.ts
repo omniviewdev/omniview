@@ -474,7 +474,7 @@ export class ExtensionAuthority {
   readonly #slotWatchers = new Set<() => void>();
   #slotsScheduled = false;
 
-  /** A window that reads the switches from the host asks to `awaitSwitches`: until `setSwitches` is first told, no row of any point is made, so that nothing a person turned off is drawn for the moment the host takes to say so. */
+  /** A window that reads the switches from the host asks to `awaitSwitches`: until `setSwitches` is first told, no row of a plugin's offer is made, so that nothing a person turned off is drawn for the moment the host takes to say so. */
   constructor(options: { readonly awaitSwitches?: boolean } = {}) {
     if (options.awaitSwitches === true) {
       this.#switches = undefined;
@@ -605,6 +605,29 @@ export class ExtensionAuthority {
     this.#clear(false);
   }
 
+  /** What the window itself offers now, at the points of the host (`placements/hostOffers.ts`). All of it, each time: what is not given is withdrawn, and an edge that is given again keeps its row and what runs for it. */
+  setHostEdges(edges: readonly PreparedEdge[]): void {
+    const source = this.#sources.get(HOST_OWNER);
+    if (this.#disposed || source?.prepared === undefined) {
+      return;
+    }
+
+    const before = source.prepared;
+    const prepared = { ...before, edges };
+    source.prepared = prepared;
+    const dirty = new Set<string>();
+    this.#unindex(
+      before.edges.filter((edge) => !edges.includes(edge)),
+      dirty,
+    );
+    this.#enter(
+      source,
+      edges.filter((edge) => !before.edges.includes(edge)),
+      dirty,
+    );
+    this.#refresh(dirty);
+  }
+
   /** The host began to install another build of a plugin or to start a crashed one again, or the window has read the list that says how that ended. */
   setUpdating(id: string, updating: boolean | 'restarting'): void {
     const next = updating === false ? undefined : updating === 'restarting' ? updating : 'updating';
@@ -638,9 +661,9 @@ export class ExtensionAuthority {
   }
 
   /**
-   * What a person turned off. An offer that is off, and every offer while all of them are, is no row of its point: what was bound to it is withdrawn as a retired generation's is (its demands abort, a placement stops showing it, a view mounted from it is unavailable), and
+   * What a person turned off, of what plugins offer: no switch is for what the window itself offers. An offer that is off, and every offer while all of them are, is no row of its point: what was bound to it is withdrawn as a retired generation's is (its demands abort, a placement stops showing it, a view mounted from it is unavailable), and
    * turning it on again brings it back as installing it would, with no reload of the window. The sources, the declared points and the owner's placements stay, so that the catalogue says what is off and the owner's own page is as it was.
-   * A window that waits for the switches (`awaitSwitches`) places nothing until the first call, whatever it says.
+   * A window that waits for the switches (`awaitSwitches`) places nothing of a plugin until the first call, whatever it says.
    */
   setSwitches(next: ExtensionSwitches): void {
     if (this.#disposed || (this.#switches !== undefined && sameSwitches(next, this.#switches))) {
@@ -1067,9 +1090,9 @@ export class ExtensionAuthority {
         }
 
         for (const binding of eligible) {
-          if (!seen.has(binding)) {
+          const contributor = this.#sources.get(pluginOf(binding.offer));
+          if (!seen.has(binding) && !contributor?.builtin) {
             seen.add(binding);
-            const contributor = this.#sources.get(pluginOf(binding.offer));
             filledBy.push({
               offer: binding.offer,
               contributor: contributor ? nameOf(contributor) : said(pluginOf(binding.offer)),
@@ -1082,6 +1105,10 @@ export class ExtensionAuthority {
       let unfilled: string | undefined;
       for (const lease of filledBy.length ? [] : (leases ?? [])) {
         for (const row of this.#view(lease, this.#snapshot(point))) {
+          if (row.peer.source.builtin) {
+            continue;
+          }
+
           // Offers are bound here and none is drawn. A connection that is still to answer, or could not be read, is said first, then what is not known, and a no last.
           if (unfilled === undefined || unfilled === 'away' || unfilled === 'unknown') {
             const why = this.#unshown(lease, row);
@@ -2044,7 +2071,12 @@ export class ExtensionAuthority {
       this.#points.set(point.info.point, { point, source });
     }
 
-    for (const edge of prepared.edges) {
+    this.#enter(source, prepared.edges, dirty);
+    return dirty;
+  }
+
+  #enter(source: Source, edges: readonly PreparedEdge[], dirty: Set<string>): void {
+    for (const edge of edges) {
       dirty.add(edge.edge.target);
       let byOffer = this.#edges.get(edge.edge.target);
       if (!byOffer) {
@@ -2053,8 +2085,17 @@ export class ExtensionAuthority {
 
       byOffer.set(edge.name, { edge, source });
     }
+  }
 
-    return dirty;
+  #unindex(edges: readonly PreparedEdge[], dirty: Set<string>): void {
+    for (const { edge, name } of edges) {
+      dirty.add(edge.target);
+      const byOffer = this.#edges.get(edge.target)!;
+      byOffer.delete(name);
+      if (!byOffer.size) {
+        this.#edges.delete(edge.target);
+      }
+    }
   }
 
   /** Withdraws every source the inventory lists, and the host's own too when the authority is going. */
@@ -2096,15 +2137,7 @@ export class ExtensionAuthority {
       this.#points.delete(point.info.point);
     }
 
-    for (const { edge, name } of source.prepared.edges) {
-      dirty.add(edge.target);
-      const byOffer = this.#edges.get(edge.target)!;
-      byOffer.delete(name);
-      if (!byOffer.size) {
-        this.#edges.delete(edge.target);
-      }
-    }
-
+    this.#unindex(source.prepared.edges, dirty);
     source.prepared = undefined;
   }
 
@@ -2157,15 +2190,16 @@ export class ExtensionAuthority {
     const taken = new Map<Source, number>();
     const limited = new Set<string>();
     const switches = this.#switches;
-    if (owner && byOffer && switches?.enabled) {
+    if (owner && byOffer) {
       // Every edge a prepared contributor declares at this point that fits the owner's protocol, in ASCII order of the qualified offer ID, up to the placement's `edgeWindow` for each contributor. No predicate is evaluated here.
       const { edgeWindow } = PLACEMENTS[owner.point.info.declaration.placement].caps;
       for (const name of [...byOffer.keys()].sort()) {
-        if (switches.disabled.has(name)) {
-          continue; // Turned off: never considered, so it takes no place of its contributor's window.
+        const peer = byOffer.get(name)!;
+        // Turned off, or not known yet: never considered, so it takes no place of its contributor's window. No switch is for what the window itself offers.
+        if (!peer.source.builtin && (!switches?.enabled || switches.disabled.has(name))) {
+          continue;
         }
 
-        const peer = byOffer.get(name)!;
         const { info, protocol } = owner.point;
         const { offer, edge } = peer.edge;
         // The decoder holds a binding to a point of its own manifest to this; one to a point of another plugin is held to it here.
@@ -2396,7 +2430,7 @@ export class ExtensionAuthority {
   }
 
   /**
-   * The rows a placement shows, in the order it takes them (`view`): those whose conditions hold and that the menu's screen allows, at most the placement's `contributor` cap of each contributor and its `surface` cap in all. A sidebar draws each contributor's rows as a tree of its own, so its
+   * The rows a placement shows, in the order it takes them (`view`): those whose conditions hold and that the menu's screen allows, at most the placement's `contributor` cap of each contributor and its `surface` cap in all. What the window itself offers counts toward neither. A sidebar draws each contributor's rows as a tree of its own, so its
    * `surface` cap is of contributors and not of rows. It stops after `stop` when only its fate is wanted,
    * and answers nothing once the placement is not current.
    */
@@ -2411,14 +2445,26 @@ export class ExtensionAuthority {
     const grouped = lease.outlet.placement === 'sidebar';
     const shown: Row[] = [];
     const taken = new Map<Source, number>();
+    let placed = 0;
     for (const row of this.#view(lease, snapshot)) {
+      const { source } = row.peer;
+      if (!source.builtin && !grouped && placed === caps.surface) {
+        continue;
+      }
+
       if (
         matchesExtension(row.rule, lease.outlet.context, current, this.#holds(lease, row)) &&
         accepted(row.binding, menuScreen)
       ) {
-        const count = taken.get(row.peer.source) ?? 0;
-        if (count < caps.contributor && !(grouped && count === 0 && taken.size === caps.surface)) {
-          taken.set(row.peer.source, count + 1);
+        const count = taken.get(source) ?? 0;
+        if (source.builtin) {
+          shown.push(row);
+        } else if (
+          count < caps.contributor &&
+          !(grouped && count === 0 && taken.size === caps.surface)
+        ) {
+          taken.set(source, count + 1);
+          placed++;
           shown.push(row);
         }
       }
@@ -2427,7 +2473,7 @@ export class ExtensionAuthority {
         return undefined;
       }
 
-      if ((!grouped && shown.length === caps.surface) || row === stop) {
+      if (row === stop) {
         break;
       }
     }
@@ -2453,8 +2499,12 @@ export class ExtensionAuthority {
 
   /** Whether a cap could leave this row out of `view`: as many rows as the surface shows, or as many of its contributor as one contributor may show, come before it. Only then does what the siblings' conditions say matter. */
   #crowdable(lease: Lease, view: readonly Row[], row: Row): boolean {
+    if (row.peer.source.builtin) {
+      return false;
+    }
+
     const { caps } = PLACEMENTS[lease.outlet.placement];
-    const before = view.slice(0, view.indexOf(row));
+    const before = view.slice(0, view.indexOf(row)).filter((other) => !other.peer.source.builtin);
     const ahead =
       lease.outlet.placement === 'sidebar'
         ? new Set(
@@ -2691,7 +2741,7 @@ export class ExtensionAuthority {
     };
   }
 
-  /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row is made then, and the catalogue lists none. */
+  /** Why an offer is not considered: a person turned it off, or all of them. Nothing for one that is on, and for every one while the switches are not known: no row of a plugin's offer is made then, and the catalogue lists none. */
   #off(offer: string): string | undefined {
     const switches = this.#switches;
     if (switches === undefined) {
@@ -2844,6 +2894,10 @@ export class ExtensionAuthority {
       // The host's order and no one person's: the catalogue is made for no one place.
       for (const name of this.#inHostOrder(edges)) {
         const peer = edges.get(name)!;
+        if (peer.source.builtin) {
+          continue; // The window's own: the catalogue is of what plugins add.
+        }
+
         const contributor = nameOf(peer.source);
         const who = `${contributor} › ${said(peer.edge.offer.label)}`;
         const row = snapshot.rows.get(name);
