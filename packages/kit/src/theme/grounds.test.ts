@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { contrastRatio } from '../../tokens/contrast';
 import { THEME_DEFINITIONS } from '../../tokens/themes';
-import { groundProperties } from './grounds';
+import glass from './glass.fixture.json';
+import { DEFAULT_TRANSPARENCY, groundProperties } from './grounds';
 
 const themes = THEME_DEFINITIONS.map((theme) => ({
   ...theme,
   contrast: theme.id.startsWith('high-contrast-') ? ('high' as const) : ('normal' as const),
 }));
-const of = (theme: (typeof themes)[number], solid?: boolean) =>
-  new Map(groundProperties(theme, solid));
+const of = (
+  theme: (typeof themes)[number],
+  options?: { readonly solid?: boolean; readonly transparency?: number },
+) => new Map(groundProperties(theme, options));
 const mix = (top: string, under: string, share: number) =>
   `#${[1, 3, 5]
     .map((at) => {
@@ -20,43 +23,87 @@ const mix = (top: string, under: string, share: number) =>
     .join('')}`;
 const share = (hex: string) => (hex.length === 9 ? Number.parseInt(hex.slice(7), 16) / 255 : 1);
 
-// The system's material over a black and over a white desktop, as a real window shows it.
-const MATERIAL = { dark: ['#2A2723', '#5D5A58'], light: ['#D0CECC', '#E5E3E1'] };
+// The system's glass over every desktop that was measured, in front and behind another app: black first.
+const MATERIAL = {
+  dark: [...glass.dark.behind, ...glass.dark.front],
+  light: [...glass.light.behind, ...glass.light.front],
+};
+const WHITE = glass.desktops.indexOf('#FFFFFF');
+const STEPS = Array.from({ length: 21 }, (_, step) => step * 5);
+/** From here on a share of two desktops must be told apart in the frame: a default that shows nothing is no glass. */
+const SEEN = 10;
+const lightness = (hex: string) => {
+  const y = (contrastRatio(hex, '#000000') - 1) * 0.05;
+  return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
+};
 
 describe('the grounds of a theme', () => {
-  it.each(themes.filter(({ contrast }) => contrast === 'normal'))(
-    '$id: the text of the frame reads on the system material over black and white',
+  it.each(themes)(
+    '$id: at every transparency the words of the frame read over every desktop, and the ring and what is disabled are seen',
     (theme) => {
-      const ground = of(theme);
-      const tinted = ground.get('--_frame-tinted') ?? '';
-      const quiet = ground.get('selection-quiet') ?? '';
-      for (const material of MATERIAL[theme.scheme]) {
-        const under = mix(tinted, material, share(tinted));
-        const row = mix(quiet, under, share(quiet));
-        for (const ink of ['--_frame-fg-full', '--_frame-fg-muted', '--_frame-icon']) {
-          expect(contrastRatio(ground.get(ink) ?? '', under), ink).toBeGreaterThanOrEqual(4.45);
+      const high = theme.contrast === 'high';
+      const low: string[] = [];
+      for (const transparency of STEPS) {
+        const ground = of(theme, { transparency });
+        const at = (name: string) => ground.get(name) ?? '';
+        const paint = (top: string, under: string) => mix(top, under, share(top));
+        for (const desktop of MATERIAL[theme.scheme]) {
+          const frame = paint(at('--_frame-tinted'), desktop);
+          const group = paint(at('--_frame-group'), frame);
+          const quiet = at('fill-quiet');
+          const check = (ink: string, under: string, where: string, least: number) => {
+            const ratio = contrastRatio(paint(at(ink), under), under);
+            if (ratio < least) {
+              low.push(`${ink} on ${where}, ${transparency}, ${desktop}: ${ratio.toFixed(2)}`);
+            }
+          };
+          const places = { 'the frame': frame, 'a group': group, 'a control': paint(quiet, frame) };
+          for (const [where, under] of Object.entries(places)) {
+            for (const ink of [
+              '--_frame-fg-full',
+              '--_frame-fg-muted',
+              '--_frame-link',
+              '--_frame-icon',
+              '--_frame-success-fg',
+              '--_frame-warning-fg',
+              '--_frame-error-fg',
+            ]) {
+              check(ink, under, where, high ? 7 : 4.5);
+            }
+
+            check('focus-ring', under, where, 3);
+            check('fg-disabled', under, where, 2.3);
+          }
+          check(
+            '--_frame-fg-full',
+            paint(at('selection-quiet'), frame),
+            'a chosen row',
+            high ? 7 : 4.5,
+          );
         }
-        expect(contrastRatio(ground.get('--_frame-fg-full') ?? '', row)).toBeGreaterThanOrEqual(
-          4.45,
-        );
       }
+
+      expect(low).toEqual([]);
     },
   );
 
   it.each(themes.filter(({ contrast }) => contrast === 'normal'))(
-    '$id: a black and a white desktop can be told apart in the frame, and are no more than 9 L* apart',
+    '$id: each step shows more of the desktop than the one before, none at 0',
     (theme) => {
-      const tinted = of(theme).get('--_frame-tinted') ?? '';
-      const lightness = (hex: string) => {
-        const y = (contrastRatio(hex, '#000000') - 1) * 0.05;
-        return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
-      };
-      const [black = '', white = ''] = MATERIAL[theme.scheme].map((material) =>
-        mix(tinted, material, share(tinted)),
-      );
-      const apart = lightness(white) - lightness(black);
-      expect(apart).toBeGreaterThanOrEqual(2);
-      expect(apart).toBeLessThanOrEqual(9);
+      const apart = STEPS.map((transparency) => {
+        const tinted = of(theme, { transparency }).get('--_frame-tinted') ?? '';
+        const shown = (desktop: number) =>
+          lightness(mix(tinted, MATERIAL[theme.scheme][desktop] ?? '', share(tinted)));
+        return shown(WHITE) - shown(0);
+      });
+      expect(apart[0]).toBe(0);
+      for (const [step, value] of apart.entries()) {
+        expect(value).toBeGreaterThanOrEqual(apart[step - 1] ?? 0);
+      }
+
+      const full = apart.at(-1) ?? 0;
+      expect(apart[STEPS.indexOf(DEFAULT_TRANSPARENCY)]).toBeGreaterThan(full / 3);
+      expect(full).toBeGreaterThan(SEEN);
     },
   );
 
@@ -200,7 +247,7 @@ describe('the grounds of a theme', () => {
 
   it('has no veil in high contrast, nor in a theme that asks to be solid', () => {
     for (const theme of themes) {
-      const ground = of(theme, theme.contrast === 'normal');
+      const ground = of(theme, { solid: theme.contrast === 'normal' });
       expect(ground.get('--_frame-tinted')).toBe(theme.colors['bg-window']);
       expect(ground.get('edge')).toBe(
         theme.contrast === 'high' ? theme.colors['border-control'] : 'transparent',

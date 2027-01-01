@@ -76,7 +76,7 @@ export function renderThemeRule<Colour extends string>(
     lines.push('    /* grounds */');
   }
 
-  for (const [name, value] of groundProperties(theme, solid)) {
+  for (const [name, value] of groundProperties(theme, { solid })) {
     lines.push(`    ${name.startsWith('--') ? name : prefix + name}: ${value};`);
   }
 
