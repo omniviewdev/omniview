@@ -99,16 +99,16 @@ func (pm *pluginManager) failedLoad(id string, opts *LoadPluginOptions, metadata
 // record the manager held).
 func (pm *pluginManager) failRefused(id string, opts *LoadPluginOptions, metadata config.PluginMeta, record *plugintypes.PluginRecord, refusal *plugintypes.IDRefusal) {
 	var durable *plugintypes.PluginStateRecord
-	pm.recordsMu.RLock()
-	held := pm.records[id]
-	pm.recordsMu.RUnlock()
-	switch {
-	case opts != nil && opts.ExistingState != nil:
+	if opts != nil && opts.ExistingState != nil {
 		state := *opts.ExistingState
 		durable = &state
-	case held != nil:
-		state := held.ToStateRecord()
-		durable = &state
+	} else {
+		pm.recordsMu.RLock()
+		if held := pm.records[id]; held != nil {
+			state := held.ToStateRecord()
+			durable = &state
+		}
+		pm.recordsMu.RUnlock()
 	}
 	if record == nil {
 		named, ok := namedBy(id, metadata, opts)

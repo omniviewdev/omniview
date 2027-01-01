@@ -42,7 +42,7 @@ type Service interface {
 	// AcceptConnectionTarget is a person's answer to the notice that a connection reaches another system: the move it named, and no other.
 	AcceptConnectionTarget(ctx context.Context, pluginID, connectionID, moveID string) error
 	StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
-	// HoldConnection keeps every start of the connection from being made until ReleaseConnection (connection_held.go). It answers the
+	// HoldConnection keeps every start of the connection from being made until ReleaseConnection (connection_life_held.go). It answers the
 	// function that takes this hold back.
 	HoldConnection(pluginID, connectionID string) func()
 	ReleaseConnection(pluginID, connectionID string)
@@ -67,7 +67,7 @@ type Service interface {
 	ResetConnectionProfile(ctx context.Context, pluginID string, connectionID string) (ConnectionProfileResult, error)
 	RemoveConnection(ctx context.Context, pluginID string, connectionID string) error
 	// RenameConnection gives a connection the name a person typed, or the source's own name back when name is empty. The name is kept by
-	// the host and told to windows only (connection_names.go).
+	// the host and told to windows only (connection_book_names.go).
 	RenameConnection(ctx context.Context, pluginID string, connectionID string, name string) error
 
 	GetSourceStates(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (HostSourceStates, error)

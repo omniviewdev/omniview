@@ -315,6 +315,12 @@ export function groundProperties(
     // What a part draws otherwise by the scheme or in high contrast, as values, so that no part asks which theme there is.
     ['--_on-dark', mode === 'dark' ? 'block' : 'none'],
     ['--_on-light', mode === 'light' ? 'block' : 'none'],
+    [
+      '--_band-lines',
+      high
+        ? `linear-gradient(${tokenVar('--ov-edge')} 1px, transparent 1px calc(100% - 1px), ${tokenVar('--ov-edge')} calc(100% - 1px))`
+        : 'none',
+    ],
     ['--_line-quiet', high ? '1' : '0.72'],
     ['--_rail', high ? 'transparent' : tokenVar('--ov-progress-track')],
     ['--_rail-edge', high ? tokenVar('--ov-progress-track') : 'transparent'],

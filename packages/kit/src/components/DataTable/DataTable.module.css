@@ -370,24 +370,25 @@
   }
 
   /* The first row of a group draws a rule above itself in the cell's own box (a background, so it takes no height and leaves the pinned edges' shadows alone): the rows of one group read together. */
-  .row[data-ov-group='start'] > .cell {
+  :where(.row[data-ov-group='start']) > .cell {
     --_group-line: linear-gradient(to bottom, var(--ov-border-subtle) 1px, transparent 1px);
 
     background-image: var(--_group-line);
   }
 
-  /* Every second row has the quiet band of a list (`bands.ts` says which), and no line stands between two rows. High contrast has no band: a line on both sides of these rows parts them there. */
-  .row[data-ov-band] > .cell,
+  /* Every second row has the quiet band of a list (`bands.ts` says which), and no line stands between two rows. High contrast has no band: a line on both sides of these rows parts them there (`--_band-lines`). The band is a
+     plain color, which costs a fast scroll least; what is chosen has its own fill instead. */
+  :where(.row[data-ov-band]:not([data-ov-chosen])) > .cell:where(:not([data-ov-chosen])),
   .band {
-    --_banded:
-      linear-gradient(
-        var(--ov-edge) 1px,
-        transparent 1px calc(100% - 1px),
-        var(--ov-edge) calc(100% - 1px)
-      ),
-      linear-gradient(var(--ov-row-alternate) 0 0);
+    background-color: var(--ov-row-alternate);
+    background-image: var(--_group-line, none), var(--_band-lines);
+  }
 
-    background-image: var(--_group-line, none), var(--_banded);
+  /* A pinned cell keeps the ground that hides what passes under it: the band lies on it. */
+  :where(.row[data-ov-band]:not([data-ov-chosen]))
+    > .cell[data-ov-pin]:where(:not([data-ov-chosen])) {
+    background-image:
+      var(--_group-line, none), var(--_band-lines), linear-gradient(var(--ov-row-alternate) 0 0);
   }
 
   /* A cell that holds a command or a SensitiveValue gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row

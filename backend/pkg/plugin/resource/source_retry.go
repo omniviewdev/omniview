@@ -16,7 +16,7 @@ import (
 // source ended with an error, is opened again after 5, 10, 20, 40 and then every 60 s, each up to a quarter longer, for as long as somebody reads it, and its readers are told nothing of an attempt until it gives rows: a
 // page that says what failed does not change to loading and back each time. Only a failure that can pass is retried: not a refusal, and not a request that the source cannot serve.
 //
-// The health check of the connection (connection_health.go) decides whether an attempt is made at all. While the server does not answer, the one check of the connection is all that is asked of
+// The health check of the connection (connection_life_health.go) decides whether an attempt is made at all. While the server does not answer, the one check of the connection is all that is asked of
 // it, whatever the number of pages, and the first check that is answered opens the sessions of the connection again. Those are also the ones that are read once, or were refused: they are not
 // opened again by themselves, and what failed them may have ended with the outage (wakesLocked). A connection that is stopped has no check, so nothing of it is opened.
 //

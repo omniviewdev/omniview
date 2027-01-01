@@ -66,3 +66,32 @@ it('goes to the place that is chosen from a page that is read in its own', () =>
   expect(choose).toHaveBeenCalledExactlyOnceWith('us', false);
   expect(onChoose).not.toHaveBeenCalled();
 });
+
+it.each([
+  [undefined, 'Switch from eu, Connecting to us', 'Connecting to us'],
+  // Beside a plate there is room for the name alone.
+  [{ word: 'Production', production: true }, 'Switch from eu, Production, Connecting to us', 'us…'],
+])(
+  'says what a choice in its list waits for, with the environment %o',
+  (environment, spoken, drawn) => {
+    const identity = { visual: 'conn:cloud/eu', name: 'eu' };
+    const said: ShellPlaces = {
+      units: [],
+      chosen: { id: 'eu', name: 'eu', app: 'Cloud', identity, environment, kept: false },
+      starting: 'us',
+    };
+    const places: PlacesSource = {
+      getSnapshot: () => said,
+      subscribe: () => () => undefined,
+      of: () => '',
+      here: () => 'eu',
+      choose: () => undefined,
+      switcher: () => [],
+      home: () => undefined,
+      itemsOf: () => [],
+    };
+    render(<HeaderCell places={places} face={undefined} />);
+    const cell = screen.getByRole('button', { name: spoken });
+    expect(cell.querySelector('[data-shell-part="headerState"]')).toHaveTextContent(drawn);
+  },
+);

@@ -15,7 +15,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// What the controller does for a plugin whose connections are bound to credentials (credential_hook.go): a client of a
+// What the controller does for a plugin whose connections are bound to credentials (connection_life_credentials.go): a client of a
 // connection that runs on sources that an attach replaces is stopped before the attach; a connection that the list lost is
 // attached all the same when the host holds or binds sources for it; a load or a watch refresh judges the sources of a
 // connection by what they were attached under, and not by a list that a failed load empties; and a start that the plugin
@@ -226,7 +226,7 @@ func TestAReplacementOfTheSourcesOfARunningConnectionStopsItFirstAndAttachesUnde
 		told = append(told, event.Status)
 	}
 	require.Equal(t, []string{"CONNECTED", "CONNECTED"}, told,
-		"between the two the windows are told that it is being started (connection_held_test.go)")
+		"between the two the windows are told that it is being started (connection_life_held_test.go)")
 	requireNoStartFailures(t, h.ctrl, "after a start that stopped the connection first")
 	state := h.binds.CredentialSourcesAttachment(failurePlugin, "c1", h.lifecycleEpoch("c1"))
 	require.Equal(t, CredentialAttachmentCurrent, state, "and the set that was attached is the connection's now")

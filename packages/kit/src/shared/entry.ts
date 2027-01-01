@@ -43,6 +43,27 @@ function keyed(element: Element | null): boolean {
   }
 }
 
+/** What the person last used in a document, once it is asked: a key or the pointer. */
+const lastUsed = new WeakMap<Document, 'key' | 'pointer' | undefined>();
+
+function byHand(doc: Document): 'key' | 'pointer' | undefined {
+  if (!lastUsed.has(doc)) {
+    lastUsed.set(doc, undefined);
+    doc.addEventListener('pointerdown', () => lastUsed.set(doc, 'pointer'), true);
+    doc.addEventListener(
+      'keydown',
+      ({ key }) => {
+        if (!MODIFIERS.has(key)) {
+          lastUsed.set(doc, 'key');
+        }
+      },
+      true,
+    );
+  }
+
+  return lastUsed.get(doc);
+}
+
 /** The documents in which what has the focus is quiet, with what ends that. */
 const quietIn = new WeakMap<Document, () => void>();
 const MODIFIERS = new Set(['Alt', 'CapsLock', 'Control', 'Fn', 'Meta', 'Shift']);
@@ -92,7 +113,11 @@ export function requestFocus(
 ): (() => void) | undefined {
   const doc = root.ownerDocument;
   // A press brought the person here: the field that waits for their words has a caret, and a ring only once they use a key.
-  const byKey = keyed(doc.activeElement);
+  // A key that closed what had the focus leaves it with nobody: it was a key all the same.
+  const { activeElement } = doc;
+  const last = byHand(doc);
+  const byKey =
+    activeElement === null || activeElement === doc.body ? last === 'key' : keyed(activeElement);
   const go = () => {
     const there = enter(root);
     if (there && !byKey && doc.activeElement !== null) {

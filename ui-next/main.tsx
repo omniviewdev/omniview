@@ -1,4 +1,5 @@
 // The startup marks first: evaluating this module takes `js.main.start` (ui-next/telemetry/startup.ts). It holds no stylesheet, so the kit's stylesheet below still comes first among them.
+import { guardHeldKeys } from './shell/heldKey';
 import { pageStartup } from './telemetry/startup';
 // The kit's stylesheet first: it declares the cascade layer order that every later stylesheet sits in.
 import '@omniviewdev/kit/styles.css';
@@ -215,6 +216,7 @@ const rootFallback = (
 visualSource.subscribe('type:', () => undefined);
 
 // One delegated action menu and one tooltip per window, shared by every screen, and the window's visuals for every `ResourceGlyph` (the shell's and the plugins'): the store the backend feeds.
+guardHeldKeys(window);
 wkperf?.mark('js.react.render.request');
 const mount = (): void => {
   createRoot(container).render(

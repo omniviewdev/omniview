@@ -242,6 +242,8 @@ export type ContributionsDeps = {
   readonly together?:
     | {
         readonly nameOf: (id: string) => string | undefined;
+        /** The same with all of its connections named. */
+        readonly fullOf: (id: string) => string | undefined;
         readonly backOf: (id: string) => Route | undefined;
         /** What they are called, or which there are, changed. */
         readonly subscribe: (listener: () => void) => () => void;
@@ -777,6 +779,7 @@ export function createContributions({
           pluginName: contribution.plugin.name,
           path: [contribution.plugin.name, ...words, found.definition.title],
           facets: words,
+          among: together?.fullOf(set),
           context: tabContextOf({ entry }),
         };
       }

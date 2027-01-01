@@ -13,8 +13,7 @@ import (
 )
 
 // connectionBook is the list of each plugin's connections, as the windows see it.
-// Its methods are in the connection_*.go files, controller.go, credential_hook.go, organization_port.go
-// and page_context.go.
+// Its methods are in the connection_book*.go and connection_life_*.go files, controller.go, organization_port.go and page_context.go.
 type connectionBook struct {
 	generations   *generations
 	viewOwners    *viewOwners
@@ -52,7 +51,7 @@ type connectionBook struct {
 	stoppedOwners map[string]map[string]struct{}
 	// publishedConnections are, by plugin, the ids that a publication has listed, and whether the last one did.
 	publishedConnections map[string]map[string]bool
-	// startFailures is, by plugin and listed connection, why its last start failed, in public form (connection_start_failures.go).
+	// startFailures is, by plugin and listed connection, why its last start failed, in public form (connection_book_failures.go).
 	startFailures map[string]map[string]*apperror.AppError
 	// refusedLogins is, by plugin and connection, why only a person may start it. It is kept while the connection is not listed (keepRefusedLogins).
 	refusedLogins map[string]map[string]keptRefusal
@@ -61,7 +60,7 @@ type connectionBook struct {
 
 	// These have locks of their own.
 
-	// redaction keeps what a diagnostics bundle hides of the connections (connection_redaction.go).
+	// redaction keeps what a diagnostics bundle hides of the connections (connection_book_redaction.go).
 	redaction connectionRedaction
 	// profileNative is what each plugin itself listed at its last publication. Write it under connsMu, together with connections.
 	profileNative nativeLists

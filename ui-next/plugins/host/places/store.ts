@@ -113,9 +113,15 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     }
 
     const entry = entries.find((one) => one.id === plugin);
-    return entry === undefined
-      ? { name: plugin, icon: 'package' }
-      : { name: entry.name, icon: fallbackGlyphOf(entry), brand: entry.brand };
+    if (entry !== undefined) {
+      return { name: entry.name, icon: fallbackGlyphOf(entry), brand: entry.brand };
+    }
+
+    // The window opens before it has read its plugins: what a saved tab says of its own is the name that stays.
+    const saved = Object.values(tabs.getSnapshot().tabs).find(
+      ({ location, face }) => face.pluginName !== '' && ownerOf(location.route) === plugin,
+    );
+    return { name: saved?.face.pluginName ?? plugin, icon: 'package' };
   };
 
   const openPlaces = (): readonly OpenPlace[] => {
@@ -177,6 +183,9 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     return marks;
   };
 
+  /** The connection that was chosen last and where, and whether its start has begun. */
+  let asked: { readonly to: AreaKey; readonly from: AreaKey; readonly began?: boolean } | undefined;
+
   const make = (): ShellPlaces => {
     const state = organization?.getSnapshot();
     const entries = plugins.getSnapshot();
@@ -207,8 +216,20 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       app,
       markOf: (area) => marks.get(area),
     });
+    const runs = listed.find(
+      ({ plugin, key, busy }) => busy === 'connecting' && connectionArea(plugin, key) === asked?.to,
+    );
+    if (runs !== undefined && asked !== undefined) {
+      asked = { ...asked, began: true };
+    } else if (asked?.began === true) {
+      // Its end is the end of the wait: a later start of the same one is not this choice.
+      asked = undefined;
+    }
+
+    const answer =
+      runs === undefined || asked?.from !== here() ? next : { ...next, starting: runs.name };
     // The order is on its way: what stood here before it came would move when it does. The place on screen is named by the row below meanwhile.
-    return state?.phase === 'asked' && !settled ? { ...next, units: NONE.units } : next;
+    return state?.phase === 'asked' && !settled ? { ...answer, units: NONE.units } : answer;
   };
 
   // The environment of the connection on screen alone is followed.
@@ -323,6 +344,9 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
 
       const target = keys.get(id);
       if (target !== undefined) {
+        asked = { to: id, from: here() };
+        read = [];
+        update();
         open(target.plugin, target.key, apart);
       }
     },

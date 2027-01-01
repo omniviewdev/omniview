@@ -29,7 +29,7 @@ import (
 //
 // When a storm fails: the message names the rule, and the timeline shows what came before. Write those steps as a small test with mortal. If it
 // fails too, the product is at fault. If not, check that mortal does what a real plugin does: a process has its own clients, and reading its list
-// ends those that it lists no more. Do not skip a seed: a fault that has to wait is a named exception, as in listsAndIsRead.
+// ends those that it lists no more. Do not skip a seed: a fault that has to wait is a named exception with its reason.
 type storm struct {
 	*mortal
 	rand  *rand.Rand
@@ -149,7 +149,8 @@ func (s *storm) rages() {
 			s.rand.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
 			ids = ids[:1+s.rand.IntN(len(ids))]
 			s.note(fmt.Sprint("lists ", ids))
-			s.listsAndIsRead(ids)
+			s.lists(ids...)
+			s.calls.Go(func() { _ = s.ctrl.RediscoverConnections(testInvocationContext(), comebackPlugin) })
 		case kind <= 4:
 			s.answersOtherwise()
 		default:
@@ -176,25 +177,6 @@ func (s *storm) Emit(key string, data ...any) {
 		s.note("        told " + status.ConnectionID + " " + status.Status)
 	}
 	s.told.Emit(key, data...)
-}
-
-// listsAndIsRead has the plugin list these from now on, and the host read them. Where one comes back to the list, no other call runs beside it.
-//
-// KNOWN EXCEPTION, the one that the storm keeps out of: a connection that comes back to the list, and is started before the host has read the
-// list, is told as disconnected by that read, and is watched no more, although it runs (tellDroppedConnections). Without the two waits, one or two
-// of the 400 storms fail on it. When that is fixed, remove both waits and this comment.
-func (s *storm) listsAndIsRead(ids []string) {
-	s.mu.Lock()
-	comesBack := slices.ContainsFunc(ids, func(id string) bool { return !slices.Contains(s.listed, id) })
-	s.mu.Unlock()
-	if comesBack {
-		synctest.Wait()
-	}
-	s.lists(ids...)
-	s.calls.Go(func() { _ = s.ctrl.RediscoverConnections(testInvocationContext(), comebackPlugin) })
-	if comesBack {
-		synctest.Wait()
-	}
 }
 
 // startsIn has the plugin answer the starts of what it lists after a while, with an error or without. A start of what runs joins it.

@@ -16,7 +16,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-// What the host itself keeps of a connection, beside its profile: the name a person gave it (connection_names.go) and its look
+// What the host itself keeps of a connection, beside its profile: the name a person gave it (connection_book_names.go) and its look
 // (connection_looks.go). Each kind is one file in the plugin's store, written whole by writeStoreFile.
 //
 // A list reads pluginEntries.shown and takes no lock a change holds. The holder of pluginEntries.lock changes a plugin's file, and every

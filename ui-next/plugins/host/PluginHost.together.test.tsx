@@ -341,6 +341,7 @@ describe('one list over several connections', () => {
       type: 'shop:/gears',
       connections: [EU, US],
     });
+    expect(screen.getByRole('tab', { name: 'Gears, prod-eu + prod-us' })).toBeInTheDocument();
     // The place that it came from stays, and the sidebar has the lists that can be such a one.
     expect(screen.getByRole('button', { name: /^prod-eu, Acme/ })).toBeInTheDocument();
     expect(world.start).not.toHaveBeenCalled();

@@ -192,7 +192,7 @@ async function navStatesPart(env) {
               'page.navstates',
               `${target.name} ${state} ${key}: the look's is ${now.look[key]}, the shell's ${now[key]}`,
             );
-          // A page follows the focus: the row that has it is the chosen one, in the full color, with no ring over it.
+          // The page on screen shows the focus by its full color, with no ring over it; another page, which Tab only passes, by the ring alone.
           check(
             now.radius === '6px',
             where,
@@ -200,10 +200,10 @@ async function navStatesPart(env) {
             `${target.name} ${state} radius: the shell's is ${now.radius}, wanted 6px`,
           );
           check(
-            now.outline === 'none',
+            now.outline === now.look.outline,
             where,
             'page.navstates',
-            `${target.name} ${state} outline: the shell's is ${now.outline}, wanted none (the fill is the focus mark)`,
+            `${target.name} ${state} outline: the shell's is ${now.outline}, wanted ${now.look.outline}`,
           );
         }
       }

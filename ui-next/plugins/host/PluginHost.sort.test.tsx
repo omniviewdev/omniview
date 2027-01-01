@@ -360,6 +360,9 @@ describe("a plugin's list through the host: the sort a person chose is the tab's
 const region = () => screen.getByRole('region', { name: 'Widgets' });
 const field = () => screen.getByRole('searchbox', { name: 'Search Widgets' });
 
+/** Where the third row, which is opened, is the first in view: coming back brings the row that was left into view, and one that is there moves nothing. */
+const IN_VIEW = 48;
+
 /** The table scrolled the way a person does it: the offset is the element's, and then the event. */
 function scrollTable(top: number) {
   region().scrollTop = top;
@@ -395,14 +398,14 @@ describe("a plugin's list through the host: what the person chose comes back wit
     const { user } = mount([ready()], [{ id: 't1', page: 'widgets' }]);
     await press(user, 'Count');
     await user.type(field(), 'a{Enter}');
-    scrollTable(120);
+    scrollTable(IN_VIEW);
     expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
 
     const asLeft = () => {
       expect(marks()).toEqual(['none', 'ascending']);
       expect(field()).toHaveValue('a');
       expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
-      expect(region().scrollTop).toBe(120);
+      expect(region().scrollTop).toBe(IN_VIEW);
     };
 
     await openAndBack(user, 'alpha');
@@ -420,7 +423,7 @@ describe("a plugin's list through the host: what the person chose comes back wit
     const { user } = mount([ready()], [{ id: 't1', page: 'widgets' }]);
     await press(user, 'Count');
     await user.type(field(), 'a{Enter}');
-    scrollTable(120);
+    scrollTable(IN_VIEW);
     await user.click(screen.getByRole('link', { name: 'alpha' }));
     await screen.findByRole('heading', { level: 1, name: 'alpha' });
 
@@ -439,7 +442,7 @@ describe("a plugin's list through the host: what the person chose comes back wit
     await screen.findByRole('heading', { level: 1, name: 'alpha' });
     await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('grid')).toBeInTheDocument();
-    expect(region().scrollTop).toBe(120);
+    expect(region().scrollTop).toBe(IN_VIEW);
     expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
   });
 

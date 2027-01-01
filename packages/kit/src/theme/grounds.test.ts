@@ -188,7 +188,7 @@ describe('the grounds of a theme', () => {
       '--_card',
     ]);
     const other =
-      /-(?:fg|fg-(?:full|muted|faint)|(?:success|warning|error)-fg|link|icon|accent)$|^--_(?:chosen-.+|on-.+|line-quiet|rail|rail-edge|full|band|group|backdrop|frame-(?:ground|tinted))$/;
+      /-(?:fg|fg-(?:full|muted|faint)|(?:success|warning|error)-fg|link|icon|accent)$|^--_(?:chosen-.+|on-.+|line-quiet|rail|band-lines|rail-edge|full|band|group|backdrop|frame-(?:ground|tinted))$/;
     for (const theme of themes) {
       expect(
         [...of(theme).keys()].filter(

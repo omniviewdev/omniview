@@ -153,14 +153,22 @@ async function navPart(env, container) {
     await press('Enter', 'terminal');
     await press('ArrowUp', 'editor');
     await press('Space', 'editor');
-    // Tab leaves the tree for the plugin's own tree (its page follows focus), then for that page's first control; Shift Tab comes back to the row the first tree was left on.
+    // Tab leaves the tree for the plugin's own tree and leaves the page as it is; Enter shows the plugin's page, and Tab goes on to its first control. Shift Tab comes back to the row the first tree was left on.
     await page.keyboard.press(env.keys.forward);
     const toPlugins = await readTree();
     check(
-      toPlugins.focus === PLUGIN.id && toPlugins.page === PLUGIN.id,
+      toPlugins.focus === PLUGIN.id && toPlugins.page === 'editor',
       where,
       'keys.nav',
-      `Tab from the tree went to ${toPlugins.focus} (page ${toPlugins.page}), wanted the plugin's page ${PLUGIN.id}`,
+      `Tab from the tree went to ${toPlugins.focus} (page ${toPlugins.page}), wanted ${PLUGIN.id} with the page still editor`,
+    );
+    await page.keyboard.press('Enter');
+    const opened = await readTree();
+    check(
+      opened.focus === PLUGIN.id && opened.page === PLUGIN.id,
+      where,
+      'keys.nav',
+      `Enter on the plugin showed ${opened.page} (focus ${opened.focus}), wanted its page ${PLUGIN.id}`,
     );
     await page.keyboard.press(env.keys.forward);
     const inRow = await page.evaluate(
@@ -176,12 +184,12 @@ async function navPart(env, container) {
     await page.keyboard.press(env.keys.backward);
     const back = await readTree();
     check(
-      back.focus === 'editor' && back.page === 'editor',
+      back.focus === 'editor' && back.page === PLUGIN.id,
       where,
       'keys.nav',
-      `Shift Tab twice came back to ${back.focus} (page ${back.page}), wanted editor`,
+      `Shift Tab twice came back to ${back.focus} (page ${back.page}), wanted editor with the page still ${PLUGIN.id}`,
     );
-    await page.locator(`${NAV}[data-ov-id="editor"]`).focus();
+    await press('Enter', 'editor');
     const search = page.locator(SEARCH);
     if (!(await search.isVisible()))
       return fail(where, 'keys.nav', 'Settings search is not visible after the tree keyboard walk');
