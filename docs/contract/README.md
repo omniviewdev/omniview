@@ -8,6 +8,7 @@ Files:
 
 - [`MIGRATING.md`](MIGRATING.md): one entry per breaking change, with an entry template.
 - [`extensions.md`](extensions.md): what a later version may add to `extensions.v2.json`, and what needs a new document.
+- [`extensions-v3.md`](extensions-v3.md): the names, limits and steps proposed for the document that replaces it. Nothing of it is built.
 - [`views.md`](views.md): what a later version may add to a view file (`omniview.view/v1`), and what an older host does with it.
 - [`support.yaml`](support.yaml): the supported host builds and the first-party plugins, with their pins.
 - JSON Schemas for the three formats, in the plugin SDK repository under `schema/contract/` beside `schema/theme/`: `index/v1.json`, `facts/v1.json`, `verify-report/v1.json`, each with `examples/`.
