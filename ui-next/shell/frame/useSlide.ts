@@ -80,6 +80,8 @@ function hiddenOf(element: Element, rtl: boolean): number {
   return Math.max(0, Number.parseFloat(end ?? sides[0] ?? '') || 0);
 }
 
+/** The least that a row at rest slides for when its things get another width by themselves, in px. */
+const LEAST = 2;
 const HELD = '[data-dragging]';
 /** How far around a thing its shadow, its ring and its feet reach. */
 const AROUND = '-32px';
@@ -144,7 +146,8 @@ export function useSlide(
 
       const items = itemsOf();
       const at = measure.current();
-      // What is on its way goes on where nothing has another place than before.
+      // What is on its way goes on where nothing has another place than before. At rest a shift of a pixel, as letters make that come in their own face, is no way to go.
+      const least = items.some(slides) ? 0.5 : LEAST;
       if (
         relaid &&
         last !== null &&
@@ -152,11 +155,12 @@ export function useSlide(
           const was = last.at.get(name);
           return (
             was !== undefined &&
-            Math.abs(was.start - start) < 0.5 &&
-            Math.abs(was.width - width) < 0.5
+            Math.abs(was.start - start) < least &&
+            Math.abs(was.width - width) < least
           );
         })
       ) {
+        last.at = at;
         return;
       }
 
