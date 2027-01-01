@@ -80,8 +80,6 @@ function hiddenOf(element: Element, rtl: boolean): number {
   return Math.max(0, Number.parseFloat(end ?? sides[0] ?? '') || 0);
 }
 
-/** The least that a row at rest slides for when its things get another width by themselves, in px. */
-const LEAST = 2;
 const HELD = '[data-dragging]';
 /** How far around a thing its shadow, its ring and its feet reach. */
 const AROUND = '-32px';
@@ -110,6 +108,7 @@ export function useSlide(
   { items: selector, nameOf, arrangement, group = '' }: Slide,
 ): void {
   const resized = useRef(Number.NEGATIVE_INFINITY);
+  const shown = useRef(false);
   const before = useRef<{
     readonly of: string;
     readonly group: string;
@@ -146,24 +145,23 @@ export function useSlide(
 
       const items = itemsOf();
       const at = measure.current();
-      // What is on its way goes on where nothing has another place than before. At rest a shift of a pixel, as letters make that come in their own face, is no way to go.
-      const least = items.some(slides) ? 0.5 : LEAST;
-      const stays =
-        last?.window === window.innerWidth &&
-        at.size === last.at.size &&
+      // What is on its way goes on where nothing has another place than before.
+      if (
+        relaid &&
+        last !== null &&
         [...at].every(([name, { start, width }]) => {
           const was = last.at.get(name);
           return (
             was !== undefined &&
-            Math.abs(was.start - start) < least &&
-            Math.abs(was.width - width) < least
+            Math.abs(was.start - start) < 0.5 &&
+            Math.abs(was.width - width) < 0.5
           );
-        });
-      before.current = { of: arrangement, group, window: window.innerWidth, at };
-      if (stays) {
+        })
+      ) {
         return;
       }
 
+      before.current = { of: arrangement, group, window: window.innerWidth, at };
       if (last === null || items.length === 0 || typeof items[0].animate !== 'function') {
         return;
       }
@@ -175,8 +173,12 @@ export function useSlide(
         resized.current = performance.now();
       }
 
+      // Before its first draw a row has no place that it could come from: the letters come in their own face after it is measured, and make it wider.
       const still =
-        last.group !== group || duration === 0 || performance.now() - resized.current < duration;
+        !shown.current ||
+        last.group !== group ||
+        duration === 0 ||
+        performance.now() - resized.current < duration;
       // All of it is read before any of it is moved.
       const moves = items.map((item) => {
         const name = nameOf(item) ?? '';
@@ -301,8 +303,10 @@ export function useSlide(
         before.current.at = measure.current();
       }
     };
+    // Its first word comes before the first draw.
     const observer = new ResizeObserver(() => {
       slide.current(true);
+      shown.current = true;
     });
     observer.observe(current);
     for (const item of current.querySelectorAll(selector)) {
