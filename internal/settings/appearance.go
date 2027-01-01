@@ -112,11 +112,15 @@ func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 	}
 
 	changed := false
-	if _, chosen := migrated[transparency]; !chosen {
-		if share, ok := formerTransparency(migrated); ok {
+	if chosen, held := migrated[transparency]; !held {
+		if share, said := formerTransparency(migrated); said {
 			migrated[transparency] = share
 			changed = true
 		}
+	} else if share, whole := wholeNumber(chosen); whole && share >= 0 && share <= maxPercent && share%transparencyStep != 0 {
+		// A file or an agent can hold a value that the slider has no place for.
+		migrated[transparency] = nearestStep(float64(share))
+		changed = true
 	}
 	// The mode was a fixed theme until the system's became the default: a theme that a person chose stays on screen.
 	if _, chosen := migrated[settingTheme]; chosen {
@@ -138,12 +142,17 @@ const (
 	formerMaterial     = "windowMaterial"
 	formerStyle        = "glassStyle"
 	formerCover        = "chromeOpacity"
-	formerCoverDefault = 62.0
+	formerCoverDefault = 62
 	transparencyStep   = 5
 )
 
+func nearestStep(share float64) int {
+	return int(math.Round(share/transparencyStep)) * transparencyStep
+}
+
 // formerTransparency is the Transparency that shows as much of the desktop as the window of an earlier version did, where a person
-// had said something about it. The switch came after the material, so its Off is the later word; its On is the default.
+// had set how much that was. Who only asked for a see-through window has the default, as it was the default then. The switch came
+// after the material, so its Off is the later word.
 func formerTransparency(values map[string]any) (int, bool) {
 	on, switched := values[formerSwitch].(bool)
 	if switched && !on {
@@ -163,18 +172,17 @@ func formerTransparency(values map[string]any) (int, bool) {
 	default:
 		return 0, false
 	}
-	cover := formerCoverDefault
-	switch stored := values[formerCover].(type) {
-	case int:
-		cover = float64(stored)
-	case float64:
-		cover = stored
+	cover, ok := wholeNumber(values[formerCover])
+	if !ok {
+		cover = formerCoverDefault
 	}
-	shown := min(max(maxPercent-cover, 0), maxPercent)
+	if cover == formerCoverDefault && values[formerStyle] != "clear" {
+		return 0, false
+	}
+	shown := min(max(maxPercent-float64(cover), 0), maxPercent)
 	if shown == 0 {
 		return 0, true
 	}
 	// What was see-through does not become solid.
-	steps := math.Round(shown * clearness / transparencyStep)
-	return int(min(max(steps, 1)*transparencyStep, maxPercent)), true
+	return max(nearestStep(min(shown*clearness, maxPercent)), transparencyStep), true
 }

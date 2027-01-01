@@ -5,6 +5,9 @@ import (
 	"errors"
 )
 
+// transparencyStep is the step of the slider: a value between two is shown as the nearer one.
+const transparencyStep = 5
+
 // AppearanceChangedEvent carries a revision, never a category map. Each window
 // reads its own effective material, which can differ from the one in its peers.
 const AppearanceChangedEvent = "appearance/changed"
@@ -97,8 +100,9 @@ func appearancePreferences(values map[string]any) AppearancePreferences {
 	toggle := func(key string) bool { v, _ := values[key].(bool); return v }
 	transparency, _ := values["transparency"].(int)
 	return AppearancePreferences{
-		ReduceTransparency: toggle("reduceTransparency"), Transparency: transparency,
-		Theme: text("theme"), ThemeMode: text("themeMode"), ThemeDark: text("themeDark"), ThemeLight: text("themeLight"),
+		ReduceTransparency: toggle("reduceTransparency"),
+		Transparency:       (transparency + transparencyStep/2) / transparencyStep * transparencyStep,
+		Theme:              text("theme"), ThemeMode: text("themeMode"), ThemeDark: text("themeDark"), ThemeLight: text("themeLight"),
 		Density: text("density"), TextSize: text("textSize"), Motion: text("motion"), TabLabels: text("tabLabels"),
 	}
 }
