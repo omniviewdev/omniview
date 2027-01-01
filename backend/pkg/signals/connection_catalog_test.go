@@ -38,7 +38,7 @@ func claimsOf(catalog hub.Catalog) map[string][]string {
 
 func connectionCatalog(t *testing.T, h *hub.Hub, caller invocation.Principal) (hub.Catalog, error) {
 	t.Helper()
-	return h.ConnectionCatalog(t.Context(), caller, route(hubtest.Alpha, connection), nil)
+	return h.ConnectionCatalog(t.Context(), caller, route(hubtest.Alpha, connection), nil, nil)
 }
 
 func TestConnectionCatalogListsTheClaimsOfEverySubject(t *testing.T) {

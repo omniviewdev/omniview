@@ -9,6 +9,8 @@ export {
     GraphHints,
     GraphLensFold,
     GraphLensHint,
+    GraphLineHint,
+    GraphMissingHint,
     GraphRelationHint,
     GraphTypeHint,
     Mode,

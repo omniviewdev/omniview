@@ -250,6 +250,89 @@ export class GraphLensHint {
 export type GraphLensRelations = any;
 
 /**
+ * GraphLineHint colors the lines that begin at the resource and says what the
+ * color means. Relations limits it to those relationship types; without it, the
+ * hint is for every line that begins there.
+ */
+export class GraphLineHint {
+    "tone": Tone;
+    "label": string;
+    "relations"?: string[];
+
+    /** Creates a new GraphLineHint instance. */
+    constructor($$source: Partial<GraphLineHint> = {}) {
+        if (!("tone" in $$source)) {
+            this["tone"] = Tone.$zero;
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphLineHint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphLineHint {
+        const $$createField2_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("relations" in $$parsedSource) {
+            $$parsedSource["relations"] = $$createField2_0($$parsedSource["relations"]);
+        }
+        return new GraphLineHint($$parsedSource as Partial<GraphLineHint>);
+    }
+}
+
+/**
+ * GraphMissingHint names something that the resource leads to by a fact of the
+ * resource itself. A host that has listed all of Types, resource types of the
+ * target's provider, and has no line of one of Relations that begins at the
+ * resource and ends at one of Types, may draw a card for it: the fact is its
+ * name and Label its kind. The host claims nothing more than that it has none.
+ */
+export class GraphMissingHint {
+    "fact": string;
+    "label": string;
+    "relations": string[];
+    "types": string[];
+
+    /** Creates a new GraphMissingHint instance. */
+    constructor($$source: Partial<GraphMissingHint> = {}) {
+        if (!("fact" in $$source)) {
+            this["fact"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("relations" in $$source)) {
+            this["relations"] = [];
+        }
+        if (!("types" in $$source)) {
+            this["types"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphMissingHint instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphMissingHint {
+        const $$createField2_0 = $$createType6;
+        const $$createField3_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("relations" in $$parsedSource) {
+            $$parsedSource["relations"] = $$createField2_0($$parsedSource["relations"]);
+        }
+        if ("types" in $$parsedSource) {
+            $$parsedSource["types"] = $$createField3_0($$parsedSource["types"]);
+        }
+        return new GraphMissingHint($$parsedSource as Partial<GraphMissingHint>);
+    }
+}
+
+/**
  * GraphRelationHint sets the drawing role and order of a plugin's own relation.
  */
 export class GraphRelationHint {
@@ -293,6 +376,12 @@ export class GraphTypeHint {
     "form"?: string;
     "groupBy"?: GraphFactHint | null;
     "chips"?: GraphChipHint[];
+    "line"?: GraphLineHint | null;
+
+    /**
+     * Missing draws what the resource names and nothing answers.
+     */
+    "missing"?: GraphMissingHint | null;
 
     /** Creates a new GraphTypeHint instance. */
     constructor($$source: Partial<GraphTypeHint> = {}) {
@@ -312,6 +401,8 @@ export class GraphTypeHint {
         const $$createField3_0 = $$createType14;
         const $$createField5_0 = $$createType16;
         const $$createField6_0 = $$createType18;
+        const $$createField7_0 = $$createType20;
+        const $$createField8_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -327,6 +418,12 @@ export class GraphTypeHint {
         }
         if ("chips" in $$parsedSource) {
             $$parsedSource["chips"] = $$createField6_0($$parsedSource["chips"]);
+        }
+        if ("line" in $$parsedSource) {
+            $$parsedSource["line"] = $$createField7_0($$parsedSource["line"]);
+        }
+        if ("missing" in $$parsedSource) {
+            $$parsedSource["missing"] = $$createField8_0($$parsedSource["missing"]);
         }
         return new GraphTypeHint($$parsedSource as Partial<GraphTypeHint>);
     }
@@ -426,7 +523,7 @@ export class Rule {
     static createFrom($$source: any = {}): Rule {
         const $$createField3_0 = $$createType10;
         const $$createField4_0 = $$createType12;
-        const $$createField6_0 = $$createType19;
+        const $$createField6_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
@@ -474,7 +571,7 @@ export class Selector {
      * Creates a new Selector instance from a string or object.
      */
     static createFrom($$source: any = {}): Selector {
-        const $$createField4_0 = $$createType20;
+        const $$createField4_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("values" in $$parsedSource) {
             $$parsedSource["values"] = $$createField4_0($$parsedSource["values"]);
@@ -529,8 +626,8 @@ export class Target {
      * Creates a new Target instance from a string or object.
      */
     static createFrom($$source: any = {}): Target {
-        const $$createField2_0 = $$createType22;
-        const $$createField3_0 = $$createType22;
+        const $$createField2_0 = $$createType26;
+        const $$createField3_0 = $$createType26;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField2_0($$parsedSource["connection"]);
@@ -584,7 +681,11 @@ const $$createType15 = GraphFactHint.createFrom;
 const $$createType16 = $Create.Nullable($$createType15);
 const $$createType17 = GraphChipHint.createFrom;
 const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = Style.createFrom;
-const $$createType20 = $Create.Array($Create.Any);
-const $$createType21 = PluginTarget.createFrom;
+const $$createType19 = GraphLineHint.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);
+const $$createType21 = GraphMissingHint.createFrom;
 const $$createType22 = $Create.Nullable($$createType21);
+const $$createType23 = Style.createFrom;
+const $$createType24 = $Create.Array($Create.Any);
+const $$createType25 = PluginTarget.createFrom;
+const $$createType26 = $Create.Nullable($$createType25);

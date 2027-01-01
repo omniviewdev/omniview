@@ -324,7 +324,7 @@ func taking(options []candidate, takes func(*signals.Descriptor) bool) []candida
 // answering is taking for the claims that answer a window.
 func answering(options []candidate, window signals.ReadWindow) []candidate {
 	return taking(options, func(desc *signals.Descriptor) bool {
-		_, ok := desc.FrameKind(window)
+		_, ok := frameKind(desc, window)
 		return ok
 	})
 }

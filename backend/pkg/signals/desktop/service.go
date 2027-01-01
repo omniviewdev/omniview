@@ -105,7 +105,7 @@ func (s *Service) ConnectionCatalog(ctx context.Context, request string) (*Catal
 	if err != nil {
 		return nil, err
 	}
-	catalog, err := s.config.Hub.ConnectionCatalog(ctx, caller, in.key(), func() error {
+	catalog, err := s.config.Hub.ConnectionCatalog(ctx, caller, in.key(), nil, func() error {
 		if !s.config.Windows.CallerCurrent(ctx, caller) {
 			return classError(hub.ClassUnavailable)
 		}

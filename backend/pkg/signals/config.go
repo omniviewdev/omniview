@@ -246,9 +246,11 @@ func namedDatasource(request signals.ConfigureRequest) string {
 	return ""
 }
 
-// previewable reports whether a preview may be asked about: a cursor is the provider's own text, which a person cannot be told the meaning of.
+// previewable reports whether a preview may be asked about: a cursor is the provider's own text, which a person cannot be told the meaning of, and a recipe has no
+// descriptor that would say that it selects sources.
 func previewable(request *signals.PreviewRequest) bool {
-	return request.Window.Rows == nil || request.Window.Rows.Cursor == ""
+	rows := request.Window.Rows
+	return rows == nil || rows.Cursor == "" && rows.Selection == nil
 }
 
 // retireConfigsLocked ends the operations on the settings of what is retired, the write that retires it aside.

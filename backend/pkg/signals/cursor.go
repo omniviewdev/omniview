@@ -64,7 +64,7 @@ func bindCursor(caller invocation.Principal, request ReadRequest) cursorBinding 
 	var data cursorData
 	data.text(string(caller.Kind()), caller.Owner(), caller.Generation(), string(request.Mode))
 	item, rows := request.Subjects[0], request.Window.Rows
-	data.text(request.Signals[0], item.PluginID, item.Subject.Route.Connection, string(rows.Order))
+	data.text(request.Signals[0], item.PluginID, item.Subject.Route.Connection, string(rows.Order), selectionText(rows.Selection))
 	for _, v := range [...]int64{int64(request.MaxRows), int64(request.MaxBytes), rows.Since, rows.Until, int64(rows.Limit)} {
 		data = binary.AppendVarint(data, v)
 	}
