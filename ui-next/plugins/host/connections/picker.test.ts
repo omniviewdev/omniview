@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { disconnectLabel, pickerOf, type PickerInput } from './picker';
 import type { HostConnection } from '../../../shell/connections/types';
 
@@ -28,6 +28,10 @@ const input = (over: Partial<PickerInput> = {}): PickerInput => ({
   ...over,
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('the picker of the connection face', () => {
   it("lists the connections of the plugin on screen by name, with their states, and none of another plugin's", () => {
     const picker = pickerOf(input());
@@ -48,6 +52,8 @@ describe('the picker of the connection face', () => {
   });
 
   it('says since when a connection the host lost has been so, once: in the sentence of a silent server, else before the line the host gave', () => {
+    // The year is said once it is another one.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 20) });
     const silent: HostConnection = {
       ...connection(
         'acme',
