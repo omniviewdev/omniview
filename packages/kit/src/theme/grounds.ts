@@ -122,9 +122,17 @@ function over(top: string, under: string, share: number): string {
 
 const veil = (hex: string, share: number): string => `${hex.slice(0, 7)}${byte(share * 2.55)}`;
 
+/** How light a color is, on a scale on which the contrast of two is the one divided by the other: a slider asks this often, and a ground is then read once. */
+const lightOf = (hex: string): number => contrastRatio(hex, '#000000');
+const ratioOf = (one: number, other: number): number => (one > other ? one / other : other / one);
+
 /** The least of `pole` that makes `ink` read on every ground. */
 function lift(ink: string, pole: string, grounds: readonly string[], least: number): string {
-  const reads = (color: string) => grounds.every((ground) => contrastRatio(color, ground) >= least);
+  const lights = grounds.map(lightOf);
+  const reads = (color: string) => {
+    const own = lightOf(color);
+    return lights.every((ground) => ratioOf(own, ground) >= least);
+  };
   for (let share = 0; share < 100; share++) {
     const color = over(pole, ink, share);
     if (reads(color)) {
@@ -150,12 +158,25 @@ const tinted = (glass: string, mode: 'dark' | 'light', share: number): readonly 
 
 /** The least of the glass's color over the material, in percent, at which its words still read over every desktop: below it not even white, or black, would. */
 function clearest(glass: string, pole: string, mode: 'dark' | 'light'): number {
+  const light = lightOf(pole);
   const reads = (share: number) =>
-    tinted(glass, mode, share)
-      .flatMap((ground) => [...placesOn(ground, pole, mode), over(pole, ground, SELECTED[mode])])
-      .every((ground) => contrastRatio(pole, ground) >= GLASSY);
+    DESKTOPS[mode].every((desktop) => {
+      const ground = over(glass, desktop, share);
+      return [over(pole, ground, SELECTED[mode]), ...placesOn(ground, pole, mode)].every(
+        (place) => ratioOf(light, lightOf(place)) >= GLASSY,
+      );
+    });
   return Array.from({ length: 100 }, (_, share) => share).find(reads) ?? 100;
 }
+
+/** Whether a veil of a color, by its share in percent, is seen on every ground. */
+const seenFrom = (color: string, grounds: readonly string[], least: number) => {
+  const lights = grounds.map(lightOf);
+  return (share: number): boolean =>
+    grounds.every(
+      (ground, at) => ratioOf(lightOf(over(color, ground, share)), lights[at] ?? 1) >= least,
+    );
+};
 
 /** The custom properties of a theme's grounds, by name without the prefix; a name that starts with `--_` is the generated stylesheet's own. */
 export function groundProperties(
@@ -251,11 +272,7 @@ export function groundProperties(
     ring = lift(ring.slice(0, 7), pole, under3, MARK + ROUNDED);
     const solidRing = ring;
     const shares = Array.from({ length: 50 }, (_, step) => 50 + step);
-    const least = shares.find((share) =>
-      under3.every(
-        (ground) => contrastRatio(over(solidRing, ground, share), ground) >= MARK + ROUNDED,
-      ),
-    );
+    const least = shares.find(seenFrom(solidRing, under3, MARK + ROUNDED));
     ring = least === undefined ? solidRing : veil(solidRing, least);
   }
 
@@ -336,9 +353,11 @@ export function groundProperties(
 
   // One veil for every ground, so that no part asks what it stands on.
   const resting = [...grounds, sheet, group(sheet), float, group(float), card];
-  const dimmed = [...resting, ...resting.map((ground) => over(quiet, ground, 100)), ...onGrounds];
-  const least = Array.from({ length: 100 }, (_, share) => share).find((share) =>
-    dimmed.every((ground) => contrastRatio(over(pole, ground, share), ground) >= DISABLED),
+  const dimmed = [
+    ...new Set([...resting, ...resting.map((ground) => over(quiet, ground, 100)), ...onGrounds]),
+  ];
+  const least = Array.from({ length: 100 }, (_, share) => share).find(
+    seenFrom(pole, dimmed, DISABLED),
   );
   const disabled = (ink: string) => (high ? ink : veil(pole, least ?? 100));
 
