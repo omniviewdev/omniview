@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Line name probe</title>
+    <style>
+      body {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="root"></main>
+    <script type="module">
+      import { createElement as h } from 'react';
+      import { flushSync } from 'react-dom';
+      import { createRoot } from 'react-dom/client';
+      import {
+        Button,
+        MenuHost,
+        PageHeader,
+        PageLineProvider,
+        Tabs,
+        ThemeProvider,
+        ViewFrame,
+      } from '@omniviewdev/kit';
+      import '@omniviewdev/kit/styles.css';
+
+      const noop = () => {};
+      const command = (label) => ({ id: label, label, onSelect: noop });
+      const root = createRoot(document.querySelector('main'));
+      window.lineProbe = {
+        /** An object of a kind: its name, the words of its primary command and of its sections, and its facts; what the host puts before the commands, the work that runs in their place, and the pages above. */
+        show: ({ name, primary, sections, facts, before, work, path }) =>
+          flushSync(() =>
+            root.render(
+              h(
+                ThemeProvider,
+                { themeId: 'system-dark' },
+                h(
+                  MenuHost,
+                  null,
+                  h(
+                    PageLineProvider,
+                    { before: before && h(Button, { variant: 'ghost' }, before) },
+                    h(
+                      ViewFrame,
+                      {
+                        key: [name, primary, before, work, path].join(),
+                        label: 'Item content',
+                        header: h(PageHeader, {
+                          title: name,
+                          state: { role: 'healthy', label: 'Available' },
+                          path: path && [...path, name].map((label) => ({ label, onSelect: noop })),
+                          operation: work && {
+                            title: work,
+                            text: work,
+                            state: 'running',
+                            progress: 0.5,
+                          },
+                          facts: facts.map((text) => ({ text })),
+                          commands: {
+                            primary: primary === '' ? undefined : command(primary),
+                            danger: command('Delete'),
+                            utility: command('Refresh'),
+                          },
+                        }),
+                        tabs:
+                          sections.length === 0
+                            ? undefined
+                            : h(Tabs, {
+                                label: 'Sections',
+                                id: 'sections',
+                                selected: sections[0],
+                                onSelect: noop,
+                                tabs: sections.map((label) => ({ id: label, label })),
+                              }),
+                      },
+                      'Content',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      };
+    </script>
+  </body>
+</html>
