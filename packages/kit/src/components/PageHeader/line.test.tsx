@@ -738,6 +738,23 @@ describe('the focus when work starts from the line', () => {
   });
 });
 
+describe('a line while work runs', () => {
+  const work = { title: 'Scale orders-api', text: 'Queued', state: 'queued' as const };
+  const scale = { primary: command('scale', 'Scale') };
+
+  it('keeps the room of the commands, which are out of reach, and offers the same ones after it', () => {
+    const { rerender } = render(under(object({ commands: scale, operation: null })));
+    const scaled = screen.getByRole('button', { name: 'Scale' });
+    rerender(under(object({ commands: scale, operation: work })));
+    expect(scaled.isConnected).toBe(true);
+    expect(isInaccessible(scaled)).toBe(true);
+    expect(scaled.closest('[inert]')).not.toBeNull();
+    rerender(under(object({ commands: scale, operation: null })));
+    expect(screen.getByRole('button', { name: 'Scale' })).toBe(scaled);
+    expect(scaled.closest('[inert]')).toBeNull();
+  });
+});
+
 describe('the small things of a line', () => {
   it('a header is drawn on a server, where nothing asks for a line', () => {
     expect(renderToString(<PageHeader title="orders-api" />)).toContain('orders-api');

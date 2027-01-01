@@ -62,7 +62,10 @@
     "probe": true,
     "controls": ["fill-gap", "strip-padding", "bottom-inset", "cut-name-color"]
   },
-  "packages/kit/probes/line-name-probe.mjs": { "probe": true, "controls": ["gone", "hole"] },
+  "packages/kit/probes/line-name-probe.mjs": {
+    "probe": true,
+    "controls": ["gone", "hole", "still"]
+  },
   "packages/kit/probes/line-mixes-probe.mjs": { "probe": true, "controls": [] },
   "packages/kit/probes/log-probe.mjs": {
     "probe": true,

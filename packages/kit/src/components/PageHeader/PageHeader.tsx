@@ -559,7 +559,6 @@ export function PageHeader({
   // An open overflow menu keeps its trigger, also while a newer version of the page has nothing for it.
   const [overflowOpen, setOverflowOpen] = useState(false);
   // Whether the commands had the focus as the work took their place in the line, or the other way round.
-  const passed = useRef(false);
 
   const primary = commands?.primary;
   const danger = commands?.danger;
@@ -701,7 +700,7 @@ export function PageHeader({
     const more =
       all.some((entry) => !buttons.has(entry.id)) || extendMenu?.present === true || overflowOpen;
     const some =
-      runs ||
+      declared ||
       more ||
       primary !== undefined ||
       utility !== undefined ||
@@ -733,23 +732,25 @@ export function PageHeader({
                 )}
               </span>
               {readAt === undefined ? null : <ReadMark at={readAt} />}
-              {runs ? (
-                <Turn key="work" passedRef={passed} label={operation.title}>
-                  <PageOperationView operation={operation} />
-                </Turn>
-              ) : (
-                <Turn key="commands" passedRef={passed}>
-                  {primary === undefined ? null : (
-                    <Labelled
-                      command={{ ...holding(primary), tipReason: true }}
-                      variant="primary"
-                      menuRevision={menuRevision}
-                      onRefused={onMenuRefused}
-                    />
-                  )}
-                  {liveControl}
-                </Turn>
-              )}
+              <Turn
+                over={place.seats === null || place.seats.named}
+                slot={declared}
+                work={
+                  runs
+                    ? { label: operation.title, view: <PageOperationView operation={operation} /> }
+                    : undefined
+                }
+              >
+                {primary === undefined ? null : (
+                  <Labelled
+                    command={{ ...holding(primary), tipReason: true }}
+                    variant="primary"
+                    menuRevision={menuRevision}
+                    onRefused={onMenuRefused}
+                  />
+                )}
+                {liveControl}
+              </Turn>
               {refresh}
               {more ? (
                 <Overflow

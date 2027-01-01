@@ -12,6 +12,57 @@ const tabsOf = (line: Element) =>
 const seatOf = (line: Element, name: string) =>
   line.querySelector<HTMLElement>(`:scope > [data-ov-line-seat="${name}"]`);
 
+/** What stands in the line of `work` before it, and what its own place is: with their sizes the room changes that it can lie over. */
+export function besideWork(work: Element): readonly Element[] {
+  const line = lineAround(work);
+  const place = work.parentElement;
+  return [
+    line,
+    line?.querySelector('h1'),
+    line === null ? null : tabsOf(line)?.firstElementChild,
+    place,
+  ].filter((element) => element != null);
+}
+
+/** How much room there is, in px, from the end of the place of `work` back to what it may not cover: the name, the tabs, and what stands before it among the commands. The facts it may. */
+export function roomOver(work: Element | null): number {
+  const line = work === null ? null : lineAround(work);
+  const place = work?.parentElement;
+  if (line === null || place == null) {
+    return 0;
+  }
+
+  const before: Element[] = [];
+  for (let one: Element | null = place; one !== null && one.parentElement !== line;) {
+    for (
+      let other = one.previousElementSibling;
+      other !== null;
+      other = other.previousElementSibling
+    ) {
+      // A mark that is not there now has its room, and nothing in it.
+      if (other.childNodes.length > 0) {
+        before.push(other);
+      }
+    }
+
+    one = one.parentElement;
+  }
+
+  const stays = [
+    line.querySelector('h1 > *'),
+    line.hasAttribute(UNDER) ? undefined : tabsOf(line)?.firstElementChild,
+    ...before,
+  ].filter((element) => element != null);
+  const from = Math.max(
+    line.getBoundingClientRect().left,
+    ...stays.map((element) => element.getBoundingClientRect().right),
+  );
+  return Math.max(
+    0,
+    Math.floor(place.getBoundingClientRect().right - from - px(getComputedStyle(line).columnGap)),
+  );
+}
+
 /** The least that the name in a line gives way to: all of it, or as many letters as the stylesheet keeps. Undefined for one that is read and not drawn. */
 function leastOfName(name: Element): number | undefined {
   if (getComputedStyle(name).position === 'absolute') {
