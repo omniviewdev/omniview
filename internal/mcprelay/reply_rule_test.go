@@ -7,8 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
-	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 )
 
 // A credential that sits in a document, under a key that names one, is hidden whatever shape its value has: a string, an array, an object, an array of objects. The text is read as a document first,
@@ -23,7 +21,7 @@ func TestNestedCredentialValuesInTextThatIsJSONAreHidden(t *testing.T) {
 		"deeper":                          `{"outer":{"password":{"list":["opaque",{"x":"opaque"}]}},"step":"build"}`,
 		"a document with a pretty layout": "{\n  \"token\": [\n    \"opaque\"\n  ],\n  \"step\": \"build\"\n}",
 	} {
-		logs, err := resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &hostlogs.HeadlessResult{Lines: []sdklogs.LogLine{{Content: text}}}})
+		logs, err := resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &ResourceLogs{Lines: []LogLine{{Content: text}}}})
 		require.NoError(t, err, name)
 		require.NotContains(t, wireTextOf(t, logs), "opaque", "a log line: "+name)
 
@@ -81,7 +79,7 @@ func TestTextThatAControlDelimitsIsRedactedInLogsAndConnections(t *testing.T) {
 				"both":             "abc" + c + shape.secret + c + "xyz",
 			} {
 				where := shape.name + ", " + control + ", " + place
-				logs, err := resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &hostlogs.HeadlessResult{Lines: []sdklogs.LogLine{{Content: text}}}})
+				logs, err := resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &ResourceLogs{Lines: []LogLine{{Content: text}}}})
 				require.NoError(t, err, where)
 				require.NotContains(t, wireTextOf(t, logs), shape.tail, "a log line: "+where)
 

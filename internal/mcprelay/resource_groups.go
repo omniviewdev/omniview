@@ -456,8 +456,11 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 		selection.exactType = request.ResourceType
 	}
 	route := ResourceRoute{PluginID: t.PluginID, PluginName: t.PluginName, Route: resourcev2.AccessRoute{Connection: connection.ID}}
-	catalog, err := buildResourceCatalog(ctx, r.connections, []ResourceRoute{route},
-		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: r.facts}, selection)
+	readers := ResourceReaders{Logs: nil, Metrics: r.metrics, Facts: r.facts}
+	if op.operation == opResourceCatalog || op.operation == opLogsCreateSession {
+		readers.Logs = r.logs // Which types have logs is asked of the plugin, so no other operation waits for it.
+	}
+	catalog, err := buildResourceCatalog(ctx, r.connections, []ResourceRoute{route}, readers, selection)
 	if err != nil {
 		return nil, err
 	}

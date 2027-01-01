@@ -97,8 +97,7 @@ func TestEveryLimitTheRelayAppliesIsTheNumberItWasBeforeTheTable(t *testing.T) {
 	source.gets = true
 	service := newLaneService(t, ctrl)
 	metrics := &fakeMetricReader{response: &sdkmetric.QueryResponse{Success: true, Results: []sdkmetric.MetricResult{}}}
-	v1, v2 := &fakeLogsV1{handlers: fixtureItemsV1(), result: aLogsResult()}, &fakeLogsV2{plugins: fixtureItemsV2(), result: aLogsResult()}
-	tools := laneTools(t, service, ResourceReaders{Logs: v1, LogsV2: v2, Metrics: metrics})
+	tools := laneTools(t, service, ResourceReaders{Logs: &fakeLogs{signals: fixtureLogSignals()}, Metrics: metrics})
 	events := findGenerated(t, tools, "route-a", opGetResourceEvents)
 	logsTool := findGenerated(t, tools, "route-a", "logs.CreateSession")
 	metricTool := findGenerated(t, tools, "route-a", opMetricQuery)

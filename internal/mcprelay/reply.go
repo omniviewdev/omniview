@@ -21,7 +21,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/textcut"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
 
@@ -391,9 +390,8 @@ type (
 		Logs logsBody `json:"logs"`
 	}
 	logsBody struct {
-		Lines                []json.RawMessage `json:"lines"`
-		Truncated            bool              `json:"truncated"`
-		SourceMayBeTruncated bool              `json:"source_may_be_truncated"`
+		Lines     []json.RawMessage `json:"lines"`
+		Truncated bool              `json:"truncated"`
 	}
 	eventsDoc struct {
 		ResourceEventsResult
@@ -531,12 +529,12 @@ func logsPlan(v ResourceLogsResult) cutPlan[json.RawMessage] {
 	if v.Logs == nil {
 		return wholePlan(v)
 	}
-	return listPlan(followedLines(v.Logs.Lines), true, askFewerLines, func(line *sdklogs.LogLine) any {
+	return listPlan(followedLines(v.Logs.Lines), true, askFewerLines, func(line *LogLine) any {
 		defused := *line
 		defused.Content = plainShown(defused.Content)
 		return &defused
 	}, func(kept []json.RawMessage, cut *cutNotice) any {
-		out := logsDoc{ResourceLogsResult: v, Logs: logsBody{Lines: reversed(kept), Truncated: v.Logs.Truncated, SourceMayBeTruncated: v.Logs.SourceMayBeTruncated}}
+		out := logsDoc{ResourceLogsResult: v, Logs: logsBody{Lines: reversed(kept), Truncated: v.Logs.Truncated}}
 		out.Cut = cut // the newest line came first, and the lines are in their order
 		return out
 	})
@@ -546,9 +544,9 @@ func logsPlan(v ResourceLogsResult) cutPlan[json.RawMessage] {
 // one that says "Bearer", names a credential or starts a private key may be another. The lines of each source are followed,
 // oldest first, before the reply takes the newest. A read starts somewhere in a source, so its first line of each is read
 // as though nothing came before it. It is lines itself where none changes.
-func followedLines(lines []sdklogs.LogLine) []sdklogs.LogLine {
+func followedLines(lines []LogLine) []LogLine {
 	sources := map[string]*devdiag.Following{}
-	var out []sdklogs.LogLine // a copy, made at the first change
+	var out []LogLine // a copy, made at the first change
 	for i := range lines {
 		source := sources[lines[i].SourceID]
 		if source == nil {

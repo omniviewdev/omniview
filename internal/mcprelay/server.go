@@ -92,7 +92,6 @@ type Options struct {
 	Broker      *actions.Broker
 	Recorder    *actions.AgentRecorder
 	Logs        ResourceLogsReader
-	LogsV2      ResourceLogsV2Reader
 	Metrics     ResourceMetricsReader
 	// Facts describes returned records from the derived store (nil: records only).
 	Facts               ResourceFactsReader
@@ -168,7 +167,6 @@ type Relay struct {
 	requests             requests
 	recorder             *actions.AgentRecorder
 	logs                 ResourceLogsReader
-	logsV2               ResourceLogsV2Reader
 	metrics              ResourceMetricsReader
 	facts                ResourceFactsReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -279,7 +277,6 @@ func New(o Options) *Relay {
 	r.broker = o.Broker
 	r.recorder = o.Recorder
 	r.logs = o.Logs
-	r.logsV2 = o.LogsV2
 	r.metrics = o.Metrics
 	r.facts = o.Facts
 	r.borrowedConnections = o.BorrowedConnections

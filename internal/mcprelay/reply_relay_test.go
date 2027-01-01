@@ -11,12 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
-	sdklogsv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
 // TestProviderRepliesObeyTheSizeThePersonSet: the whole result of a read of a resource or a prompt of a provider, as it is written, with its URI and
@@ -339,8 +337,8 @@ func TestTelemetryRepliesThroughTheRelayObeyTheSize(t *testing.T) {
 // the newest lines.
 func TestLogsThroughTheRelayObeyTheSize(t *testing.T) {
 	lines := someLines(5000, "&")
-	v1, v2 := &fakeLogsV1{handlers: fixtureItemsV1(), result: &hostlogs.HeadlessResult{Lines: lines}}, &fakeLogsV2{plugins: map[string][]sdklogsv2.ResourceInfo{"another": nil}}
-	service, tools := logsTools(t, ResourceReaders{Logs: v1, LogsV2: v2})
+	logs := &fakeLogs{signals: fixtureLogSignals(), result: &ResourceLogs{Lines: lines}}
+	service, tools := logsTools(t, ResourceReaders{Logs: logs})
 	require.Len(t, tools, 1)
 	h := newHarness(t)
 	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
@@ -351,7 +349,7 @@ func TestLogsThroughTheRelayObeyTheSize(t *testing.T) {
 		},
 		observer: service,
 	}
-	h.relay.logs, h.relay.logsV2 = v1, v2
+	h.relay.logs = logs
 	h.relay.resync()
 	session := h.connect(t, nil)
 	var kept []int

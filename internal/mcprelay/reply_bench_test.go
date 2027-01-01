@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 )
 
@@ -45,7 +44,7 @@ func BenchmarkHostReply(b *testing.B) {
 func BenchmarkReply(b *testing.B) {
 	tool := replyTool("resource.Enumerate")
 	records := ResourceCollection{Records: someRecords(200, 200, "b"), Operation: "resource.Enumerate", Target: fixtureTarget(), Returned: 200}
-	logs := ResourceLogsResult{Reference: fixtureReference(), Logs: &hostlogs.HeadlessResult{Lines: someLines(5000, "x")}}
+	logs := ResourceLogsResult{Reference: fixtureReference(), Logs: &ResourceLogs{Lines: someLines(5000, "x")}}
 	descriptors := someDescriptors(500, "d")
 	kinds := []struct {
 		name string

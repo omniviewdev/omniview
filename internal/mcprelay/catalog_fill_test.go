@@ -23,7 +23,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 )
 
 // countingService is the controller, counting the reads of resource types and of their actions that the relay asks of it.
@@ -297,7 +296,7 @@ func requireParity(t *testing.T, declare func(*generatedNativeSource), covers ..
 	require.True(t, ok)
 	service := parityService{laneService: newLaneService(t, ctrl), index: index, one: new(sync.Mutex)}
 	readers := ResourceReaders{
-		Metrics: &fakeMetricReader{}, Logs: &fakeLogsV1{handlers: map[string][]sdklogs.Handler{"fixture": {{Resource: "opaque/items"}}}},
+		Metrics: &fakeMetricReader{}, Logs: &fakeLogs{signals: fixtureLogSignals()},
 	}
 	routes := []ResourceRoute{
 		{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}},

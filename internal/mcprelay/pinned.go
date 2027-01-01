@@ -185,7 +185,7 @@ func (r *Relay) offeredAgain(ctx context.Context, called, asked ToolInfo, route 
 		}
 	}
 	catalog, err := buildResourceCatalog(host, r.connections, []ResourceRoute{route},
-		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: r.facts}, selection)
+		ResourceReaders{Logs: nil, Metrics: r.metrics, Facts: r.facts}, selection)
 	if err != nil {
 		return ToolInfo{}, errConsentUnread
 	}
