@@ -31,6 +31,17 @@ func TestRedactLinesFindsACredentialInEachOfItsForms(t *testing.T) {
 		"private key cut":       {"got -----BEGIN PRIVATE KEY----- MIIopaqueopaqueopaque opaqueopaqueopaque== and stopped", "got [REDACTED] and stopped"},
 		"login":                 {"docker login -u me -p opaque registry.example", "docker login -u me -p [REDACTED] registry.example"},
 		"login, joined":         {"helm registry login x -popaque", "helm registry login x -p[REDACTED]"},
+		"curl":                  {"curl -u me:opaque,opaque https://x/a", "curl -u [REDACTED] https://x/a"},
+		"curl, short flags":     {"curl https://x/a?b=1&c=2 -sSu me:opaque", "curl https://x/a?[REDACTED] -sSu [REDACTED]"},
+		"curl, joined":          {"curl -ume:opaque https://x", "curl -u[REDACTED] https://x"},
+		"curl, long flag":       {"curl --user=me:opaque --proxy-user 'me:opaque \"opaque' x", "curl --user=[REDACTED] --proxy-user [REDACTED] x"},
+		"curl, quoted":          {`curl -u "me:opaque opaque" x`, "curl -u [REDACTED] x"},
+		"curl in JSON":          {`{"cmd":"curl -u \"me:opaque opaque\" x"}`, `{"cmd":"curl -u [REDACTED] x"}`},
+		"curl as a list":        {`{"command":["curl","-u","me:opaque","x"]}`, `{"command":["curl","-u","[REDACTED]","x"]}`},
+		"redis-cli":             {"ran redis-cli -h r -a opaque ping", "ran redis-cli -h r -a [REDACTED] ping"},
+		"redis-cli, long flag":  {"redis-cli --pass 'opaque opaque' ping", "redis-cli --pass [REDACTED] ping"},
+		"valkey-cli":            {"valkey-cli -a opaque,opaque", "valkey-cli -a [REDACTED]"},
+		"redis-cli as a list":   {`exec ["redis-cli", "-a", "opaque", "ping"] failed`, `exec ["redis-cli", "-a", [REDACTED], "ping"] failed`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, test.want, RedactLines(test.in))
@@ -57,6 +68,17 @@ func TestRedactLinesLeavesOrdinaryWords(t *testing.T) {
 		"a public key\n-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----",
 		"ASIA region",
 		"docker run -p 8080:80 login",
+		"curl -u admin https://x:80/a",
+		"curl --negotiate -u : https://x:80/",
+		"curl: option -u: requires parameter",
+		"curl: (7) Failed to connect to x port 80 after 3 ms: Connection refused",
+		"curl -XPUT http://x:9200/a -x proxy:8080 -H 'Host: a:b'",
+		"curl -s https://x && docker run -u 1000:1000 image",
+		"redis-cli --askpass ping",
+		"redis-cli ping | grep -a PONG",
+		"redis-cli -a is insecure",
+		"Usage: redis-cli -a <password>",
+		"Warning: Using a password with '-a' or '-u' option on the command line interface may not be safe.",
 	} {
 		require.Equal(t, text, RedactLines(text))
 	}

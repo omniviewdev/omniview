@@ -30,6 +30,8 @@ const (
 	hasFlag                              // "--"
 	hasValueWord                         // "value:"
 	hasEndWordText                       // a word of endTextWords, or one of shortWords after a hyphen
+	hasCurl                              // curl
+	hasCLI                               // the end of redis-cli
 )
 
 // traitsOf is the cheap test in front of the patterns: a pattern whose traits (rule.needs) text does not have cannot match,
@@ -84,11 +86,11 @@ func containsValueWord(text string) bool {
 }
 
 // firstBytes and secondBytes are how the words and prefixes of wordTraits begin: a first and a second byte that share a bit can begin one.
-var firstBytes, secondBytes = func() ([256]uint16, [256]uint16) { //nolint:gochecknoglobals // Never written again.
-	var first, second [256]uint16
+var firstBytes, secondBytes = func() ([256]uint32, [256]uint32) { //nolint:gochecknoglobals // Never written again.
+	var first, second [256]uint32
 	for i, start := range [...]struct{ first, second string }{
-		{"aA", "uUpPcCKS"}, {"bB", "eE"}, {"cC", "rRoOlL"}, {"e", "y"}, {"g", "hil"}, {"pP", "aArR"}, {"sS", "eEiI"}, {"tT", "oO"}, {"x", "o"},
-		{"eE", "nN"}, {"mM", "aA"}, {"hH", "mM"}, {"dD", "bB"}, {"_-", "pPdDcC"},
+		{"aA", "uUpPcCKS"}, {"bB", "eE"}, {"cC", "rRoOlLu"}, {"e", "y"}, {"g", "hil"}, {"pP", "aArR"}, {"sS", "eEiI"}, {"tT", "oO"}, {"x", "o"},
+		{"eE", "nN"}, {"mM", "aA"}, {"hH", "mM"}, {"dD", "bB"}, {"_-", "pPdDcC"}, {"rs", "k"},
 		{"\xC5", "\xBF"}, {"\xE2", "\x84"},
 	} {
 		for _, b := range []byte(start.first) {
@@ -123,6 +125,10 @@ func wordTraits(s string) traits {
 		return hasBearer
 	case hasPrefixFold(s, "cookie"):
 		return hasCookie
+	case strings.HasPrefix(s, "curl"):
+		return hasCurl
+	case strings.HasPrefix(s, "-cli"):
+		return hasCLI
 	case startsKeyValueWord(s):
 		return hasCredentialWord | when(startsEndWord(s), hasEndWordText)
 	case startsEndWord(s), (s[0] == '_' || s[0] == '-') && startsShortWord(s[1:]) == notALetter:
@@ -215,7 +221,7 @@ func MayCarryCredential(text string) bool {
 func containsNameStart(text string) bool {
 	for i := range len(text) {
 		switch text[i] {
-		case 'a', 'A', 'b', 'B', 'c', 'C', 'd', 'D', 'e', 'E', 'g', 'h', 'H', 'k', 'K', 'm', 'M', 'p', 'P', 's', 'S', 't', 'T', 'x', longSLead, kelvinLead:
+		case 'a', 'A', 'b', 'B', 'c', 'C', 'd', 'D', 'e', 'E', 'g', 'h', 'H', 'k', 'K', 'm', 'M', 'p', 'P', 'r', 's', 'S', 't', 'T', 'x', '-', longSLead, kelvinLead:
 			if startsKeyWord(text[i:]) || startsShortName(text, i) {
 				return true
 			}
@@ -278,6 +284,8 @@ func startsToken(s string) bool {
 	case 'g':
 		return len(s) > 3 && s[1] == 'h' && s[3] == '_' && strings.IndexByte("pousr", s[2]) >= 0 ||
 			strings.HasPrefix(s, "github_pat_") || strings.HasPrefix(s, "glpat-")
+	case 'r', 's':
+		return strings.HasPrefix(s[1:], "k_live_") || strings.HasPrefix(s[1:], "k_test_") || strings.HasPrefix(s, "sk-")
 	case 'x':
 		return len(s) > 4 && s[1] == 'o' && s[2] == 'x' && strings.IndexByte("abprs", s[3]) >= 0 && s[4] == '-'
 	}

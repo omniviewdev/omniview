@@ -5,7 +5,8 @@ import "github.com/omniviewdev/omniview/internal/devdiag"
 // Redact returns text with its credentials removed, line by line, by the redactor that
 // every log of the host goes through: URL userinfo and query strings, bearer tokens,
 // "key=value" and "key": "value" pairs whose key names a secret, and the shapes of
-// GitHub, GitLab, Slack and AWS tokens and of JWTs ([devdiag.RedactLines]). It is by
+// GitHub, GitLab, Slack, AWS, Stripe and OpenAI tokens and of JWTs, and the password in a command line of curl or
+// redis-cli ([devdiag.RedactLines]). It is by
 // pattern and not a guarantee: text with no shape of a credential is not found.
 //
 // SecretKey says whether the name of a member of a document names a credential: its value is replaced
