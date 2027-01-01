@@ -37,6 +37,8 @@ The modules hold the code of every offer, also of the ones an older host leaves 
 
 ## A new document, `extensions.v3.json`
 
+What is proposed for it is in [`extensions-v3.md`](extensions-v3.md). A new document is needed for:
+
 - A new import path of a role module, or a higher bound on its size.
 - A member named `__proto__`, `constructor` or `prototype`, or a name with a control or format character.
 - A member or a word that 0.37 reads now means something else.
