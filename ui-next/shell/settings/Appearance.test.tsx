@@ -6,14 +6,18 @@ import { fakeHost, fakeWindows } from './model/testing';
 import { mount as mountSettings, settle, teardown } from './testing';
 import SettingsWindow from './window';
 
-const capabilities = vi.hoisted(() => ({ glass: true, forcedOpaque: false }));
+const capabilities = vi.hoisted(() => ({
+  glass: true,
+  webview: false,
+  solid: undefined as string | undefined,
+}));
 vi.mock('../../appearance', () => ({
   useAppearanceCapabilities: () => capabilities,
   useThemePreview: () => undefined,
 }));
 
 afterEach(() => {
-  Object.assign(capabilities, { glass: true, forcedOpaque: false });
+  Object.assign(capabilities, { glass: true, webview: false, solid: undefined });
   teardown();
 });
 
@@ -414,30 +418,50 @@ describe('Layout & Text', () => {
   });
 });
 
-describe('Glass', () => {
-  const glass = () => screen.getByRole('switch', { name: 'Glass' });
+describe('Transparency', () => {
+  const slider = () => screen.getByRole<HTMLInputElement>('slider', { name: 'Transparency' });
 
-  it('is one switch, on, that says what the desktop shows through, and saves each press', async () => {
+  it('is one slider from solid to very glassy, which names its places and saves once let go', async () => {
     const m = await mount();
-    expect(glass()).toBeChecked();
+    expect(slider()).toHaveValue('60');
+    expect(slider()).toHaveAttribute('aria-valuetext', 'Balanced');
     expect(screen.getByText(/through the frame and the sidebar/)).toBeInTheDocument();
-    await m.user.click(glass());
+    for (const place of ['Solid', 'Subtle', 'Balanced', 'Very glassy']) {
+      expect(screen.getByText(place)).toBeVisible();
+    }
+
+    fireEvent.pointerDown(slider(), { button: 0, pointerId: 1 });
+    fireEvent.input(slider(), { target: { value: '80' } });
+    fireEvent.input(slider(), { target: { value: '100' } });
+    expect(slider()).toHaveAttribute('aria-valuetext', 'Very glassy');
+    expect(m.host.calls.commit).toEqual([]);
+    fireEvent.pointerUp(slider(), { pointerId: 1 });
     await settle(m.clock);
-    expect(glass()).not.toBeChecked();
-    expect(m.host.calls.commit).toEqual([{ 'appearance.glass': false }]);
-    expect(screen.queryByText('Saved.')).not.toBeInTheDocument();
+    await m.user.click(screen.getByRole('button', { name: 'Reset Transparency to default' }));
+    await settle(m.clock);
+    expect(slider()).toHaveValue('60');
+    expect(m.host.calls.commit).toEqual([
+      { 'appearance.transparency': 100 },
+      { 'appearance.transparency': 60 },
+    ]);
   });
 
   it.each([
-    ['the system has none', { glass: false, forcedOpaque: false }, /macOS 26/],
-    ['the window is solid for contrast', { glass: true, forcedOpaque: true }, /Off while/],
+    ['the system has none', { glass: false }, /Needs macOS 26/],
+    ['the web view hides it', { glass: false, webview: true }, /web view cannot/],
+    ['transparency is reduced here', { solid: 'reduced' }, /while Reduce transparency is on/],
+    ['the theme has high contrast', { solid: 'high-contrast-theme' }, /high contrast theme/],
+    ['the theme is solid', { solid: 'solid-theme' }, /theme is always solid/],
+    ['the system wants contrast', { solid: 'system-contrast' }, /system increases contrast/],
+    ['the system reduces it', { solid: 'system-transparency' }, /system reduces transparency/],
   ])('is locked and says why where %s, and keeps the choice', async (_, state, words) => {
     Object.assign(capabilities, state);
-    const m = await mount();
-    expect(glass()).toBeChecked();
+    const m = await mount({ values: { 'appearance.transparency': 30 } });
     expect(screen.getByText(words)).toBeInTheDocument();
-    await m.user.click(glass());
-    expect(glass()).toBeChecked();
+    fireEvent.pointerDown(slider(), { button: 0, pointerId: 1 });
+    fireEvent.input(slider(), { target: { value: '80' } });
+    fireEvent.pointerUp(slider(), { pointerId: 1 });
+    expect(slider()).toHaveValue('30');
     expect(m.host.calls.commit).toEqual([]);
   });
 });

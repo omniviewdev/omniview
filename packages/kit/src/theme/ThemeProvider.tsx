@@ -23,7 +23,7 @@ import {
   type TextSize,
   type ThemeScheme,
 } from '../generated/tokenNames';
-import { accentProperties, adoptAccent } from './accent';
+import { adoptProperties, chosenProperties } from './chosen';
 import { applyRootAttributes } from './applyRoot';
 import { ThemeCatalog, type ThemeCatalogTheme } from './ThemeCatalog';
 import { addListener } from '../shared/listen';
@@ -54,6 +54,11 @@ export type ThemeProviderProps = {
   readonly highContrast?: boolean | undefined;
   /** The accent that the person chose for the system, as `#RRGGBB`, in a dark and a light window. Only a theme that follows the system takes it. */
   readonly accent?: Readonly<Record<ThemeScheme, string>> | undefined;
+  /**
+   * How much of the desktop shows through the frame of a window that the host makes glass: 0 is none, 100 as much as the words of the theme allow. Without it the theme's own. Themes that are solid, and those of
+   * high contrast, take none.
+   */
+  readonly transparency?: number | undefined;
   readonly density?: Density;
   readonly textSize?: TextSize;
   readonly children?: ReactNode;
@@ -92,6 +97,7 @@ export function ThemeProvider({
   scheme: systemScheme,
   highContrast,
   accent,
+  transparency,
   density = DEFAULT_DENSITY,
   textSize = DEFAULT_TEXT_SIZE,
   children,
@@ -124,15 +130,16 @@ export function ThemeProvider({
   );
 
   const taken = accent?.[scheme];
+  const shown = theme.material === 'opaque-only' ? undefined : transparency;
   useInsertionEffect(() => {
     const definition = paintCatalog.getDefinition(id);
     return definition === undefined
       ? undefined
-      : adoptAccent(
+      : adoptProperties(
           (paintCatalog.documentRoot ?? document.documentElement).ownerDocument,
-          accentProperties(id, definition, taken),
+          chosenProperties(id, definition, taken, shown),
         );
-  }, [paintCatalog, id, revision, taken]);
+  }, [paintCatalog, id, revision, taken, shown]);
 
   useLayoutEffect(() => {
     publishScheme(scheme);

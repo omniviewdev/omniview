@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { contrastRatio } from '../../tokens/contrast';
 import { THEME_DEFINITIONS } from '../../tokens/themes';
-import { accentProperties } from './accent';
+import { chosenProperties } from './chosen';
+import glass from './glass.fixture.json';
 import { groundProperties } from './grounds';
 
 const themeOf = (id: string) => THEME_DEFINITIONS.find((theme) => theme.id === id)!;
@@ -51,7 +52,7 @@ it('stands off the page and its groups in every theme, as the focus ring does', 
 describe('the accent of the system', () => {
   it.each(ACCENTS)('%s: what is chosen has it, and its text reads', (accent) => {
     for (const id of ['system-dark', 'system-light']) {
-      const got = accentProperties(id, themeOf(id), accent);
+      const got = chosenProperties(id, themeOf(id), accent);
       const fill = got.get('--ov-selection') ?? '';
       expect(contrastRatio(themeOf(id).colors['fg-over-accent'], fill)).toBeGreaterThanOrEqual(4.5);
       expect(got.has('--ov-fg')).toBe(false);
@@ -90,9 +91,56 @@ describe('the accent of the system', () => {
   });
 
   it('changes no theme that has an accent of its own, and takes nothing that is no color', () => {
-    expect(accentProperties('void', themeOf('void'), '#7D2A8E').size).toBe(0);
+    expect(chosenProperties('void', themeOf('void'), '#7D2A8E').size).toBe(0);
     for (const nonsense of ['', 'red', '#12', 'url(x)', undefined]) {
-      expect(accentProperties('system-dark', themeOf('system-dark'), nonsense).size).toBe(0);
+      expect(chosenProperties('system-dark', themeOf('system-dark'), nonsense).size).toBe(0);
     }
+  });
+
+  it('keeps its ring seen on the frame over every desktop, however much of it a person lets through', () => {
+    for (const id of ['system-dark', 'system-light']) {
+      const theme = themeOf(id);
+      const desktops = Object.values(glass.tints).flatMap((tint) => [
+        ...tint[theme.scheme].front,
+        ...tint[theme.scheme].behind,
+      ]);
+      for (const accent of ACCENTS) {
+        for (const transparency of [5, 30, 80, 100]) {
+          const got = chosenProperties(id, theme, accent, transparency);
+          const ring = got.get('--ov-focus-ring') ?? '';
+          for (const desktop of desktops) {
+            const frame = painted(got.get('--_frame-tinted') ?? '', desktop);
+            expect(
+              contrastRatio(painted(ring, frame), frame),
+              `${id} ${accent} at ${transparency} over ${desktop}`,
+            ).toBeGreaterThanOrEqual(3);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('the transparency that a person chose', () => {
+  it('changes the frame of every theme but those of high contrast, and of the page no more than the tones that stand in both', () => {
+    for (const theme of THEME_DEFINITIONS) {
+      const contrast = theme.id.startsWith('high-contrast-') ? ('high' as const) : undefined;
+      const changed = chosenProperties(theme.id, { ...theme, contrast }, undefined, 100);
+      if (contrast === 'high') {
+        expect(changed.size).toBe(0);
+        continue;
+      }
+
+      expect(changed.has('--_frame-tinted'), theme.id).toBe(true);
+      for (const name of changed.keys()) {
+        expect(name, theme.id).toMatch(
+          /^--_frame-|^--ov-(?:focus-ring|(?:fg|icon)-disabled|(?:info|success|warning|error)-bg|link)$|^--_(?:sheet|float)-(?:link|(?:success|warning|error)-fg)$/,
+        );
+      }
+    }
+  });
+
+  it('is the theme’s own where nobody chose', () => {
+    expect(chosenProperties('void', themeOf('void'), undefined, undefined).size).toBe(0);
   });
 });

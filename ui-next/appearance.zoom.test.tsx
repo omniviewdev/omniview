@@ -32,7 +32,7 @@ let revision = 1;
 const answer = (): AppearanceSnapshot => ({
   revision,
   preferences: {
-    glass: false,
+    transparency: 0,
     theme: 'light',
     themeMode: 'fixed',
     themeDark: 'void',

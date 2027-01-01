@@ -1,6 +1,7 @@
 package categories
 
 import (
+	"math"
 	"regexp"
 
 	"github.com/omniviewdev/plugin-sdk/settings"
@@ -102,8 +103,8 @@ func validateThemeID(value any) settings.ValidationResult {
 }
 
 // MigrateAppearanceValues upgrades known legacy theme IDs without changing extension-provided or otherwise unknown IDs, and
-// says whether the window has Glass by the material that was chosen before there was that choice. That material, its style and the
-// four opacities stay stored as they are: an earlier version reads them again when a person goes back to it.
+// gives a person who chose a material, or the switch that came after it, the nearest Transparency. What was stored before
+// stays as it is: an earlier version reads it again when a person goes back to it.
 func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 	migrated := make(map[string]any, len(values))
 	for key, value := range values {
@@ -111,11 +112,15 @@ func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 	}
 
 	changed := false
-	if material, ok := migrated["windowMaterial"].(string); ok {
-		if _, chosen := migrated[glass]; !chosen {
-			migrated[glass] = material != "opaque"
+	if chosen, held := migrated[transparency]; !held {
+		if share, said := formerTransparency(migrated); said {
+			migrated[transparency] = share
 			changed = true
 		}
+	} else if share, whole := wholeNumber(chosen); whole && share >= 0 && share <= maxPercent && share%transparencyStep != 0 {
+		// A file or an agent can hold a value that the slider has no place for.
+		migrated[transparency] = nearestStep(float64(share))
+		changed = true
 	}
 	// The mode was a fixed theme until the system's became the default: a theme that a person chose stays on screen.
 	if _, chosen := migrated[settingTheme]; chosen {
@@ -129,4 +134,55 @@ func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 		changed = true
 	}
 	return migrated, changed
+}
+
+// The former choices of the window: the switch, and before it the material with its style and the cover of its frame in percent.
+const (
+	formerSwitch       = "glass"
+	formerMaterial     = "windowMaterial"
+	formerStyle        = "glassStyle"
+	formerCover        = "chromeOpacity"
+	formerCoverDefault = 62
+	transparencyStep   = 5
+)
+
+func nearestStep(share float64) int {
+	return int(math.Round(share/transparencyStep)) * transparencyStep
+}
+
+// formerTransparency is the Transparency that shows as much of the desktop as the window of an earlier version did, where a person
+// had set how much that was. Who only asked for a see-through window has the default, as it was the default then. The switch came
+// after the material, so its Off is the later word.
+func formerTransparency(values map[string]any) (int, bool) {
+	on, switched := values[formerSwitch].(bool)
+	if switched && !on {
+		return 0, true
+	}
+	var clearness float64 // what a percent less cover showed, in percents of Transparency: measured over a black and a white desktop
+	switch values[formerMaterial] {
+	case "opaque":
+		return 0, !switched
+	case "translucent":
+		clearness = 0.4
+	case "glass":
+		clearness = 1.2
+		if values[formerStyle] == "clear" {
+			clearness = 2.6
+		}
+	default:
+		return 0, false
+	}
+	cover, ok := wholeNumber(values[formerCover])
+	if !ok {
+		cover = formerCoverDefault
+	}
+	if cover == formerCoverDefault && values[formerStyle] != "clear" {
+		return 0, false
+	}
+	shown := min(max(maxPercent-float64(cover), 0), maxPercent)
+	if shown == 0 {
+		return 0, true
+	}
+	// What was see-through does not become solid.
+	return max(nearestStep(min(shown*clearness, maxPercent)), transparencyStep), true
 }

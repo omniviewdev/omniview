@@ -29,11 +29,12 @@ func TestAppearanceThemeSlotsPreserveSavedFixedTheme(t *testing.T) {
 	require.Equal(t, existing["theme"], got.Preferences.Theme)
 	require.Equal(t, "system-dark", got.Preferences.ThemeDark)
 	require.Equal(t, "system-light", got.Preferences.ThemeLight)
-	require.Equal(t, existing["glass"], got.Preferences.Glass)
+	require.Zero(t, got.Preferences.Transparency, "a person who turned Glass off has a solid window")
 	require.Equal(t, existing["density"], got.Preferences.Density)
 	stored, err := store.LoadCategory("appearance")
 	require.NoError(t, err)
 	existing["themeMode"] = "fixed"
+	existing["transparency"] = 0.0
 	require.Equal(t, existing, stored, "a chosen theme stays on screen now that the default follows the system")
 
 	_, err = s.Commit(hostScope(), map[string]any{
@@ -91,17 +92,17 @@ func TestAppearanceReadsAcrossNativePublication(t *testing.T) {
 		read <- answer{snapshot, readErr}
 	}()
 	<-reading
-	_, err = s.Commit(hostScope(), map[string]any{"appearance.glass": false})
+	_, err = s.Commit(hostScope(), map[string]any{"appearance.transparency": 0})
 	close(finishRead)
 	require.NoError(t, err)
 	got := <-read
 	require.NoError(t, got.err)
-	require.False(t, got.snapshot.Preferences.Glass)
+	require.Zero(t, got.snapshot.Preferences.Transparency)
 	require.False(t, got.snapshot.Material.Glass)
 
 	committed := make(chan error, 1)
 	go func() {
-		_, commitErr := s.Commit(hostScope(), map[string]any{"appearance.glass": true})
+		_, commitErr := s.Commit(hostScope(), map[string]any{"appearance.transparency": 35})
 		committed <- commitErr
 	}()
 	<-applying
@@ -113,7 +114,7 @@ func TestAppearanceReadsAcrossNativePublication(t *testing.T) {
 	require.NoError(t, <-committed)
 	updated, err := s.getAppearance(context.Background())
 	require.NoError(t, err)
-	require.True(t, updated.Preferences.Glass)
+	require.Equal(t, 35, updated.Preferences.Transparency)
 	require.True(t, updated.Material.Glass)
 	require.Greater(t, updated.Revision, got.snapshot.Revision)
 }
@@ -134,7 +135,7 @@ func TestReduceTransparencyMakesTheNativeWindowOpaqueAndKeepsTheChoice(t *testin
 	got, err := s.getAppearance(t.Context())
 	require.NoError(t, err)
 	require.True(t, got.Preferences.ReduceTransparency)
-	require.True(t, got.Preferences.Glass, "the person's choice is kept")
+	require.Positive(t, got.Preferences.Transparency, "the person's choice is kept")
 
 	_, err = s.Commit(hostScope(), map[string]any{"appearance.reduceTransparency": false})
 	require.NoError(t, err)
@@ -142,4 +143,47 @@ func TestReduceTransparencyMakesTheNativeWindowOpaqueAndKeepsTheChoice(t *testin
 	got, err = s.getAppearance(t.Context())
 	require.NoError(t, err)
 	require.False(t, got.Preferences.ReduceTransparency)
+}
+
+// What an earlier version stored is read once and never written: that version finds it again, and what it stores then is its own.
+func TestFormerWindowChoicesStayStoredBesideTransparency(t *testing.T) {
+	store := openStore(t)
+	former := map[string]any{
+		"windowMaterial": "glass", "glassStyle": "regular", "chromeOpacity": 40.0, "contentOpacity": 94.0,
+		"menuOpacity": 90.0, "sheetOpacity": 96.0, "glass": true,
+	}
+	require.NoError(t, store.SaveCategory("appearance", former))
+	open := func() *Service {
+		t.Helper()
+		s, err := Initialize(Options{
+			Store: store, Categories: []pkgsettings.Category{coresettings.Appearance},
+			Migrations: map[string]Migration{"appearance": coresettings.MigrateAppearanceValues},
+		})
+		require.NoError(t, err)
+		return s
+	}
+	holds := func(transparency float64) {
+		t.Helper()
+		stored, err := store.LoadCategory("appearance")
+		require.NoError(t, err)
+		require.InDelta(t, transparency, stored["transparency"], 0)
+		for key, value := range former {
+			require.Equal(t, value, stored[key], key)
+		}
+	}
+
+	s := open()
+	require.Equal(t, 70, s.CategoryValues("appearance")["transparency"])
+	holds(70)
+	_, err := s.Commit(hostScope(), map[string]any{"appearance.transparency": 20})
+	require.NoError(t, err)
+	holds(20)
+
+	// The earlier version, started in between, changes its own.
+	stored, err := store.LoadCategory("appearance")
+	require.NoError(t, err)
+	former["windowMaterial"], stored["windowMaterial"] = "opaque", "opaque"
+	require.NoError(t, store.SaveCategory("appearance", stored))
+	require.Equal(t, 20, open().CategoryValues("appearance")["transparency"])
+	holds(20)
 }

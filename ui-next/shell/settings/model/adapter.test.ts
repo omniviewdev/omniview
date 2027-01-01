@@ -275,17 +275,18 @@ describe('what is not drawn, and why', () => {
       'appearance.density',
       'appearance.textSize',
       'appearance.tabLabels',
-      'appearance.glass',
+      'appearance.transparency',
       'appearance.motion',
       'appearance.reduceTransparency',
     ]);
   });
 
   it('maps the declared metadata: a condition with its reason, and the groups the setting names', () => {
-    expect(fieldOf('appearance.glass')).toMatchObject({
-      kind: 'boolean',
-      default: true,
+    expect(fieldOf('appearance.transparency')).toMatchObject({
+      kind: 'number',
+      default: 60,
       group: 'window',
+      options: [{ value: 0 }, { value: 30 }, { value: 60 }, { value: 100 }],
     });
     expect(fieldOf('developer.pprof_port')?.enabledWhen).toMatchObject({
       any: [{ field: 'developer.pprof_enabled' }, { field: 'developer.plugin_pprof_enabled' }],

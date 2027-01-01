@@ -21,6 +21,25 @@ export const Fractional = () => {
   );
 };
 
+/** Every value between the ends can be chosen, and some of them have a name. */
+export const NamedPlaces = () => {
+  const [volume, setVolume] = useState(40);
+  return (
+    <Field label="Volume" layout="row">
+      <Slider
+        value={volume}
+        step={5}
+        stops={[
+          { value: 0, label: 'Silent' },
+          { value: 40, label: 'Room' },
+          { value: 100, label: 'Hall' },
+        ]}
+        onCommit={setVolume}
+      />
+    </Field>
+  );
+};
+
 /** The accepted value stays focusable when the surrounding field is read-only. */
 export const ReadOnly = () => (
   <Field label="Scale" layout="stacked" readOnly>

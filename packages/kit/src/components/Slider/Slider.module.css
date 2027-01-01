@@ -54,6 +54,33 @@
     white-space: nowrap;
   }
 
+  /* The words of a named place stand under it, flush with the ends at the ends. */
+  .places {
+    grid-column: 1;
+    display: grid;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+  }
+
+  .places > span {
+    position: relative;
+    grid-area: 1 / 1;
+    justify-self: start;
+    inset-inline-start: calc(12px + (100% - 24px) * var(--_at));
+    translate: calc(-100% * var(--_at));
+    white-space: nowrap;
+  }
+
+  .places > span:dir(rtl) {
+    translate: calc(100% * var(--_at));
+  }
+
+  .places > [data-ov-here] {
+    color: var(--ov-fg);
+  }
+
   /* One number is told above the track: its words stand where the thumb would, from flush with the left of its place at the start to flush with the right at the end, so that they never leave the slider. */
   .now {
     grid-column: 1;

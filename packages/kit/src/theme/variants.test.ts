@@ -112,6 +112,7 @@ describe('derived paint in installed themes', () => {
   it('fills the new roles from final overrides without replacing explicit ancestor paint', () => {
     const css = rendered({
       ...variant,
+      material: 'opaque-only',
       colors: {
         ...pins,
         accent: '#486884',
@@ -151,7 +152,7 @@ describe('derived paint in installed themes', () => {
       expect(css).toContain(`--ov-${role}: ${paint};`);
     }
 
-    // The ring is the theme's own colour, as light as still stands off the sheet.
+    // The ring of a solid window is the theme's own colour, as light as still stands off the sheet.
     expect(css).toMatch(/--ov-focus-ring: #81A1C1[0-9A-F]{2};/);
     expect(css).not.toMatch(/--ov-chart-(?:purple|teal):/);
   });

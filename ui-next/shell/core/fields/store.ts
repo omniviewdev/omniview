@@ -697,7 +697,9 @@ export function createFormStore(options: FormOptions): FormStore {
           ? rec.options === undefined
             ? spec.options
             : Object.freeze([...rec.options.rows])
-          : undefined,
+          : spec.kind === 'number'
+            ? spec.options
+            : undefined,
         optionsState,
         selected: selectedOf(rec),
         message: message === undefined ? undefined : Object.freeze(message),

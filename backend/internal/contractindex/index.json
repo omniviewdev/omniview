@@ -2666,13 +2666,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 90,
+      "revision": 91,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:be433c757bcace7749df84196bca9c413a6bd0cbd4e7249005e90abde8997fdd",
+      "digest": "sha256:0130b971f693baf4ea2e40c6d2bb398a91089c1c665d03839564f5b8ba2c1c6d",
       "items": [
         {
           "key": "export:AccessChip",
@@ -5605,6 +5605,10 @@
         {
           "key": "export:SliderProps",
           "since": 0
+        },
+        {
+          "key": "export:SliderStop",
+          "since": 91
         },
         {
           "key": "export:SortableAxis",

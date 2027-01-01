@@ -360,12 +360,12 @@ describe('a setting that applies when it is chosen', () => {
 describe('revert to what the window opened with', () => {
   it('writes every changed setting back in one commit, and counts only the ones the host holds differently', async () => {
     const { session, host, clock } = await rig({ 'appearance.density': 'comfortable' });
-    const ids = ['appearance.density', 'appearance.glass'];
+    const ids = ['appearance.density', 'appearance.transparency'];
     expect(session.changedSinceOpen(ids)).toEqual([]);
     const { form } = ready(session);
     form.setValue('appearance.density', 'compact');
     await clock.flush();
-    form.setValue('appearance.glass', false);
+    form.setValue('appearance.transparency', 20);
     await clock.flush();
     expect(session.changedSinceOpen(ids)).toEqual(ids);
     const commits = host.calls.commit.length;
@@ -374,7 +374,7 @@ describe('revert to what the window opened with', () => {
     expect(host.calls.commit).toHaveLength(commits + 1);
     expect(host.calls.commit.at(-1)).toEqual({
       'appearance.density': 'comfortable',
-      'appearance.glass': true,
+      'appearance.transparency': 60,
     });
     expect(session.changedSinceOpen(ids)).toEqual([]);
     expect(await session.revertToOpen(ids)).toBe(false);
