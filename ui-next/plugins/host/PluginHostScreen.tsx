@@ -368,7 +368,7 @@ const toastDuration = appToastDuration();
  * The window's saved session is read beside all of that, and the host is drawn once it has: its tabs and the panel are the first frame, so nothing is drawn and then moved. The read
  * is bounded (`READ_DEADLINE_MS`) and never fails, so the window is never held back by it for longer than that, and never blank for good. The capabilities of the window's terminals are read from the tab's own storage (`loadAppTerminalChannels`: synchronous, never failing), so that the terminals the window left are found from the first frame.
  *
- * What a person turned off (`extensionSettings`: the host's settings `extensions.*`) is read beside the first paint and told to the authority, which places no contribution until it has been told (`awaitSwitches`): the window is drawn at once, and an extension turned off is never placed, not even for the moment the host takes to say so. The wait is bounded (`SETTLE_MS`) and never fails: a host that does not answer leaves everything on until it does.
+ * What a person turned off (`extensionSettings`: the host's settings `extensions.*`) is read beside the first paint and told to the authority, which places nothing of a plugin until it has been told (`awaitSwitches`): the window is drawn at once, and an extension turned off is never placed, not even for the moment the host takes to say so. The wait is bounded (`SETTLE_MS`) and never fails: a host that does not answer leaves everything on until it does.
  */
 export function PluginHostScreen() {
   const [store] = useState(() => new PluginStore());
@@ -464,7 +464,7 @@ export function PluginHostScreen() {
   }, []);
   useEffect(startEstateInventory, []);
 
-  // What a person turned off is told to the authority as soon as the host has said it, or after a deadline with nothing off, and each time the host's settings change, in this window or in another. Until the first call the authority places no contribution, and the window is drawn all the same.
+  // What a person turned off is told to the authority as soon as the host has said it, or after a deadline with nothing off, and each time the host's settings change, in this window or in another. Until the first call the authority places nothing of a plugin, and the window is drawn all the same.
   useEffect(() => {
     let current = true;
     const apply = () => {

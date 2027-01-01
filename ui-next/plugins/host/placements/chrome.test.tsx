@@ -25,6 +25,7 @@ import type {
 import { PlacementBoundary } from '../../../page/PlacementBoundary';
 import { makeNotices, type Fixture } from '../../../shell/core/notices/testing';
 import type { TabsStore } from '../../../shell/core/tabs';
+import { offerBars } from './hostOffers';
 import { installPopover, teardown } from '../../../shell/notices/testing';
 import type { PanelBindings } from '../../../shell/panel/host';
 import { staticPanel, panelSwitch } from '../../../shell/panel/testing';
@@ -1103,6 +1104,40 @@ describe('the status bar over the item controller', () => {
 
     await world.user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('lists what the window itself offers in Customize layout among the items of plugins, and hides it as one of them', async () => {
+    const world = await mount([contributor('zeta', [{ id: 'jobs' }])]);
+    const stop = offerBars(world.authority, {
+      status: {
+        beacon: {
+          title: 'Beacon',
+          watch: (emit) => {
+            emit({ text: 'on' });
+          },
+        },
+      },
+    });
+    await world.pass();
+    await world.emit('zeta/jobs', { text: 'one' });
+    expect(namesOf(world.bar)).toEqual(['Beacon, on', 'jobs, one']);
+
+    fireEvent.contextMenu(world.bar, { button: 2, clientX: 10, clientY: 10 });
+    await world.user.click(
+      within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Customize layout' }),
+    );
+    const boxes = within(
+      screen.getByRole('dialog', { name: 'Customize layout' }),
+    ).getAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes.map((box) => box.closest('label')?.textContent)).toEqual(['Beacon', 'jobs']);
+
+    await world.user.click(boxes[0]);
+    await world.pass();
+    expect(world.layouts.written).toEqual([
+      { statusBar: [{ id: 'host/beacon', hidden: true }, { id: 'zeta/jobs' }], topBar: [] },
+    ]);
+    expect(namesOf(world.bar)).toEqual(['jobs, one']);
+    stop();
   });
 
   it('lists the items in Customize layout and changes nothing, with the reason, while the choices cannot be kept', async () => {

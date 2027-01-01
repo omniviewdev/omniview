@@ -35,6 +35,7 @@ import { arrangeBar, arrangementOf, chromeItemsOf } from './arrange';
 import type { ChromeFacts, ChromeFactsStore } from './chromeFacts';
 import type { HostBarSpec, HostItemStore } from '../../../shell/chrome/hostItems';
 import { sameFace } from '../../../shell/chrome/face';
+import { hostOfferOf } from './hostOffers';
 import { readItem, refusal, type ItemRead } from './itemResult';
 import { type BarFace, type ItemPlacement } from '../../../shell/chrome/itemFace';
 import { addListener } from '../../../listen';
@@ -96,7 +97,7 @@ export type BarStore = {
 
 export type ItemController = {
   readonly bar: (placement: ItemPlacement) => BarStore;
-  /** What a press on an item that acts does: a host item's function, or the command of an offer's item, which asks the question its offer declares, runs the code and tells the person what came of it. */
+  /** What a press on an item that acts does: the function of one of the window's own, or the command of an offer's item, which asks the question its offer declares, runs the code and tells the person what came of it. */
   readonly activate: (placement: ItemPlacement, id: string) => void;
   /** Closes the leases, stops every `watch`, and lets go of the window. */
   readonly dispose: () => void;
@@ -217,8 +218,10 @@ function afterPaint(then: () => void): () => void {
   };
 }
 
-const pressOf = ({ declaration }: ExtensionBinding, openable: boolean): BarEntry['press'] => {
+const pressOf = (binding: ExtensionBinding, openable: boolean): BarEntry['press'] => {
+  const { declaration } = binding;
   if (
+    hostOfferOf(binding)?.run !== undefined ||
     commandActionOf(declaration) !== undefined ||
     (openViewActionOf(declaration) !== undefined && openable)
   ) {
@@ -337,7 +340,10 @@ class Items implements ItemController {
     const slot = this.#slots.find((candidate) => candidate.placement === placement)!;
     for (const item of slot.items.values()) {
       if (item.binding.offer === id && slot.view.entries.has(id)) {
-        if (item.key !== undefined) {
+        const own = hostOfferOf(item.binding);
+        if (own !== undefined) {
+          own.run?.();
+        } else if (item.key !== undefined) {
           this.#press(slot, item, item.key);
         } else if (item.openable) {
           this.#openView(slot, item);
@@ -375,7 +381,7 @@ class Items implements ItemController {
     for (const slot of this.#slots) {
       if (slot.placement === placement) {
         for (const item of slot.items.values()) {
-          if (item.binding.offer === id) {
+          if (item.binding.offer === id && hostOfferOf(item.binding) === undefined) {
             this.#authority.diagnostics.failed(item.binding, 'render', error);
             return;
           }
@@ -649,7 +655,21 @@ class Items implements ItemController {
       },
       { once: true },
     );
-    void this.#start(item, run);
+    const own = hostOfferOf(item.binding);
+    if (own === undefined) {
+      void this.#start(item, run);
+      return;
+    }
+
+    // The window's own code: there is nothing to read, and what it says is typed.
+    own.watch(
+      (face) => {
+        if (!run.ended) {
+          this.#want(item, face === null ? BLANK : Object.freeze({ face, failed: false }));
+        }
+      },
+      { signal: demand.signal },
+    );
   }
 
   /** The demand ended: its offer was withdrawn or hidden, its lease closed, its contributor reloaded, or its input changed. */

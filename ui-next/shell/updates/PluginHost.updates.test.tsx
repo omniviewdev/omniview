@@ -1,14 +1,19 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { ColumnLayoutsContext } from '../../page/columnLayout/useColumnLayout';
+import { hostWindow } from '../../page/columnLayout/testing';
+import { ExtensionAuthority } from '../../plugins/host/extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from '../../plugins/host/extensions/extensionAuthorityContext';
 import { PluginHost, type PluginHostProps } from '../../plugins/host/PluginHost';
 import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import { incompatibleFailure } from '../../plugins/loader/failure';
 import { NO_ROUTE } from '../../plugins/host/pages/route';
 import { acme, startedOn } from '../../plugins/testing';
+import { ChromeItemsProvider } from '../chrome/hostItems';
 import type { TabsStore } from '../index';
 import { installDialog } from '../palette/testing';
-import { fakeHost, gadgetUpdate, type FakeHost } from './testing';
+import { available, fakeHost, gadgetUpdate, wireStatus, type FakeHost } from './testing';
 
 // The window's wiring of updates, through the real window: the host's request opens the dialog, and a plugin's review closes it and opens the Plugins page on that plugin.
 
@@ -68,6 +73,48 @@ describe('the updates of the window', () => {
       );
     });
     expect(screen.queryByRole('dialog', { name: 'Software update' })).toBeNull();
+  });
+
+  it('offers the app update in the status bar, whose press opens the dialog and says nothing of itself', async () => {
+    const host = fakeHost();
+    const authority = new ExtensionAuthority();
+    onTestFinished(() => {
+      authority.dispose();
+    });
+    const { layouts } = hostWindow();
+    render(
+      <ColumnLayoutsContext value={layouts}>
+        <ExtensionAuthorityContext value={authority}>
+          <ChromeItemsProvider>
+            <PluginHost
+              plugins={plugins}
+              inventory="ready"
+              link={NO_ROUTE}
+              onRetry={vi.fn()}
+              onRetryInventory={vi.fn()}
+              updates={host.client}
+            />
+          </ChromeItemsProvider>
+        </ExtensionAuthorityContext>
+      </ColumnLayoutsContext>,
+    );
+    const user = userEvent.setup();
+    const bar = await screen.findByRole('contentinfo', { name: 'Status bar' });
+    await act(async () => {
+      host.changed(available());
+    });
+
+    await user.click(await within(bar).findByRole('button', { name: /Update available/ }));
+
+    expect(await screen.findByRole('dialog', { name: 'Software update' })).toBeInTheDocument();
+    expect(screen.queryByText(/Software update finished/)).toBeNull();
+
+    await act(async () => {
+      host.changed(wireStatus());
+    });
+    await waitFor(() => {
+      expect(within(bar).queryByRole('button', { name: /Update available/ })).toBeNull();
+    });
   });
 });
 
