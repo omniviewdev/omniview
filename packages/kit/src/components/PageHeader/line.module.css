@@ -254,6 +254,8 @@
 
   /* It covers the facts where it says more than its place has room for, and never what has the keyboard there. */
   .over {
+    --_room: 0px;
+
     position: absolute;
     inset-inline-end: 0;
     max-inline-size: max(100%, min(240px, var(--_room)));
