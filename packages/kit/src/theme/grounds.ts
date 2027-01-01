@@ -40,41 +40,42 @@ export type GroundTheme = {
 };
 
 /**
- * What the system's regular glass makes of eleven desktops (grays, full colors, and two dark ones), read from a real window on macOS 27, in front and behind another app: of each desktop the harder of the
- * two. A light gray is the lightest under a dark frame, for the glass takes the glare of white. The inks of the frame are read over the worst of them; the whole reading is in `glass.fixture.json`.
+ * What the system's regular glass makes of eleven desktops, read from real windows on macOS 27 while the system's own setting for its glass is at the clearest: at any other the desktop is further away. Of
+ * each desktop the harder reading of two, in front and behind another app. The inks of the frame are read over the worst of them; the whole reading, at three settings of the system, is in
+ * `glass.fixture.json`.
  */
 const DESKTOPS = {
   dark: [
     '#141414',
-    '#232323',
     '#7A7A7A',
-    '#8C8C8C',
-    '#FF0B05',
-    '#00B100',
-    '#4113FF',
-    '#919100',
-    '#00A4A3',
-    '#FF00FF',
-    '#D77700',
+    '#939393',
+    '#FF0C0C',
+    '#00CE00',
+    '#1819FF',
+    '#A1A100',
+    '#00BEBE',
+    '#FF07FF',
+    '#E07C00',
+    '#BA868F',
   ],
   light: [
-    '#909090',
-    '#C0C0C0',
-    '#FEFEFE',
-    '#FF8A76',
-    '#54FF44',
-    '#A880FF',
-    '#F9F927',
-    '#44FFFF',
-    '#FF80FF',
-    '#E68C85',
-    '#978BD9',
+    '#666666',
+    '#ABABAB',
+    '#ECECEC',
+    '#FF4343',
+    '#00FF00',
+    '#5A5BFF',
+    '#FF38FF',
+    '#42A2F8',
+    '#ED5555',
+    '#499549',
+    '#6262D5',
   ],
 } as const;
 /** How much of its light the color of a dark frame loses, in percent, where the window is as clear as it gets: smoked glass shows more of the desktop under the same words than a gray veil. */
 const SMOKED = 80;
-/** A dark frame shows less of the same desktop than a light one: its glass clears sooner, so that one value feels alike in both. */
-const CLEARS = { dark: 0.8, light: 1 } as const;
+/** The slider clears the glass sooner than evenly, and a dark frame sooner than a light one, which shows more of the same desktop: one value feels alike in both, and the default shows a good part of what the end does. */
+const CLEARS = { dark: 0.6, light: 0.8 } as const;
 
 /** How glassy a window is where nobody has chosen: 0 is solid, 100 as clear as the theme's words allow. */
 export const DEFAULT_TRANSPARENCY = 60;

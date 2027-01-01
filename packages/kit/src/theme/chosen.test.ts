@@ -100,7 +100,10 @@ describe('the accent of the system', () => {
   it('keeps its ring seen on the frame over every desktop, however much of it a person lets through', () => {
     for (const id of ['system-dark', 'system-light']) {
       const theme = themeOf(id);
-      const desktops = [...glass[theme.scheme].front, ...glass[theme.scheme].behind];
+      const desktops = Object.values(glass.tints).flatMap((tint) => [
+        ...tint[theme.scheme].front,
+        ...tint[theme.scheme].behind,
+      ]);
       for (const accent of ACCENTS) {
         for (const transparency of [5, 30, 80, 100]) {
           const got = chosenProperties(id, theme, accent, transparency);

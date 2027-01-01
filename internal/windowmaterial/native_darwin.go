@@ -70,7 +70,11 @@ func Configure(app *application.App, service *settings.Service, options *applica
 		}
 		// A page that goes with its slider held takes the desktop with it that only the slider asked for.
 		gone := func(*application.WindowEvent) {
-			if projection.release(name) {
+			message, changed := projection.release(name)
+			if message != nil {
+				app.Event.Emit(settings.AppearancePreviewEvent, message)
+			}
+			if changed {
 				c.preferenceChanged()
 				c.changed()
 			}

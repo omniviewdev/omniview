@@ -23,11 +23,14 @@ const mix = (top: string, under: string, share: number) =>
     .join('')}`;
 const share = (hex: string) => (hex.length === 9 ? Number.parseInt(hex.slice(7), 16) / 255 : 1);
 
-// The system's glass over every desktop that was measured, in front and behind another app: black first.
+// The system's glass over every desktop that was measured, in front and behind another app, with the system's own glass clear, as it comes and tinted.
+const TINTS = Object.values(glass.tints);
 const MATERIAL = {
-  dark: [...glass.dark.behind, ...glass.dark.front],
-  light: [...glass.light.behind, ...glass.light.front],
+  dark: [...new Set(TINTS.flatMap(({ dark }) => [...dark.behind, ...dark.front]))],
+  light: [...new Set(TINTS.flatMap(({ light }) => [...light.behind, ...light.front]))],
 };
+/** The one that a new system has. */
+const USUAL = glass.tints['0.5'];
 const WHITE = glass.desktops.indexOf('#FFFFFF');
 const WORDS = [
   '--_frame-fg-full',
@@ -95,7 +98,7 @@ describe('the grounds of a theme', () => {
       const apart = STEPS.map((transparency) => {
         const tinted = of(theme, { transparency }).get('--_frame-tinted') ?? '';
         const shown = (desktop: number) =>
-          lightness(mix(tinted, MATERIAL[theme.scheme][desktop] ?? '', share(tinted)));
+          lightness(mix(tinted, USUAL[theme.scheme].behind[desktop] ?? '', share(tinted)));
         return shown(WHITE) - shown(0);
       });
       expect(apart[0]).toBe(0);
