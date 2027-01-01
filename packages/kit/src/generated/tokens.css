@@ -338,6 +338,7 @@
     --ov-focus-ring: #0A84FFFA;
     --_on-dark: block;
     --_on-light: none;
+    --_band-lines: none;
     --_line-quiet: 0.72;
     --_rail: var(--ov-progress-track);
     --_rail-edge: transparent;
@@ -560,6 +561,7 @@
     --ov-focus-ring: #0068DCC9;
     --_on-dark: none;
     --_on-light: block;
+    --_band-lines: none;
     --_line-quiet: 0.72;
     --_rail: var(--ov-progress-track);
     --_rail-edge: transparent;
@@ -782,6 +784,7 @@
     --ov-focus-ring: #5485E5;
     --_on-dark: block;
     --_on-light: none;
+    --_band-lines: none;
     --_line-quiet: 0.72;
     --_rail: var(--ov-progress-track);
     --_rail-edge: transparent;
@@ -1004,6 +1007,7 @@
     --ov-focus-ring: #4584F8FC;
     --_on-dark: block;
     --_on-light: none;
+    --_band-lines: none;
     --_line-quiet: 0.72;
     --_rail: var(--ov-progress-track);
     --_rail-edge: transparent;
@@ -1226,6 +1230,7 @@
     --ov-focus-ring: #2B6EF0DE;
     --_on-dark: none;
     --_on-light: block;
+    --_band-lines: none;
     --_line-quiet: 0.72;
     --_rail: var(--ov-progress-track);
     --_rail-edge: transparent;
@@ -1448,6 +1453,7 @@
     --ov-focus-ring: #8162F8;
     --_on-dark: block;
     --_on-light: none;
+    --_band-lines: none;
     --_line-quiet: 0.72;
     --_rail: var(--ov-progress-track);
     --_rail-edge: transparent;
@@ -1670,6 +1676,7 @@
     --ov-focus-ring: #3B88D8FC;
     --_on-dark: block;
     --_on-light: none;
+    --_band-lines: none;
     --_line-quiet: 0.72;
     --_rail: var(--ov-progress-track);
     --_rail-edge: transparent;
@@ -1892,6 +1899,7 @@
     --ov-focus-ring: #4690C6FC;
     --_on-dark: block;
     --_on-light: none;
+    --_band-lines: none;
     --_line-quiet: 0.72;
     --_rail: var(--ov-progress-track);
     --_rail-edge: transparent;
@@ -2114,6 +2122,7 @@
     --ov-focus-ring: #2079BAE0;
     --_on-dark: none;
     --_on-light: block;
+    --_band-lines: none;
     --_line-quiet: 0.72;
     --_rail: var(--ov-progress-track);
     --_rail-edge: transparent;
@@ -2336,6 +2345,7 @@
     --ov-focus-ring: #6FC3FF;
     --_on-dark: block;
     --_on-light: none;
+    --_band-lines: linear-gradient(var(--ov-edge) 1px, transparent 1px calc(100% - 1px), var(--ov-edge) calc(100% - 1px));
     --_line-quiet: 1;
     --_rail: transparent;
     --_rail-edge: var(--ov-progress-track);
@@ -2558,6 +2568,7 @@
     --ov-focus-ring: #0F4A85;
     --_on-dark: none;
     --_on-light: block;
+    --_band-lines: linear-gradient(var(--ov-edge) 1px, transparent 1px calc(100% - 1px), var(--ov-edge) calc(100% - 1px));
     --_line-quiet: 1;
     --_rail: transparent;
     --_rail-edge: var(--ov-progress-track);
