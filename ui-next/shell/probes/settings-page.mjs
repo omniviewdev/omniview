@@ -133,8 +133,8 @@ async function navPart(env) {
           `a row starts ${round(first[0] - navBox[0])} px inside the navigation and is ${first[2]} px wide, wanted 6 and ${navBox[2] - 12}`,
         );
       }
+      // Its ink is the frame's, lifted for what shines through the glass: `navstates` holds it against the theme.
       sameStyle(where, 'page.nav', "a page's row", mock, shell, 'navFirst', [
-        'color',
         'fontSize',
         'lineHeight',
         'paddingTop',
