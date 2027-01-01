@@ -225,8 +225,45 @@
     border-radius: var(--ov-radius-control);
   }
 
-  .turn {
+  .flat {
     display: contents;
+  }
+
+  /* The commands, and over them the work that one of them started: they keep their room, and where work can come there is room for a few words at all times. */
+  .turn {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+    min-height: var(--ov-control-height);
+  }
+
+  .turn[data-ov-slot] {
+    min-width: 96px;
+  }
+
+  .turn > [data-ov-away] {
+    visibility: hidden;
+  }
+
+  .flat > [data-ov-away] {
+    display: none;
+  }
+
+  /* It covers the facts where it says more than its place has room for, and never what has the keyboard there. */
+  .over {
+    position: absolute;
+    inset-inline-end: 0;
+    max-inline-size: max(100%, min(240px, var(--_room)));
+    inline-size: max-content;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-fill);
+  }
+
+  .line:has(.facts :focus-visible) .over {
+    max-inline-size: 100%;
   }
 
   .own {

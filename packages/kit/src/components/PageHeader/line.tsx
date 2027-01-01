@@ -14,7 +14,7 @@ import {
 import { createPortal } from 'react-dom';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { addListener } from '../../shared/listen';
-import { useMeasure } from '../../shared/useMeasure';
+import { useMeasure, watchSizes } from '../../shared/useMeasure';
 import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
 import { menuTrigger, useMenu } from '../Menu';
@@ -23,7 +23,7 @@ import { StatusMark } from '../Status';
 import { Facts } from './Facts';
 import type { PageHeaderCrumb, PageHeaderFact, PageHeaderState } from './PageHeader';
 import styles from './line.module.css';
-import { useTabsPlaced } from './tabsUnder';
+import { besideWork, roomOver, useTabsPlaced } from './tabsUnder';
 
 type SeatName = 'start' | 'facts' | 'end' | 'lead';
 
@@ -274,39 +274,100 @@ function Way({ path }: { readonly path: readonly PageHeaderCrumb[] }) {
   );
 }
 
-/** One of two that stand in one place of the line, by turns: the commands, and the work that one of them started. The focus goes from the one to the other instead of to nothing. The work is focused as a whole, beside its record and not in it: a record that ended does not clear while the focus is in it. */
-export function Turn({
+/** The work that a command started. It has the focus that the command had, and gives it back: it is focused as a whole, beside its record and not in it, as a record that ended does not clear while the focus is in it. */
+function Work({
   passedRef,
   label,
+  over,
   children,
 }: {
-  /** Whether the one that leaves had the focus. */
+  /** Set as it goes: whether it had the focus. */
   readonly passedRef: RefObject<boolean>;
-  /** The name of the work; the commands have none. */
-  readonly label?: string | undefined;
+  readonly label: string;
+  readonly over: boolean;
   readonly children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const work = label !== undefined;
+  const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
     const element = box.current;
-    if (passedRef.current) {
-      passedRef.current = false;
-      (work ? element : element?.querySelector('button'))?.focus({ preventScroll: true });
+    // The commands are out of reach since this commit, and the one with the focus has it until the next frame.
+    if (element?.previousElementSibling?.contains(element.ownerDocument.activeElement) === true) {
+      element.focus({ preventScroll: true });
     }
 
     // Before the element leaves the document.
     return () => {
       passedRef.current = element?.contains(element.ownerDocument.activeElement) === true;
     };
-  }, [passedRef, work]);
-  return work ? (
-    <div ref={box} className={styles.operation} role="group" aria-label={label} tabIndex={-1}>
+  }, [passedRef]);
+  useLayoutEffect(() => {
+    if (!over || box.current === null) {
+      return undefined;
+    }
+
+    const read = () => {
+      setRoom(roomOver(box.current));
+    };
+    read();
+    return watchSizes(besideWork(box.current), read);
+  });
+  return (
+    <div
+      ref={box}
+      className={over ? styles.over : styles.operation}
+      style={{ '--_room': `${String(room)}px` }}
+      role="group"
+      aria-label={label}
+      tabIndex={-1}
+    >
       {children}
     </div>
-  ) : (
-    <div ref={box} className={styles.turn}>
-      {children}
+  );
+}
+
+/**
+ * The commands, and in their place for a while the work that one of them started. The focus goes from the one to the other instead of to nothing.
+ * In a line with the name of its page (`over`) the commands keep their room and the work lies over it, and over the facts beside it where it says more: the line is as it was before, and so is the page under it.
+ */
+export function Turn({
+  over,
+  slot,
+  work,
+  children,
+}: {
+  readonly over: boolean;
+  /** Work can come here: it has the room of a few words at all times. */
+  readonly slot: boolean;
+  readonly work: { readonly label: string; readonly view: ReactNode } | undefined;
+  readonly children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const passed = useRef(false);
+  const runs = work !== undefined;
+  useLayoutEffect(() => {
+    if (!runs && passed.current) {
+      box.current?.querySelector('button')?.focus({ preventScroll: true });
+    }
+
+    passed.current = false;
+  }, [runs]);
+  return (
+    <div className={over ? styles.turn : styles.flat} data-ov-slot={slot ? '' : undefined}>
+      <div
+        ref={box}
+        className={styles.flat}
+        data-ov-away={runs ? '' : undefined}
+        inert={runs}
+        aria-hidden={runs ? true : undefined}
+      >
+        {children}
+      </div>
+      {work === undefined ? null : (
+        <Work passedRef={passed} label={work.label} over={over}>
+          {work.view}
+        </Work>
+      )}
     </div>
   );
 }
