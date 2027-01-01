@@ -148,9 +148,9 @@ export function useSlide(
       const at = measure.current();
       // What is on its way goes on where nothing has another place than before. At rest a shift of a pixel, as letters make that come in their own face, is no way to go.
       const least = items.some(slides) ? 0.5 : LEAST;
-      if (
-        relaid &&
-        last !== null &&
+      const stays =
+        last?.window === window.innerWidth &&
+        at.size === last.at.size &&
         [...at].every(([name, { start, width }]) => {
           const was = last.at.get(name);
           return (
@@ -158,13 +158,12 @@ export function useSlide(
             Math.abs(was.start - start) < least &&
             Math.abs(was.width - width) < least
           );
-        })
-      ) {
-        last.at = at;
+        });
+      before.current = { of: arrangement, group, window: window.innerWidth, at };
+      if (stays) {
         return;
       }
 
-      before.current = { of: arrangement, group, window: window.innerWidth, at };
       if (last === null || items.length === 0 || typeof items[0].animate !== 'function') {
         return;
       }
