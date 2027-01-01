@@ -204,7 +204,7 @@ func judgeMember(
 		return beneath, secret, true
 	}
 	switch {
-	case name == "value" && (agentout.NamesPairValue(members[memberName].String) || agentout.NamesPairValue(members[memberKey].String)),
+	case holdsPairSecret(name, members),
 		namedPayload(name, member), payloadMemberName(normalizedMemberName(name), depth),
 		reference && !namesInReference(name, member.String):
 		secret = coveredByMore
@@ -212,6 +212,19 @@ func judgeMember(
 		secret = max(secret, coveredByName)
 	}
 	return beneath, secret, refers
+}
+
+// holdsPairSecret says that name is the value of a pair among members whose label names a secret (see [agentout.PairLabel]).
+func holdsPairSecret(name string, members map[string]resourcev2.Value) bool {
+	if !agentout.PairValue(name) {
+		return false
+	}
+	for beside, member := range members {
+		if agentout.PairLabel(beside) && agentout.NamesPairValue(member.String) {
+			return true
+		}
+	}
+	return false
 }
 
 // coverFields takes out of body every value that may be secret at or beneath the fields, each the steps to one from the

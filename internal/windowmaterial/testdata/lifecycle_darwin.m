@@ -35,7 +35,7 @@ int main(void) {
             if (solid.available) {
                 assert(glass.shown && !window.opaque);
                 NSView *effect = root.subviews.firstObject;
-                assert([effect isKindOfClass:NSVisualEffectView.class]);
+                assert([effect isKindOfClass:NSClassFromString(@"NSGlassEffectView")]);
                 assert(root.subviews.count == 3 && web.superview == root && root.subviews.lastObject == dragOverlay);
                 assert(window.firstResponder == responder);
                 [window setContentSize:NSMakeSize(600, 380)];

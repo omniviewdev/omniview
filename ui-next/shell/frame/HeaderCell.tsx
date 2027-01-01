@@ -86,7 +86,7 @@ export function HeaderCell({
   /** The connection as the page on screen says it, with what can be done with it. Absent: the page is read in none, or has not said it. */
   readonly face: ShellLaneFace | undefined;
 }) {
-  const { chosen, units } = useSyncExternalStore(places.subscribe, places.getSnapshot);
+  const { chosen, units, starting } = useSyncExternalStore(places.subscribe, places.getSnapshot);
   const all = units.flatMap((unit) => unit.places.map((place) => place.name));
   const { cuts, hold, free } = useStillCuts(all, HEADED, placeEnds);
   const { picker } = face ?? {};
@@ -105,7 +105,10 @@ export function HeaderCell({
           return false;
         }
       : undefined;
-  const state = stateOf(face);
+  const state =
+    starting === undefined
+      ? stateOf(face)
+      : { role: 'progress' as const, word: `Connecting to ${starting}` };
   const name = waits ? (face?.text ?? '') : (chosen?.name ?? HOME);
   // Its environment is what a person must not miss: production has a plate, which stays beside a state; any other word stands in the line.
   const { environment, several } = chosen ?? {};
@@ -183,7 +186,9 @@ export function HeaderCell({
               {plate}
               {word === undefined ? null : `${word} · `}
               <StatusMark role={state.role} />
-              <span className={styles.state}>{state.word}</span>
+              <span className={styles.state} data-shell-part="headerState">
+                {starting === undefined || plate === null ? state.word : `${starting}…`}
+              </span>
             </>
           )
         }

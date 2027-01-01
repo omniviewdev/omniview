@@ -68,12 +68,10 @@
   }
 
   /* With no room for the name beside them the tabs have a line of their own under it. */
-  @container (max-width: 440px) {
-    .chrome[data-ov-line] .tabs {
-      display: block;
-      flex: 0 0 100%;
-      order: 1;
-    }
+  .chrome[data-ov-line] [data-ov-tabs-under] > .tabs {
+    display: block;
+    flex: 0 0 100%;
+    order: 1;
   }
 
   /* The one scroll region (`data-ov-scrolls='pane'`, styles/base.css: the inset, and the lane of the scrollbar within the right one).

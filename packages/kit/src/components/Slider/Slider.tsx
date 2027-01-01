@@ -11,6 +11,9 @@ export type SliderMarks = {
   readonly at?: { readonly value: number; readonly label: string } | undefined;
 };
 
+/** A named place on a slider's scale. */
+export type SliderStop = { readonly value: number; readonly label: string };
+
 export type SliderProps = {
   /** Accepted value. During a gesture only the slider's local preview moves. */
   readonly value: number;
@@ -35,6 +38,8 @@ export type SliderProps = {
    * and never meets the ends' words), with a tick on the rail. A number past an end stands at that end.
    */
   readonly marks?: SliderMarks | undefined;
+  /** Named places of a continuous scale, each with its words under the track and a tick on it. They replace the numeric readout, and a value on one of them is read by its name. */
+  readonly stops?: readonly SliderStop[] | undefined;
   /** Accessible name when not wrapped in a Field. */
   readonly label?: string | undefined;
   readonly invalid?: boolean | undefined;
@@ -81,6 +86,7 @@ export function Slider({
   unit,
   stopLabels,
   marks,
+  stops,
   label,
   invalid,
   readOnly,
@@ -218,16 +224,19 @@ export function Slider({
 
   const shown = control.locked ? accepted : (draft ?? accepted);
   const position = max > min ? (100 * (shown - min)) / (max - min) : 0;
-  const stopLabel = stopLabels?.[Math.round((shown - min) / step)];
+  const stopLabel =
+    stopLabels?.[Math.round((shown - min) / step)] ??
+    stops?.find(({ value: place }) => place === shown)?.label;
+  const placeOf = (place: number) => Math.max(0, Math.min(1, (place - min) / (max - min)));
   const text =
     stopLabel ?? (unit ? `${shown}${/^\p{L}/u.test(unit) ? ' ' : ''}${unit}` : String(shown));
-  const share = marks?.at && Math.max(0, Math.min(1, (marks.at.value - min) / (max - min)));
+  const share = marks?.at && placeOf(marks.at.value);
   return (
     <span
       {...dataAttributes(rest)}
       className={styles.root}
       data-ov-part="slider"
-      data-ov-marked={stopLabels ? 'true' : marks && 'scale'}
+      data-ov-marked={(stopLabels ?? stops) ? 'true' : marks && 'scale'}
       data-ov-disabled={control.reason === undefined ? undefined : 'true'}
     >
       {marks?.at ? (
@@ -249,6 +258,15 @@ export function Slider({
             style={{ '--_at': share }}
           />
         )}
+        {stops?.map((stop) => (
+          <span
+            key={stop.value}
+            className={styles.tick}
+            data-ov-part="tick"
+            aria-hidden="true"
+            style={{ '--_at': placeOf(stop.value) }}
+          />
+        ))}
         <input
           id={control.id}
           className={styles.input}
@@ -324,6 +342,18 @@ export function Slider({
         <span className={styles.marks} data-ov-part="marks" aria-hidden="true">
           <span>{marks.from}</span>
           <span>{marks.to}</span>
+        </span>
+      ) : stops ? (
+        <span className={styles.places} data-ov-part="places" aria-hidden="true">
+          {stops.map((stop) => (
+            <span
+              key={stop.value}
+              data-ov-here={stop.value === shown ? 'true' : undefined}
+              style={{ '--_at': placeOf(stop.value) }}
+            >
+              {stop.label}
+            </span>
+          ))}
         </span>
       ) : (
         <span

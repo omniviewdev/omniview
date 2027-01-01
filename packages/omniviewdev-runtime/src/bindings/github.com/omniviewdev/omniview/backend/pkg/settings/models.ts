@@ -66,7 +66,10 @@ export class AppearanceMaterial {
 }
 
 export class AppearancePreferences {
-    "glass": boolean;
+    /**
+     * Transparency is how much of the desktop shows through the frame: 0 is a solid window, 100 as much as the theme's words allow.
+     */
+    "transparency": number;
     "theme": string;
     "themeMode": string;
     "themeDark": string;
@@ -77,14 +80,14 @@ export class AppearancePreferences {
     "tabLabels": string;
 
     /**
-     * ReduceTransparency asks for a solid window whatever Glass says. That choice is kept.
+     * ReduceTransparency asks for a solid window whatever Transparency says. That choice is kept.
      */
     "reduceTransparency": boolean;
 
     /** Creates a new AppearancePreferences instance. */
     constructor($$source: Partial<AppearancePreferences> = {}) {
-        if (!("glass" in $$source)) {
-            this["glass"] = false;
+        if (!("transparency" in $$source)) {
+            this["transparency"] = 0;
         }
         if (!("theme" in $$source)) {
             this["theme"] = "";

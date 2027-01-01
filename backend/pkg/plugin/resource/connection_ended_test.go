@@ -1,9 +1,13 @@
 package resource
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -145,4 +149,102 @@ func TestARemovedConnectionProfileIsToldToTheWindows(t *testing.T) {
 	require.NoError(t, f.ctrl.RemoveConnection(testInvocationContext(), lifecyclePlugin, "added"))
 
 	require.Contains(t, toldStatuses(t, emitter), "added "+string(types.ConnectionStatusNotFound))
+}
+
+// A connection that comes back to the list and is started before the host has read the list goes on running: that read tells no window that it
+// ended, and it stays watched, so that a loss of it is told.
+func TestAConnectionThatWasStartedBeforeItsListWasReadIsNotToldAsEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMortal(t, "a", "b")
+		m.lists("a")
+		require.NoError(t, m.ctrl.RediscoverConnections(testInvocationContext(), comebackPlugin))
+		m.lists("a", "b")
+		m.connect("b")
+		require.NoError(t, m.ctrl.RediscoverConnections(testInvocationContext(), comebackPlugin))
+		synctest.Wait()
+
+		require.Equal(t, types.ConnectionStatusConnected, m.state("b").Readiness)
+		require.True(t, m.ctrl.windowsToldConnected(comebackPlugin, "b"))
+		require.NotNil(t, m.ctrl.healthEntryOf(comebackPlugin, "b"))
+
+		m.mu.Lock()
+		m.checks = map[string]types.ConnectionStatusCode{"b": types.ConnectionStatusError}
+		m.mu.Unlock()
+		time.Sleep(10 * time.Minute)
+		events := m.told.EventsWithKey(EventConnectionStatus)
+		last, ok := events[len(events)-1].Data[0].(ConnectionStatusPayload)
+		require.True(t, ok)
+		require.Equal(t, "b", last.ConnectionID)
+		require.Equal(t, string(types.ConnectionStatusFailed), last.Status)
+	})
+}
+
+// Between that start and the read, the plugin can end the client of the start as well: it drops the connection and lists it once more, or a read
+// that fails ends it. Then the windows are told.
+func TestAConnectionWhoseNewClientEndedBeforeItsListWasReadIsToldAsEnded(t *testing.T) {
+	for name, ends := range map[string]func(m *mortal, provider *mockProvider){
+		"dropped and listed again": func(m *mortal, provider *mockProvider) {
+			m.lists("a")
+			_, err := provider.NativeConnections(context.Background())
+			require.NoError(m.t, err)
+		},
+		"a read that fails": func(m *mortal, provider *mockProvider) {
+			m.lists("a")
+			read := provider.NativeConnectionsFunc
+			provider.NativeConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
+				_, err := read(ctx)
+				return nil, cmp.Or(err, errors.New("the list could not be read"))
+			}
+			require.Error(m.t, m.ctrl.RediscoverConnections(testInvocationContext(), comebackPlugin))
+			provider.NativeConnectionsFunc = read
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := newMortal(t, "a", "b")
+				provider, ok := m.ctrl.plugins[comebackPlugin].provider.(*readinessTestProvider)
+				require.True(t, ok)
+				m.lists("a")
+				require.NoError(t, m.ctrl.RediscoverConnections(testInvocationContext(), comebackPlugin))
+				m.lists("a", "b")
+				m.connect("b")
+				ends(m, provider.mockProvider)
+				m.lists("a", "b")
+				require.NoError(t, m.ctrl.RediscoverConnections(testInvocationContext(), comebackPlugin))
+				synctest.Wait()
+
+				told := toldStatuses(t, m.told)
+				require.Equal(t, "b "+string(types.ConnectionStatusDisconnected), told[len(told)-1])
+				require.False(t, m.ctrl.connectionStarted(comebackPlugin, "b"))
+				require.Nil(t, m.ctrl.healthEntryOf(comebackPlugin, "b"))
+			})
+		})
+	}
+}
+
+// Without an answer the client counts as ended: a page connects again, and none goes on reading a client that may be gone.
+func TestAConnectionThatIsBackAndThatThePluginSaysNothingOfIsToldAsEnded(t *testing.T) {
+	for name, answer := range map[string]func(ctx context.Context) error{
+		"an error":          func(context.Context) error { return errors.New("no") },
+		"no answer in time": func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m := newMortal(t, "a", "b")
+				provider, ok := m.ctrl.plugins[comebackPlugin].provider.(*readinessTestProvider)
+				require.True(t, ok)
+				m.lists("a")
+				require.NoError(t, m.ctrl.RediscoverConnections(testInvocationContext(), comebackPlugin))
+				m.lists("a", "b")
+				m.connect("b")
+				provider.statusFunc = func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+					return types.ConnectionStatus{}, answer(ctx)
+				}
+				require.NoError(t, m.ctrl.RediscoverConnections(testInvocationContext(), comebackPlugin))
+				synctest.Wait()
+				require.Contains(t, toldStatuses(t, m.told), "b "+string(types.ConnectionStatusDisconnected))
+				require.Nil(t, m.ctrl.healthEntryOf(comebackPlugin, "b"))
+			})
+		})
+	}
 }

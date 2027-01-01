@@ -162,7 +162,10 @@ function drawnAs(setting: HostSetting): Drawn | undefined {
       return { kind: 'color' };
     case 'integer':
     case 'float':
-      return { kind: 'number' };
+      // The choices of a number on a slider are the named places of its scale.
+      return setting.display === 'slider'
+        ? { kind: 'number', options: optionsOf(setting) }
+        : { kind: 'number' };
     case 'text':
     case 'select': {
       const options = optionsOf(setting);

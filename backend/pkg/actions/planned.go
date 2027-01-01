@@ -717,7 +717,7 @@ func (h *Hub) writePlanned(
 			continue
 		}
 		target := &now.targets[i]
-		lines := plannedLines(target.shown.Changes)
+		lines := plannedLines(target.recorded())
 		planProgress(ctx, i+1, len(children))
 		sent, err := h.writeUnmoved(ctx, window, run, approval, now.plan.Warnings, target, child)
 		event := plannedEvent(sdkaction.EventComplete)
@@ -778,7 +778,7 @@ func sentLines(target *plannedTarget, ended sdkaction.EventType) []string {
 	switch ended {
 	case sdkaction.EventComplete:
 		var lines []string
-		for line := range strings.Lines(agentout.Redact(plannedLines(target.shown.Changes))) {
+		for line := range strings.Lines(agentout.Redact(plannedLines(target.recorded()))) {
 			lines = append(lines, object+": "+strings.TrimSuffix(line, "\n"))
 		}
 		if len(lines) == 0 {
@@ -896,6 +896,19 @@ func notWritten(child Recording, target *plannedTarget, lines string, err error,
 	skipBatchRecording(child, presentation)
 	tally.failed++
 	reasons.add(target.shown.ID, why)
+}
+
+// recorded are the question's rows as they may be saved, and told when all is over. Of an owner that resolves no schema only names and shapes judged the old
+// values, which can miss a secret: the person who was asked saw them, and none is kept.
+func (t *plannedTarget) recorded() []access.Change {
+	if !t.apply.Unmarked {
+		return t.shown.Changes
+	}
+	rows := slices.Clone(t.shown.Changes)
+	for i := range rows {
+		rows[i].Before = ""
+	}
+	return rows
 }
 
 // plannedLines are the question's lines of one target as its record keeps them.

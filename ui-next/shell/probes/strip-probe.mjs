@@ -515,6 +515,23 @@ async function states(browser, engine, viewportName, viewport, origin) {
     backgroundColor: await token('--ov-surface-content'),
     edge: await token('--ov-border-popup'),
   };
+  // What stands on the frame has the frame's own inks, which are lifted for what shines through the glass: each is held to the theme where the part stands.
+  const inkAt = (name, property) =>
+    page.evaluate(
+      ([selector, ink]) => {
+        const el = document.createElement('i');
+        el.style.color = `var(${ink})`;
+        document.querySelector(selector).append(el);
+        const { color } = getComputedStyle(el);
+        el.remove();
+        return color;
+      },
+      [PARTS[name].sel, property],
+    );
+  const inks = {
+    inactiveTab: await inkAt('inactiveTab', '--ov-fg'),
+    plus: await inkAt('plus', '--ov-icon'),
+  };
   // The ring and the corner of a control are the look's: 3 px in the theme's ring colour, and the corner of its area. What is disabled has the veil of every ground.
   const off = await token('--ov-icon-disabled');
   const ring = { width: '3px', color: await token('--ov-focus-ring') };
@@ -522,6 +539,7 @@ async function states(browser, engine, viewportName, viewport, origin) {
     Object.fromEntries(
       Object.entries(measured).map(([key, value]) => {
         if (key === 'outline') return [key, value.style === 'none' ? value : { ...value, ...ring }];
+        if (key === 'color' && name in inks) return [key, inks[name]];
         if (key === 'color' && value === 'rgb(95, 98, 105)') return [key, off];
         if (key === 'borderRadius' && value === '4px' && name !== 'activeClose')
           return [key, '6px'];
@@ -815,7 +833,7 @@ async function longNames(browser, engine, viewportName, viewport, origin) {
   }
 }
 
-/** Titles that do not fit their tab: the end of a resource's name is drawn, however short the name is, and a cut name has the color and the type of a title in words. */
+/** Titles that do not fit their tab: the end of a resource's name is drawn, however short the name is, and a cut name has the color and the type of a title in words. The tab on screen stands on its page and has the ink of that ground: it is left out. */
 async function drawnNames(browser, engine, viewportName, viewport, origin) {
   const where = `drawn ${engine} ${viewportName}`;
   const cases = { alone: [undefined], 'beside its twin': ['north-yard', 'south-yard'] };
@@ -837,10 +855,10 @@ async function drawnNames(browser, engine, viewportName, viewport, origin) {
     await sleep(300);
     const names = await page.evaluate(
       DRAWN,
-      '[data-shell-part="tab"] [role="tab"] [dir="auto"]:first-child',
+      '[data-shell-part="tab"] [role="tab"][aria-selected="false"] [dir="auto"]:first-child',
     );
     report.drawn = { ...report.drawn, [`${where} ${name}`]: names };
-    const ends = pages.map(({ title }) => /-\d(?= · )/.exec(title)?.[0] ?? '');
+    const ends = pages.slice(1).map(({ title }) => /-\d(?= · )/.exec(title)?.[0] ?? '');
     for (const fault of drawnFaults(names, ends)) fail(`${where} ${name}`, fault);
     for (const error of errors) fail(`errors ${where}`, error);
     await context.close();

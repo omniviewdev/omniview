@@ -27,8 +27,7 @@ import (
 // The seed gives the steps. They overlap, so a storm that fails may need several runs to fail again: the log prints the command.
 //
 // When a storm fails: the message names the rule, and the log shows the steps. Write those steps as a small test. If it fails too, the product is
-// at fault. If not, check that stormProcess does what a real process does. Do not skip a seed: a fault that has to wait is a named exception, as
-// in uninstalls.
+// at fault. If not, check that stormProcess does what a real process does. Do not skip a seed: a fault that has to wait is a named exception.
 type pluginStorm struct {
 	t    *testing.T
 	pm   *pluginManager
@@ -43,8 +42,6 @@ type pluginStorm struct {
 	closed atomic.Bool
 	// uninstalled are the plugins whose uninstall succeeded.
 	uninstalled map[string]bool
-	// crashing keeps crashes and uninstalls apart (uninstalls). Crashes share it, an uninstall has it alone.
-	crashing sync.RWMutex
 }
 
 const (
@@ -159,8 +156,6 @@ func (s *pluginStorm) ended(id string, process *stormProcess) {
 
 // crashes ends the process of the plugin that runs, and reports it as a controller does.
 func (s *pluginStorm) crashes(id string) {
-	s.crashing.RLock()
-	defer s.crashing.RUnlock()
 	s.mu.Lock()
 	process := s.running[id]
 	if process != nil {
@@ -175,14 +170,7 @@ func (s *pluginStorm) crashes(id string) {
 	s.pm.HandlePluginCrash(id, process)
 }
 
-// uninstalls uninstalls the plugin while none crashes.
-//
-// KNOWN EXCEPTION: an uninstall reads the record of its plugin without recordsMu, and writes it so where it fails (uninstallPlugin,
-// publishUninstallRecovery). A crash that is reported at that moment writes it too. With -race, storms fail on it. When that is fixed, let uninstalls run beside crashes: remove the field
-// crashing and this comment.
 func (s *pluginStorm) uninstalls(id string) {
-	s.crashing.Lock()
-	defer s.crashing.Unlock()
 	if _, err := s.pm.UninstallPlugin(id); err == nil {
 		s.mu.Lock()
 		s.uninstalled[id] = true

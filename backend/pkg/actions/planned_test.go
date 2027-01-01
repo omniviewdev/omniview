@@ -2,7 +2,10 @@ package actions
 
 import (
 	"context"
+	"io/fs"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,9 +17,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/writegate"
+	"github.com/omniviewdev/omniview/internal/appstate"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -46,6 +51,8 @@ type lentStore struct {
 	writeOnly bool
 	// secret are the places of an object that the host's rule covers.
 	secret [][]string
+	// unmarked is an owner that resolves no schema.
+	unmarked bool
 	// stall is an object whose read is answered only once the caller gives up.
 	stall string
 	// beforeWrite runs on the object a write is about to be judged against.
@@ -132,7 +139,7 @@ func (s *lentStore) prepare(ctx context.Context, owner string, request resourcev
 			return resourcev2.Record{}, nil
 		},
 	}
-	plan.WriteOnly.Everything = s.writeOnly
+	plan.WriteOnly.Everything, plan.Unmarked = s.writeOnly, s.unmarked
 	return plan, nil
 }
 
@@ -689,6 +696,43 @@ func TestARevisionThatAloneMovedIsPlannedAgain(t *testing.T) {
 	require.Len(t, writes, 2)
 	require.NotEqual(t, *writes[0].ExpectedRevision, *writes[1].ExpectedRevision)
 	require.True(t, r.store.objects["a"].body.Map["spec"].Map["unschedulable"].Bool)
+}
+
+// Nothing but names and shapes says what may be secret in an object of an owner without schemas: that is for the person who is asked, and not for the disk.
+func TestAnOldValueThatOnlyNamesJudgedIsShownAndNotSaved(t *testing.T) {
+	for name, unmarked := range map[string]bool{"the owner has schemas": false, "the owner has none": true} {
+		for how, lost := range map[string]error{"written": nil, "failed": resourcev2.NewError("UNAVAILABLE", "it went away")} {
+			t.Run(name+", "+how, func(t *testing.T) {
+				r := newPlannedRig(t, sdkaction.SelectMany, "a")
+				r.store.unmarked = unmarked
+				state := appstate.NewTestService(t)
+				service, err := hostactivity.NewService(state.RootDir(), nil)
+				require.NoError(t, err)
+				r.hub.SetRecorder(NewRecorder(service, nil, nil))
+				if lost != nil {
+					r.store.fail["a"] = lost
+				}
+				done := r.choose(t, "a")
+				require.Equal(t, "false", r.asks(t, done).Planned.Targets[0].Changes[0].Before, "the person sees it")
+				r.person.answer <- true
+				end := <-done
+				require.NoError(t, service.Shutdown())
+				said, saved := strings.Join(end.outcome.Sent, "\n"), ""
+				require.NoError(t, fs.WalkDir(os.DirFS(state.Root()), ".", func(name string, entry fs.DirEntry, walkErr error) error {
+					if walkErr != nil || entry.IsDir() {
+						return walkErr
+					}
+					raw, readErr := os.ReadFile(filepath.Join(state.Root(), name))
+					saved += string(raw)
+					return readErr
+				}))
+				const old, unsaid = "unschedulable: false -", "unschedulable: not shown -"
+				require.Equal(t, !unmarked, strings.Contains(saved, old), "what is on the disk")
+				require.Equal(t, unmarked, strings.Contains(saved, unsaid))
+				require.Equal(t, !unmarked && lost == nil, strings.Contains(said, old), "what the plugin's page is told")
+			})
+		}
+	}
 }
 
 func TestTheRecordOfALostWriteSaysWhatWasTried(t *testing.T) {

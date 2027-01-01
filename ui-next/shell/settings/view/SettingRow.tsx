@@ -18,7 +18,16 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import type { FieldState, FormStore, Json, Option, Scalar, SetResult } from '../../core/fields';
+import type {
+  CommitResult,
+  FieldState,
+  FormStore,
+  Json,
+  Option,
+  Scalar,
+  SetResult,
+} from '../../core/fields';
+import { useLivePreview, type LivePreview, type SaveOutcome } from '../../../livePreview';
 import { SettingsWindowShown } from '../context';
 import { PROMPTNESS_FIELD } from '../model/adapter';
 import type { ScopeSession } from '../model/session';
@@ -79,13 +88,25 @@ function NumberControl({ field, form }: { readonly field: FieldState; readonly f
 type Choose = (value: Scalar | readonly Scalar[]) => void;
 type UnavailableOption = (value: Scalar) => boolean;
 
-function RangeControl({ field, choose }: { readonly field: FieldState; readonly choose: Choose }) {
+function RangeControl({
+  field,
+  choose,
+  live,
+}: {
+  readonly field: FieldState;
+  readonly choose: Choose;
+  readonly live: LivePreview | undefined;
+}) {
   const shown = useContext(SettingsWindowShown);
   if (typeof field.value !== 'number') {
     return null;
   }
 
-  // The kit owns the gesture. The form auto-commits sliders, so only the final value reaches it.
+  const stops = field.options?.flatMap(({ value, label }) =>
+    typeof value === 'number' ? [{ value, label }] : [],
+  );
+  // The kit owns the gesture. The form auto-commits sliders, so only the final value reaches it. A setting that the window can paint live shows each step of the drag through the window's sink; the steps are never sent to the form.
+  const previews = live?.supports(field.id) === true;
   return (
     <Slider
       value={field.value}
@@ -93,7 +114,22 @@ function RangeControl({ field, choose }: { readonly field: FieldState; readonly 
       max={field.spec.max}
       step={field.spec.step}
       unit={field.spec.unit}
+      stops={stops?.length ? stops : undefined}
       readOnly={!shown}
+      onValueChange={
+        previews
+          ? (value) => {
+              live.preview(field.id, value);
+            }
+          : undefined
+      }
+      onCancel={
+        previews
+          ? () => {
+              live.end(field.id);
+            }
+          : undefined
+      }
       onCommit={choose}
     />
   );
@@ -133,6 +169,7 @@ function Control({
   form,
   choose,
   unavailableOption,
+  live,
   browse,
   browsing,
 }: {
@@ -142,6 +179,7 @@ function Control({
   readonly form: FormStore;
   readonly choose: Choose;
   readonly unavailableOption?: UnavailableOption | undefined;
+  readonly live: LivePreview | undefined;
 }) {
   const { id } = field;
   switch (field.kind) {
@@ -215,7 +253,7 @@ function Control({
 
     case 'number':
       if (field.spec.display === 'slider') {
-        return <RangeControl field={field} choose={choose} />;
+        return <RangeControl field={field} choose={choose} live={live} />;
       }
 
       return <NumberControl field={field} form={form} />;
@@ -273,6 +311,17 @@ function Control({
         />
       );
   }
+}
+
+function saveOutcome(result: CommitResult): SaveOutcome {
+  if (result.status === 'applied' || result.status === 'same') {
+    return 'saved';
+  }
+
+  // The session going (the page closed) does not stop a save that was sent.
+  return result.status === 'stale' || (result.status === 'refused' && result.reason === 'disposed')
+    ? 'unknown'
+    : 'failed';
 }
 
 type SettingRowProps = {
@@ -333,6 +382,7 @@ export function SettingRow({
   flash,
 }: SettingRowProps) {
   const field = useSyncExternalStore(form.subscribe, () => form.field(id));
+  const live = useLivePreview();
   const notes = useSyncExternalStore(session.elsewhere.subscribe, session.elsewhere.getSnapshot);
   const row = useRef<HTMLDivElement>(null);
   const [saveError, setSaveError] = useState('');
@@ -394,7 +444,31 @@ export function SettingRow({
         : undefined;
   const help = (!concise || helpLine) && field.help !== '' ? field.help : undefined;
   const choose: Choose = (value) => {
-    settle(form.setValue(id, value, { commit: true }), value);
+    const gesture = live?.commit(id);
+    const attempt = form.setValue(id, value, { commit: true });
+    settle(attempt, value);
+    if (gesture === undefined) {
+      return;
+    }
+
+    const release = (outcome: SaveOutcome) => {
+      live?.release(gesture, outcome);
+    };
+
+    if (attempt.status === 'refused') {
+      release('failed');
+    } else if (attempt.status === 'noop' || !attempt.commit) {
+      release('saved');
+    } else {
+      void attempt.commit.then(
+        (result) => {
+          release(saveOutcome(result));
+        },
+        () => {
+          release('failed');
+        },
+      );
+    }
   };
 
   const ask = session.browse?.(id);
@@ -424,6 +498,7 @@ export function SettingRow({
       form={form}
       unavailableOption={unavailableOption}
       choose={choose}
+      live={live}
       browse={ask === undefined ? undefined : browse}
       browsing={browsing}
     />

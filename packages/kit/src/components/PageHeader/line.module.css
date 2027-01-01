@@ -18,17 +18,20 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* The tabs are under the name there (`ViewFrame`), which has the rest of its line. The chrome around the line is as wide as it is. */
-  @container (max-width: 440px) {
-    .line:has(> [data-ov-part='view-frame-tabs']) {
-      flex-wrap: wrap;
-      height: auto;
-      padding-block-start: var(--ov-spacing-4);
-    }
+  /* The tabs are under the name there (`tabsUnder.ts` says when, `ViewFrame` places them), which has the rest of its line. */
+  .line[data-ov-tabs-under] {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block-start: var(--ov-spacing-4);
+  }
 
-    .line:has(> [data-ov-part='view-frame-tabs']) .title {
-      flex: 1000 1 0;
-    }
+  .line[data-ov-tabs-under] .title {
+    flex: 1000 1 0;
+  }
+
+  /* Beside tabs, which fold, the name keeps its least. With none there it gives way to the commands. */
+  .line:has(> [data-ov-part='view-frame-tabs']):not([data-ov-tabs-under]) .title {
+    min-width: auto;
   }
 
   /* The element that the header's parts are in: the frame's place is the box. */
@@ -70,11 +73,11 @@
   }
 
   .title {
-    display: flex;
     flex: 0 1000 auto;
     min-width: 0;
     margin: 0;
-    overflow: hidden;
+    /* `hidden` would let it give way to nothing beside its tabs too: what it holds would not count as its least. */
+    overflow: clip;
     outline: none;
     font-size: var(--ov-fs-13);
     font-weight: 600;
@@ -89,8 +92,20 @@
     text-overflow: ellipsis;
   }
 
-  .title:has([data-ov-shape='split']) {
-    min-width: clamp(0px, 100cqi - 360px, 20ch);
+  /* The least that a name gives way to, before the tabs fold: the name itself, unseen and without height, as far as this many letters. A short name asks for no more than it is. */
+  .title::before {
+    content: attr(aria-label);
+    display: block;
+    height: 0;
+    max-width: 20ch;
+    overflow: hidden;
+    visibility: hidden;
+  }
+
+  /* What is drawn of it asks for all of the name and holds no room: the track goes down to nothing. */
+  .drawn {
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
   }
 
   .unseen {
@@ -203,14 +218,54 @@
     margin-inline-end: calc(-1 * var(--ov-spacing-8));
   }
 
+  /* As wide as what it says, and no wider than this: it gives way to nothing, so the line can tell what it needs. */
   .operation {
-    flex: 0 1 320px;
-    min-width: 0;
+    flex: none;
+    max-width: 240px;
     border-radius: var(--ov-radius-control);
   }
 
-  .turn {
+  .flat {
     display: contents;
+  }
+
+  /* The commands, and over them the work that one of them started: they keep their room, and where work can come there is room for a few words at all times. */
+  .turn {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+    min-height: var(--ov-control-height);
+  }
+
+  .turn[data-ov-slot] {
+    min-width: 96px;
+  }
+
+  .turn > [data-ov-away] {
+    visibility: hidden;
+  }
+
+  .flat > [data-ov-away] {
+    display: none;
+  }
+
+  /* It covers the facts where it says more than its place has room for, and never what has the keyboard there. */
+  .over {
+    --_room: 0px;
+
+    position: absolute;
+    inset-inline-end: 0;
+    max-inline-size: max(100%, min(240px, var(--_room)));
+    inline-size: max-content;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-fill);
+  }
+
+  .line:has(.facts :focus-visible) .over {
+    max-inline-size: 100%;
   }
 
   .own {

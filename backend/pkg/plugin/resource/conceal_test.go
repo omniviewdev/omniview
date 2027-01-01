@@ -98,6 +98,23 @@ func TestAnEntryNamedForASecretCoversItsValueAndAReferenceKeepsItsNames(t *testi
 	}
 }
 
+// Pages and reads use one rule.
+func TestOneRuleForHiddenFields(t *testing.T) {
+	entry := func(label, name, value string) resourcev2.Value {
+		return coveredObject(map[string]resourcev2.Value{label: coveredText(name), value: coveredText("hunter2")})
+	}
+	body := coveredObject(map[string]resourcev2.Value{"Env": coveredList(
+		entry("Name", "DB_PASSWORD", "Value"), entry("Key", "api-token", "Value"), entry("KEY", "DB_PASSWORD", "VALUE"), entry("name", "DB_PASSWORD", "Value"),
+		entry("Name", "MODE", "Value"), entry("Key", "Owner", "Value"), entry("Label", "DB_PASSWORD", "Value"),
+	)})
+	want := []string{"Env/0/Value", "Env/1/Value", "Env/2/VALUE", "Env/3/Value"}
+	if got := concealedOf(body, resourcecatalog.WriteOnly{}); !slices.Equal(got, want) {
+		t.Fatalf("concealed %q, want %q", got, want)
+	}
+	covered := coverFields(&body, [][]string{{"Env", "*", "Value"}}, resourcecatalog.WriteOnly{})
+	require.Equal(t, []string{"/Env/0/Value", "/Env/1/Value", "/Env/3/Value"}, covered, "a column is judged alike")
+}
+
 func TestPairsOfOtherShapesAreCoveredAndPlainLinksAreNot(t *testing.T) {
 	body := coveredObject(map[string]resourcev2.Value{"spec": coveredObject(map[string]resourcev2.Value{
 		"parameters":       coveredList(coveredObject(map[string]resourcev2.Value{"name": coveredText("db.password"), "value": coveredText("hunter2")})),

@@ -40,16 +40,45 @@ export type GroundTheme = {
 };
 
 /**
- * What the system's material makes of seven desktops (black, white, gray, red, green, blue, dark gray), read from a real window on macOS 27. The inks of the
- * frame are read over the worst of them.
+ * What the system's regular glass makes of eleven desktops, read from real windows on macOS 27 while the system's own setting for its glass is at the clearest: at any other the desktop is further away. Of
+ * each desktop the harder reading of two, in front and behind another app. The inks of the frame are read over the worst of them; the whole reading, at three settings of the system, is in
+ * `glass.fixture.json`.
  */
 const DESKTOPS = {
-  dark: ['#2A2723', '#5D5A58', '#403E3A', '#632222', '#185C1E', '#32275A', '#2F2B28'],
-  light: ['#D0CECC', '#E5E3E1', '#E0DEDC', '#E9CDCB', '#CCE4CB', '#D9CDE2', '#D6D4D2'],
+  dark: [
+    '#141414',
+    '#7A7A7A',
+    '#939393',
+    '#FF0C0C',
+    '#00CE00',
+    '#1819FF',
+    '#A1A100',
+    '#00BEBE',
+    '#FF07FF',
+    '#E07C00',
+    '#BA868F',
+  ],
+  light: [
+    '#666666',
+    '#ABABAB',
+    '#ECECEC',
+    '#FF4343',
+    '#00FF00',
+    '#5A5BFF',
+    '#FF38FF',
+    '#42A2F8',
+    '#ED5555',
+    '#499549',
+    '#6262D5',
+  ],
 } as const;
+/** How much of its light the color of a dark frame loses, in percent, where the window is as clear as it gets: smoked glass shows more of the desktop under the same words than a gray veil. */
+const SMOKED = 80;
+/** The slider clears the glass sooner than evenly, and a dark frame sooner than a light one, which shows more of the same desktop: one value feels alike in both, and the default shows a good part of what the end does. */
+const CLEARS = { dark: 0.6, light: 0.8 } as const;
 
-/** How much of the frame's colour lies over the system's material, in percent: a black and a white desktop make the frame no more than 9 L* apart where it is dark and 3 where it is light, as in the system's own windows. */
-const TINTS = { dark: 65, light: 65 } as const;
+/** How glassy a window is where nobody has chosen: 0 is solid, 100 as clear as the theme's words allow. */
+export const DEFAULT_TRANSPARENCY = 60;
 const QUIET = { dark: 7, light: 5 } as const;
 const GROUP = { dark: 5, light: 3 } as const;
 const SELECTED = { dark: 13, light: 8 } as const;
@@ -65,6 +94,8 @@ const READABLE = 4.5;
 const CLEAR = 7;
 const GLASSY = 4.8;
 const MARK = 3;
+/** What the rounding of one painted layer to whole bytes can take from a ratio. */
+const ROUNDED = 0.1;
 /** The share of a quiet fill on what is chosen in full. */
 const QUIET_CHOSEN = 16;
 /** A disabled word is told from the others and still made out: as strong as the system's own on every ground. */
@@ -92,9 +123,17 @@ function over(top: string, under: string, share: number): string {
 
 const veil = (hex: string, share: number): string => `${hex.slice(0, 7)}${byte(share * 2.55)}`;
 
+/** How light a color is, on a scale on which the contrast of two is the one divided by the other: a slider asks this often, and a ground is then read once. */
+const lightOf = (hex: string): number => contrastRatio(hex, '#000000');
+const ratioOf = (one: number, other: number): number => (one > other ? one / other : other / one);
+
 /** The least of `pole` that makes `ink` read on every ground. */
 function lift(ink: string, pole: string, grounds: readonly string[], least: number): string {
-  const reads = (color: string) => grounds.every((ground) => contrastRatio(color, ground) >= least);
+  const lights = grounds.map(lightOf);
+  const reads = (color: string) => {
+    const own = lightOf(color);
+    return lights.every((ground) => ratioOf(own, ground) >= least);
+  };
   for (let share = 0; share < 100; share++) {
     const color = over(pole, ink, share);
     if (reads(color)) {
@@ -105,10 +144,53 @@ function lift(ink: string, pole: string, grounds: readonly string[], least: numb
   return pole;
 }
 
+/** The inks that what is chosen gives a color of its own: every other word has the full ink there. */
+export const ROW_INKS = ['link', 'icon', 'success-fg', 'warning-fg', 'error-fg'] as const;
+
+/** What a word of the frame can stand on over one ground of it: the ground, a group there and a control's quiet fill. */
+const placesOn = (ground: string, pole: string, mode: 'dark' | 'light'): readonly string[] => [
+  ground,
+  over(pole, ground, GROUP[mode]),
+  over(pole, ground, QUIET[mode]),
+];
+
+const tinted = (glass: string, mode: 'dark' | 'light', share: number): readonly string[] =>
+  DESKTOPS[mode].map((desktop) => over(glass, desktop, share));
+
+/** The least of the glass's color over the material, in percent, at which its words still read over every desktop: below it not even white, or black, would. */
+function clearest(glass: string, pole: string, mode: 'dark' | 'light'): number {
+  const light = lightOf(pole);
+  const reads = (share: number) =>
+    DESKTOPS[mode].every((desktop) => {
+      const ground = over(glass, desktop, share);
+      return [over(pole, ground, SELECTED[mode]), ...placesOn(ground, pole, mode)].every(
+        (place) => ratioOf(light, lightOf(place)) >= GLASSY,
+      );
+    });
+  return Array.from({ length: 100 }, (_, share) => share).find(reads) ?? 100;
+}
+
+/** Whether a veil of a color, by its share in percent, is seen on every ground. */
+const seenFrom = (color: string, grounds: readonly string[], least: number) => {
+  const lights = grounds.map(lightOf);
+  return (share: number): boolean =>
+    grounds.every(
+      (ground, at) => ratioOf(lightOf(over(color, ground, share)), lights[at] ?? 1) >= least,
+    );
+};
+
 /** The custom properties of a theme's grounds, by name without the prefix; a name that starts with `--_` is the generated stylesheet's own. */
 export function groundProperties(
   theme: GroundTheme,
-  solid = false,
+  {
+    solid = false,
+    transparency = DEFAULT_TRANSPARENCY,
+  }: {
+    /** The theme asks for no material behind it. */
+    readonly solid?: boolean;
+    /** How much of the desktop shows through the frame, from 0 (none) to 100 (as much as its words allow). */
+    readonly transparency?: number;
+  } = {},
 ): ReadonlyArray<readonly [string, string]> {
   const { colors } = theme;
   const mode = theme.scheme === 'light' ? 'light' : 'dark';
@@ -116,16 +198,19 @@ export function groundProperties(
   const pole = mode === 'dark' ? '#FFFFFF' : '#000000';
   const frame = colors['bg-window'].slice(0, 7);
   const sheet = over(colors['bg-island'], frame, 100);
-  const tint = TINTS[mode];
   const quiet = high ? colors['bg-inline'] : veil(pole, QUIET[mode]);
   // In high contrast what is chosen has to be seen without the keyboard being there: a gray at 2 : 1, beside its line.
   const chosen = high ? over(pole, frame, SELECTED_HIGH) : veil(pole, SELECTED[mode]);
 
   const opaque = high || solid;
-  const grounds = opaque
-    ? [frame]
-    : [frame, ...DESKTOPS[mode].map((desktop) => over(frame, desktop, tint))];
-  const rows = [...grounds, ...grounds.map((ground) => over(chosen, ground, 100))];
+  const part = (Math.max(0, Math.min(100, transparency)) / 100) ** CLEARS[mode];
+  const smoked = (share: number) =>
+    mode === 'dark' ? over('#000000', frame, SMOKED * share) : frame;
+  const glass = smoked(part);
+  const tint = opaque ? 100 : Math.round(100 - part * (100 - clearest(smoked(1), pole, mode)));
+  const grounds = opaque ? [frame] : [frame, ...tinted(glass, mode, tint)];
+  const chosenRows = grounds.map((ground) => over(chosen, ground, 100));
+  const rows = [...grounds, ...chosenRows];
   const onFrame = (ink: string, least: number, at = grounds) =>
     high ? ink : lift(over(ink, frame, 100), pole, at, least);
 
@@ -181,15 +266,14 @@ export function groundProperties(
 
   const group = (ground: string) => (high ? ground : over(pole, ground, GROUP[mode]));
   // The ring stands off every ground that a control can lie on; where it may, it is as light as that allows.
-  const under3 = [sheet, group(sheet), float, group(float), ...grounds];
+  const onGrounds = grounds.flatMap((ground) => placesOn(ground, pole, mode));
+  const under3 = [sheet, group(sheet), float, group(float), ...onGrounds];
   let ring = colors['focus-ring'];
   if (!high) {
-    ring = lift(ring.slice(0, 7), pole, under3, MARK);
+    ring = lift(ring.slice(0, 7), pole, under3, MARK + ROUNDED);
     const solidRing = ring;
     const shares = Array.from({ length: 50 }, (_, step) => 50 + step);
-    const least = shares.find((share) =>
-      under3.every((ground) => contrastRatio(over(solidRing, ground, share), ground) >= MARK),
-    );
+    const least = shares.find(seenFrom(solidRing, under3, MARK + ROUNDED));
     ring = least === undefined ? solidRing : veil(solidRing, least);
   }
 
@@ -215,16 +299,18 @@ export function groundProperties(
   const accent = markOn(accentFill, page);
   const floatAccent = markOn(accent, [float, group(float)]);
 
-  // A quiet ink of the frame is also read on a control's fill in a group there. Over the material it keeps to the frame itself: over every desktop it would lose its colour.
+  // A quiet ink of the frame is also read on a group there and on a control's fill, over every desktop.
   const inFrame = (ink: string) =>
     high
       ? ink
       : lift(
-          onFrame(ink, GLASSY),
+          lift(over(ink, frame, 100), pole, onGrounds, GLASSY),
           pole,
-          [over(quiet, over(veil(pole, GROUP[mode]), frame, 100), 100)],
-          READABLE,
+          [over(quiet, over(pole, frame, GROUP[mode]), 100)],
+          READABLE + ROUNDED,
         );
+  // On what is chosen a tone and an icon have an ink of their own, so that they keep their color everywhere else.
+  const inRow = (ink: string) => lift(inFrame(ink), pole, chosenRows, high ? CLEAR : GLASSY);
 
   // On the sheet and on what floats a quiet ink is also read on a control's fill in a group.
   const readOn = (ground: string) => (ink: string) =>
@@ -268,9 +354,11 @@ export function groundProperties(
 
   // One veil for every ground, so that no part asks what it stands on.
   const resting = [...grounds, sheet, group(sheet), float, group(float), card];
-  const dimmed = [...resting, ...resting.map((ground) => over(quiet, ground, 100))];
-  const least = Array.from({ length: 100 }, (_, share) => share).find((share) =>
-    dimmed.every((ground) => contrastRatio(over(pole, ground, share), ground) >= DISABLED),
+  const dimmed = [
+    ...new Set([...resting, ...resting.map((ground) => over(quiet, ground, 100)), ...onGrounds]),
+  ];
+  const least = Array.from({ length: 100 }, (_, share) => share).find(
+    seenFrom(pole, dimmed, DISABLED),
   );
   const disabled = (ink: string) => (high ? ink : veil(pole, least ?? 100));
 
@@ -315,6 +403,12 @@ export function groundProperties(
     // What a part draws otherwise by the scheme or in high contrast, as values, so that no part asks which theme there is.
     ['--_on-dark', mode === 'dark' ? 'block' : 'none'],
     ['--_on-light', mode === 'light' ? 'block' : 'none'],
+    [
+      '--_band-lines',
+      high
+        ? `linear-gradient(${tokenVar('--ov-edge')} 1px, transparent 1px calc(100% - 1px), ${tokenVar('--ov-edge')} calc(100% - 1px))`
+        : 'none',
+    ],
     ['--_line-quiet', high ? '1' : '0.72'],
     ['--_rail', high ? 'transparent' : tokenVar('--ov-progress-track')],
     ['--_rail-edge', high ? tokenVar('--ov-progress-track') : 'transparent'],
@@ -322,19 +416,25 @@ export function groundProperties(
     ['focus-ring-width', high ? '2px' : '3px'],
     ['--_frame', frame],
     ['--_frame-ground', 'var(--_frame)'],
-    ['--_frame-tinted', opaque ? frame : veil(frame, tint)],
+    ['--_frame-tinted', opaque ? frame : veil(glass, tint)],
     ['--_backdrop', 'var(--_frame)'],
     ['--_frame-group', high ? frame : veil(pole, GROUP[mode])],
     ['--_frame-fg', 'var(--_frame-fg-full)'],
-    ['--_frame-fg-full', onFrame(onFrame(colors.fg, GLASSY, rows), CLEAR)],
+    ['--_frame-fg-full', onFrame(onFrame(colors.fg, GLASSY, [...rows, ...onGrounds]), CLEAR)],
     ['--_full', 'var(--_sheet-fg)'],
     ['--_frame-fg-muted', inFrame(colors['fg-muted'])],
     ['--_frame-link', inFrame(link)],
     ['--_frame-fg-faint', onFrame(colors['fg-secondary'], MARK)],
-    ['--_frame-icon', onFrame(colors.icon, GLASSY)],
+    ['--_frame-icon', inFrame(colors.icon)],
     ['--_frame-success-fg', inFrame(success)],
     ['--_frame-warning-fg', inFrame(warning)],
     ['--_frame-error-fg', inFrame(error)],
+    ['--_frame-row-link', inRow(link)],
+    ['--_frame-row-icon', inRow(colors.icon)],
+    ['--_frame-row-success-fg', inRow(success)],
+    ['--_frame-row-warning-fg', inRow(warning)],
+    ['--_frame-row-error-fg', inRow(error)],
+    ...ROW_INKS.map((ink) => [`--_row-${ink}`, `var(--_sheet-${ink})`] as const),
     ['--_sheet', sheet],
     ['--_card', card],
     ['--_card-fg-muted', cardMuted],

@@ -138,7 +138,12 @@ describe('the generated token files', () => {
         expect(rule, area).toContain(`--ov-${ink}: var(--_${ground}-${ink});`);
       }
       expect(rule, area).toContain('--ov-link-text: var(--ov-link);');
+      const row = ground === 'frame' ? 'frame-row' : ground;
+      expect(rule, area).toContain(`--_row-error-fg: var(--_${row}-error-fg);`);
     }
+
+    const chosen = css.split("[data-ov-chosen]:not([data-ov-chosen='focus']) {")[1]?.split('}')[0];
+    expect(chosen).toContain('--ov-error-fg: var(--_row-error-fg);');
   });
 
   it('has one rule for each area, for every theme', () => {

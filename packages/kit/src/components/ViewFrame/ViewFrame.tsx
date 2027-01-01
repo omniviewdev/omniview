@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Seat, Seated, useFrameSeats } from '../PageHeader/line';
 import line from '../PageHeader/line.module.css';
+import { useTabsUnder } from '../PageHeader/tabsUnder';
 import styles from './ViewFrame.module.css';
 
 export type ViewFrameProps = {
@@ -136,6 +137,7 @@ export function ViewFrame({
   }, [scrolls, hasChrome]);
 
   const { seats, held } = useFrameSeats(true);
+  useTabsUnder(held ? seats?.at.end : undefined);
   const focusable = tabs === undefined;
   const strip =
     tabs === undefined ? null : (

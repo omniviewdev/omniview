@@ -5737,11 +5737,18 @@ export type SliderProps = {
     readonly unit?: string | undefined;
     readonly stopLabels?: readonly string[] | undefined;
     readonly marks?: SliderMarks | undefined;
+    readonly stops?: readonly SliderStop[] | undefined;
     readonly label?: string | undefined;
     readonly invalid?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
+
+// @public
+export type SliderStop = {
+    readonly value: number;
+    readonly label: string;
+};
 
 // @public
 export const SLOW_PENDING_MS = 1000;
@@ -6410,6 +6417,7 @@ export type ThemeProviderProps = {
     readonly scheme?: ThemeScheme | undefined;
     readonly highContrast?: boolean | undefined;
     readonly accent?: Readonly<Record<ThemeScheme, string>> | undefined;
+    readonly transparency?: number | undefined;
     readonly density?: Density;
     readonly textSize?: TextSize;
     readonly children?: ReactNode;

@@ -94,6 +94,17 @@ describe('the places of the window', () => {
     expect(places.getSnapshot().chosen?.name).toBe('stack');
   });
 
+  it('are named as their tabs were saved until the window knows the app', () => {
+    const { tabs, places } = world();
+    vi.spyOn(tabs, 'areaOf').mockReturnValue(appArea('stack'));
+    // An empty tab names no app, and does not hide the one that does.
+    tabs.open({ route: newTabRoute({ plugin: 'stack' }) }, { how: 'new' });
+    const id = doneId(tabs.open(dest('stack', 'settings'), { how: 'new' }));
+    const said = tabs.getSnapshot().tabs[id].face.pluginName;
+    expect(said).not.toBe('stack');
+    expect(places.getSnapshot().chosen?.name).toBe(said);
+  });
+
   it('say that the connection on screen is production, and follow no other card', () => {
     const { tabs, places, followed, production } = world();
     tabs.open(widgets('a'), { how: 'new' });
@@ -170,6 +181,34 @@ describe('the places of the window', () => {
     expect(name()).toBe('');
     connections.set({ loaded: true });
     expect(name()).toBe('Unnamed connection');
+  });
+
+  it('say which connection a choice waits for, while the person stays where they made it', () => {
+    const { tabs, places, connections } = world();
+    const start = (key?: string) => {
+      connections.set({
+        connections: eight.map((one) =>
+          one.key === key ? { ...one, busy: 'connecting' as const } : one,
+        ),
+      });
+    };
+    tabs.open(widgets('a'), { how: 'new' });
+    start('b');
+    // Somebody else starts it: nobody waits for it here.
+    expect(places.getSnapshot().starting).toBeUndefined();
+    places.choose(connectionArea('stack', 'b'));
+    expect(places.getSnapshot().starting).toBe('b');
+    const at = doneId(tabs.open(widgets('c'), { how: 'new' }));
+    expect(places.getSnapshot().starting).toBeUndefined();
+    tabs.close(at);
+    places.choose(connectionArea('stack', 'a'));
+    places.choose(connectionArea('stack', 'b'));
+    expect(places.getSnapshot().starting).toBe('b');
+    start();
+    expect(places.getSnapshot().starting).toBeUndefined();
+    // It has come to its end: whoever starts it the next time did not choose it here.
+    start('b');
+    expect(places.getSnapshot().starting).toBeUndefined();
   });
 
   it('stay at a connection whose last tab was closed', () => {

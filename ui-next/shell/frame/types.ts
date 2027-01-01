@@ -153,6 +153,8 @@ export type ShellPlaces = {
   readonly units: readonly PlaceUnit[];
   /** The place on screen. Absent: a page of the window itself, or none. */
   readonly chosen?: Place | undefined;
+  /** The connection that the last choice waits for, by its name: it is being started, and the person is still where they chose it. */
+  readonly starting?: string | undefined;
 };
 
 export type PlacesSource = {

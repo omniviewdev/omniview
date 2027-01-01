@@ -156,3 +156,114 @@ func TestTheWindowFollowsAThemeThatDoesNotFollowTheSystem(t *testing.T) {
 		t.Fatalf("a theme that follows the system has %+v", got)
 	}
 }
+
+// pages speaks for the windows: each message has the next number of its page.
+type pages map[string]float64
+
+func (p pages) say(window, setting string, hold any) any {
+	p[window]++
+	return map[string]any{"from": "page of " + window, "seq": p[window], "setting": setting, "hold": hold}
+}
+
+func (p pages) held(window string, value float64, state string) any {
+	return p.say(window, previewedSetting, map[string]any{"value": value, "state": state})
+}
+
+func solidProjection() *materialProjection {
+	p := &materialProjection{
+		hasNative:       true,
+		themeAppearance: func(string) plugin.ThemeMaterialPolicy { return plugin.ThemeMaterialPolicy{} },
+	}
+	p.update(&settings.AppearanceRequest{Theme: "void", ThemeMode: "fixed"})
+	p.open(1)
+	return p
+}
+
+func TestAHeldSliderShowsTheDesktopBeforeItsValueIsSaved(t *testing.T) {
+	said := pages{}
+	if (&materialProjection{hasNative: true}).preview("settings", said.held("settings", 40, "open")) {
+		t.Fatal("a slider has nothing to say before the settings are read")
+	}
+	p := solidProjection()
+	for _, nonsense := range []any{
+		nil, "text", map[string]any{}, func() {}, map[string]any{"setting": previewedSetting, "seq": 9.0, "hold": map[string]any{"value": 4}},
+		said.say("settings", "appearance.other", map[string]any{"value": 40, "state": "open"}),
+		said.held("settings", 0, "open"), said.held("settings", 40, "saved"),
+	} {
+		if p.preview("settings", nonsense) || p.native(1).glass {
+			t.Fatalf("%v put the desktop behind a solid window", nonsense)
+		}
+	}
+	if !p.preview("settings", said.held("settings", 5, "open")) || !p.native(1).glass {
+		t.Fatal("a slider that leaves Solid does not show the desktop")
+	}
+	if p.preview("settings", said.held("settings", 40, "open")) {
+		t.Fatal("each further step is native work")
+	}
+	if p.preview("main", said.held("main", 0, "open")) || !p.native(1).glass {
+		t.Fatal("another window takes the desktop from under a held slider")
+	}
+	if !p.preview("settings", said.say("settings", previewedSetting, nil)) || p.native(1).glass {
+		t.Fatal("the window is not solid again after a slider that was let go without a save")
+	}
+	p.preview("settings", said.held("settings", 40, "sent"))
+	request := p.request
+	request.Glass = true
+	p.update(&request)
+	if p.preview("settings", said.held("settings", 40, "saved")) || !p.native(1).glass {
+		t.Fatal("the saved choice does not take over from the slider")
+	}
+	if p.preview("settings", said.held("settings", 0, "open")) || !p.native(1).glass {
+		t.Fatal("the page alone draws a slider on its way to Solid")
+	}
+	request.Glass = false
+	p.update(&request)
+	if p.native(1).glass {
+		t.Fatal("a saved Solid keeps the desktop")
+	}
+}
+
+func TestAStepThatComesAfterTheEndOfItsSliderIsDropped(t *testing.T) {
+	said, p := pages{}, solidProjection()
+	first, late, end := said.held("settings", 5, "open"), said.held("settings", 40, "open"), said.say("settings", previewedSetting, nil)
+	p.preview("settings", first)
+	p.preview("settings", end)
+	if p.preview("settings", late) || p.native(1).glass {
+		t.Fatal("a late step left the desktop behind a solid window")
+	}
+	said["settings"] = 0
+	reloaded, _ := said.held("settings", 5, "open").(map[string]any)
+	reloaded["from"] = "the page, loaded again"
+	if !p.preview("settings", reloaded) || !p.native(1).glass {
+		t.Fatal("a page that was loaded again is not heard")
+	}
+}
+
+func TestTheDesktopGoesWithTheWindowWhoseSliderAskedForIt(t *testing.T) {
+	said, p := pages{}, solidProjection()
+	p.preview("settings", said.held("settings", 40, "open"))
+	if message, changed := p.release("main"); message != nil || changed || !p.native(1).glass {
+		t.Fatal("another window that goes takes the desktop from under a held slider")
+	}
+	message, changed := p.release("settings")
+	if !changed || p.native(1).glass {
+		t.Fatal("a window that died with its slider held left the desktop behind a solid window")
+	}
+	if want := (previewMessage{From: "page of settings", Seq: 2, Setting: previewedSetting}); message == nil || *message != want {
+		t.Fatalf("the other windows hear %+v, want %+v", message, want)
+	}
+	if p.preview("", *message) {
+		t.Fatal("the word of the host is native work")
+	}
+	if message, changed = p.release("settings"); message != nil || changed {
+		t.Fatal("a window that holds nothing has something to say when it goes")
+	}
+	request := p.request
+	request.Glass = true
+	p.update(&request)
+	p.preview("settings", said.held("settings", 40, "open"))
+	p.preview("settings", said.held("settings", 90, "open"))
+	if message, changed = p.release("settings"); message == nil || changed || !p.native(1).glass {
+		t.Fatal("a window that goes takes the saved choice with it, or leaves its value in the others")
+	}
+}

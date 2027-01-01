@@ -53,16 +53,16 @@ export const GENERAL = category('general', 'General', '', 'LuSettings2', [
 
 
 export const APPEARANCE = category('appearance', 'Appearance', '', 'LuPaintbrush', [
-  setting('themeMode', 'text', 'Theme mode', 'Use one theme, or switch between a dark and a light theme with the system appearance. For the colors of earlier versions, choose Fixed, the Void theme and Glass off.', 'system', { options: opts(['fixed', 'Fixed'], ['system', 'Follow system']), group: 'theme', order: 1, display: 'segmented' }),
+  setting('themeMode', 'text', 'Theme mode', 'Use one theme, or switch between a dark and a light theme with the system appearance. For the colors of earlier versions, choose Fixed, the Void theme and Transparency at Solid.', 'system', { options: opts(['fixed', 'Fixed'], ['system', 'Follow system']), group: 'theme', order: 1, display: 'segmented' }),
   setting('theme', 'text', 'Color theme', '', 'system-dark', { group: 'theme', order: 2, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', notEquals: 'system' } }),
   setting('themeDark', 'text', 'Dark theme', 'Used while the system appearance is dark.', 'system-dark', { group: 'theme', order: 3, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
   setting('themeLight', 'text', 'Light theme', 'Used while the system appearance is light.', 'system-light', { group: 'theme', order: 4, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
   setting('density', 'text', 'Density', '', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']), group: 'layout-text', order: 5, display: 'segmented' }),
   setting('textSize', 'text', 'Text size', 'Scale interface, terminal and code editor text independently of density.', '100', { options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']), group: 'layout-text', order: 6, display: 'segmented' }),
   setting('tabLabels', 'text', 'Tab labels', 'How much of a tab\'s name its tab shows: the full title, the name of the resource without its kind, or the icon alone. A tab\'s tooltip always says the full name.', 'full', { options: opts(['full', 'Full'], ['short', 'Short'], ['icon', 'Icon only']), group: 'layout-text', order: 7, display: 'segmented' }),
-  setting('glass', 'toggle', 'Glass', 'Let the desktop show through the frame and the sidebar. Pages are solid.', true, { group: 'window', order: 8 }),
+  setting('transparency', 'integer', 'Transparency', 'How much of the desktop shows through the frame and the sidebar. Pages, menus and dialogs stay solid.', 60, { group: 'window', order: 8, display: 'slider', min: 0, max: 100, step: 5, options: [{ value: 0, label: 'Solid' }, { value: 30, label: 'Subtle' }, { value: 60, label: 'Balanced' }, { value: 100, label: 'Very glassy' }] }),
   setting('motion', 'text', 'Motion', '', 'system', { options: opts(['system', 'Follow system'], ['normal', 'Normal'], ['reduced', 'Reduced']), group: 'accessibility', order: 9 }),
-  setting('reduceTransparency', 'toggle', 'Reduce transparency', 'Draw the window solid, whatever Glass says. That choice is kept for when this is off.', false, { group: 'accessibility', order: 10 }),
+  setting('reduceTransparency', 'toggle', 'Reduce transparency', 'Draw the window solid, whatever Transparency says. That choice is kept for when this is off.', false, { group: 'accessibility', order: 10 }),
 ], { order: 10, groups: [{ id: 'theme', label: 'Theme', order: 1 }, { id: 'layout-text', label: 'Layout & Text', order: 2 }, { id: 'window', label: 'Window', order: 3 }, { id: 'accessibility', label: 'Accessibility', order: 4 }] });
 
 export const TERMINAL = category('terminal', 'Terminal', '', 'LuSquareTerminal', [

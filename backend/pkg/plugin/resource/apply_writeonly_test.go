@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -268,6 +270,79 @@ func TestAPluginThatResolvesNoSchemaStillWrites(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Len(t, f.mutations, 1)
+}
+
+func TestTheApplyOfAPluginWithoutSchemasShowsWhatIsNoSecret(t *testing.T) {
+	const shaped = "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+	f := newApplyFixture(t)
+	f.withoutResolver(t)
+	f.stored.Body.Map["login"] = object(map[string]resourcev2.Value{"user": text("ops"), "password": text(applySecret)})
+	f.stored.Body.Map["note"] = text("plain")
+	input := f.request(t, "r1", map[string]resourcev2.Value{
+		"login": object(map[string]resourcev2.Value{"user": text("admin"), "password": text(applySecretNew)}), "note": text(shaped),
+	})
+
+	preview, err := f.preview(t, input)
+
+	require.NoError(t, err)
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/replicas", Op: sdkaction.ChangeReplace, Before: "1", After: "3"})
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/login/user", Op: sdkaction.ChangeReplace, Before: `"ops"`, After: `"admin"`})
+	require.Contains(t, preview.Changes, sdkaction.Change{Path: "/login/password", Op: sdkaction.ChangeReplace, Before: "", After: ""})
+	require.NotContains(t, fmt.Sprint(preview), shaped)
+	requireNoSecret(t, f, preview)
+
+	marked, _, whole := writeOnlyApply(t, applyModes{}, nil)
+	for _, owner := range []struct {
+		f        *applyFixture
+		in       actions.ApplyRequest
+		unmarked bool
+	}{{f, input, true}, {marked, whole, false}} {
+		plan, refused := owner.f.ctrl.prepareApply(testInvocationContext(), "p1", resourcev2.MutationRequest{Route: owner.in.Route, Reference: owner.in.Reference, Operation: "update", Input: owner.f.stored.Body})
+		require.NoError(t, refused)
+		plan.Release()
+		require.Equal(t, owner.unmarked, plan.Unmarked, "whether the hub may save what it shows")
+	}
+}
+
+// Another start of the plugin, which resolves no schema, comes while the schema of this one is read.
+func TestASchemaThatFailsIsJudgedByThePluginThatWasAsked(t *testing.T) {
+	f, _, input := writeOnlyApply(t, applyModes{}, nil)
+	provider, generation, ctx, release, err := f.ctrl.operationGeneration(testInvocationContext(), "p1", input.Route)
+	require.NoError(t, err)
+	defer release()
+	f.provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+		f.ctrl.pluginsMu.Lock()
+		defer f.ctrl.pluginsMu.Unlock()
+		f.ctrl.plugins["p1"] = &pluginState{provider: resolverless{generation.provider}, ctx: generation.ctx, cancel: func() {}, featuresReady: true, generationID: "next"}
+		return resourcev2.SchemaBinding{}, resourcev2.NewError("UNAVAILABLE", "it was replaced")
+	}
+	request := resourcev2.MutationRequest{Route: input.Route, Reference: input.Reference}
+
+	schema, withheld, cause := f.ctrl.applySchema(ctx, "p1", provider, generation, request, f.stored.Representation, nil)
+
+	require.False(t, f.ctrl.resolvesSchemas(ctx, "p1"), "the one that runs now")
+	require.Nil(t, schema)
+	require.True(t, withheld)
+	require.Error(t, cause)
+}
+
+// The marks of an earlier reading keep the write possible, and still nothing is shown.
+func TestTheApplyOfAPluginWhoseSchemaCannotBeReadHidesAll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f, _, input := writeOnlyApply(t, applyModes{}, nil)
+		_, err := f.preview(t, input)
+		require.NoError(t, err)
+		time.Sleep(resourcecatalog.Freshness)
+		f.provider.ResolveSchemaFunc = unreadableSchema
+
+		preview, err := f.preview(t, input)
+
+		require.NoError(t, err)
+		require.NotEmpty(t, preview.Changes)
+		for _, change := range preview.Changes {
+			require.Empty(t, change.Before+change.After, change.Path)
+		}
+	})
 }
 
 // What is stored may be empty: a typed value still replaces it.
