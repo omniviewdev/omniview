@@ -75,6 +75,31 @@ describe('Slider', () => {
     }
   });
 
+  it('names places of a continuous scale: each under its tick, and a value on one is read by its name', () => {
+    const stops = [
+      { value: 0, label: 'Quiet' },
+      { value: 30, label: 'Soft' },
+      { value: 120, label: 'Loud' },
+    ];
+    render(<Slider label="Volume" value={30} step={5} stops={stops} />);
+    const at = (part: string) =>
+      [...document.querySelectorAll<HTMLElement>(part)].map((place) => [
+        place.textContent,
+        place.style.getPropertyValue('--_at'),
+      ]);
+    expect(at('[data-ov-part="places"] > span')).toEqual([
+      ['Quiet', '0'],
+      ['Soft', '0.3'],
+      ['Loud', '1'],
+    ]);
+    expect(at('[data-ov-part="tick"]').map(([, place]) => place)).toEqual(['0', '0.3', '1']);
+    expect(range().getAttribute('aria-valuetext')).toBe('Soft');
+    fireEvent.pointerDown(range(), pointer);
+    move(35);
+    expect(range().valueAsNumber).toBe(35);
+    expect(range().hasAttribute('aria-valuetext')).toBe(false);
+  });
+
   it('displays every discrete stop and reports its label instead of its index throughout a gesture', () => {
     const labels = ['80%', '90%', '100%', '110%', '125%'];
     const onCommit = vi.fn();

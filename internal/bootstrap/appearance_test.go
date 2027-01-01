@@ -20,7 +20,7 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	require.NoError(t, store.SaveCategory("appearance", map[string]any{
-		"glass": true, "motion": "reduced", "tabLabels": "short",
+		"transparency": 45, "motion": "reduced", "tabLabels": "short",
 		"density": "loose", // Rejected during hydration, before any window sees it.
 	}))
 	category := coresettings.Appearance
@@ -52,7 +52,7 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 		require.True(t, result.Applied)
 	}
 	initial := read()
-	require.True(t, initial.Preferences.Glass)
+	require.Equal(t, 45, initial.Preferences.Transparency)
 	require.Equal(t, "short", initial.Preferences.TabLabels)
 	require.Equal(t, "comfortable", initial.Preferences.Density)
 	require.Equal(t, "reduced", initial.Preferences.Motion)
@@ -81,7 +81,10 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	require.Equal(t, paint.Revision+1, normal.Revision)
 	require.Equal(t, []uint64{initial.Revision + 1, paint.Revision, normal.Revision}, notifications)
 	require.Len(t, applied, 1, "changing motion notifies every window without reapplying native materials")
-	commit("glass", false)
+	commit("transparency", 80)
+	require.Equal(t, 80, read().Preferences.Transparency)
+	require.Len(t, applied, 1, "how much shows is drawn by the page: the material behind it stays")
+	commit("transparency", 0)
 	require.Len(t, applied, 2)
 	require.False(t, applied[1].Glass)
 
@@ -94,14 +97,14 @@ func TestAppearanceBootAndCommittedEffects(t *testing.T) {
 	require.Equal(t, material, override.Material)
 	saved, err := store.LoadCategory("appearance")
 	require.NoError(t, err)
-	require.Equal(t, false, saved["glass"])
+	require.EqualValues(t, 0, saved["transparency"])
 	require.Equal(t, "icon", saved["tabLabels"])
 	require.Equal(t, "normal", saved["motion"])
 
 	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.density": "loose"})
 	require.Error(t, err)
 	require.NoError(t, store.Close())
-	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.glass": true})
+	_, err = binding.Commit(t.Context(), settingsservice.Scope{Kind: "host"}, map[string]any{"appearance.transparency": 60})
 	require.Error(t, err)
 	require.Equal(t, override, read(), "rejected and failed writes do not change committed paint")
 	require.Len(t, applied, 2)

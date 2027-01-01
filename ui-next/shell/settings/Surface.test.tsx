@@ -177,7 +177,7 @@ describe('the pages', () => {
       'appearance.density',
       'appearance.textSize',
       'appearance.tabLabels',
-      'appearance.glass',
+      'appearance.transparency',
       'appearance.motion',
       'appearance.reduceTransparency',
     ]);

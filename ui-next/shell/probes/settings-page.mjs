@@ -658,7 +658,7 @@ async function readGeometry(page) {
 /** The rows each host page draws, in the order its sections declare them (the fixture's six host categories). */
 const ROW_ORDER = {
   appearance:
-    'themeMode,themeDark,themeLight,density,textSize,tabLabels,glass,motion,reduceTransparency'
+    'themeMode,themeDark,themeLight,density,textSize,tabLabels,transparency,motion,reduceTransparency'
       .split(',')
       .map((key) => `appearance.${key}`),
   general: 'language,restoreSession,update_mode,check_interval_hours,whats_new,live_metrics'

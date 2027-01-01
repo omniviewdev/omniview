@@ -32,6 +32,12 @@ func setup(app *application.App, service *settings.Service, projection *material
 		}
 	})
 	app.OnShutdown(off)
+	// A slider that leaves Solid shows the desktop while it is still held: the material has to be there before the choice is saved.
+	app.OnShutdown(app.Event.On(settings.AppearancePreviewEvent, func(event *application.CustomEvent) {
+		if projection.preview(event.Data) {
+			publish()
+		}
+	}))
 	service.SetupAppearance(func(request settings.AppearanceRequest) {
 		if projection.update(&request) {
 			apply()
@@ -79,6 +85,7 @@ type materialProjection struct {
 	confirmPaint    func(string, string, settings.ThemeSelection, bool) bool
 	hasNative       bool
 	request         settings.AppearanceRequest
+	previewed       bool // a slider that is held asks for the desktop, whatever is saved
 	portable        preference
 	startup         preference
 	windows         map[uint]windowTheme
@@ -119,10 +126,31 @@ func (p *materialProjection) update(request *settings.AppearanceRequest) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if request != nil {
-		p.request = *request
+		p.request, p.previewed = *request, false
 	} else if !p.seeded {
 		return false
 	}
+	return p.projectLocked()
+}
+
+// preview hears what a window says of a slider that is held. The pages paint the value themselves: only whether there is
+// a desktop to show is native work.
+func (p *materialProjection) preview(message any) bool {
+	said, _ := message.(map[string]any)
+	if said["setting"] != "appearance.transparency" {
+		return false
+	}
+	hold, _ := said["hold"].(map[string]any)
+	value, _ := hold["value"].(float64)
+	if hold["state"] == "saved" {
+		return false // what is saved has come as a request
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.seeded || p.previewed == (value > 0) {
+		return false
+	}
+	p.previewed = value > 0
 	return p.projectLocked()
 }
 
@@ -153,11 +181,13 @@ func (p *materialProjection) confirm(windowID uint, id, revision string, selecti
 
 func (p *materialProjection) projectLocked() bool {
 	var fixed plugin.ThemeMaterialPolicy
-	system := p.request.ThemeMode == "system"
+	request := p.request
+	request.Glass = request.Glass || p.previewed
+	system := request.ThemeMode == "system"
 	if !system {
-		fixed = p.themeAppearance(p.request.Theme)
+		fixed = p.themeAppearance(request.Theme)
 	}
-	portable := nativePreference(p.request, fixed.Contrast, fixed.Material, fixed.Scheme)
+	portable := nativePreference(request, fixed.Contrast, fixed.Material, fixed.Scheme)
 	startup := portable
 	// A new native window has no media report. Do not expose the desktop until
 	// its system selection is known or a fixed candidate has been admitted.
@@ -171,11 +201,11 @@ func (p *materialProjection) projectLocked() bool {
 		next := startup
 		if w.theme != "" && p.request.MatchesThemeSelection(w.selection) {
 			if w.selection.HighContrast {
-				next = nativePreference(p.request, "high", "", p.themeAppearance(w.theme).Scheme)
+				next = nativePreference(request, "high", "", p.themeAppearance(w.theme).Scheme)
 			} else if system || w.theme != p.request.Theme {
 				policy := p.themeAppearance(w.theme)
 				if !policy.Pending {
-					next = nativePreference(p.request, policy.Contrast, policy.Material, policy.Scheme)
+					next = nativePreference(request, policy.Contrast, policy.Material, policy.Scheme)
 				}
 			}
 		}

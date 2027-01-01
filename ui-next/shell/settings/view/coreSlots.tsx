@@ -1,6 +1,6 @@
 import { Button, Notice, Pending } from '@omniviewdev/kit';
 import { createContext, type ReactNode } from 'react';
-import { useAppearanceCapabilities } from '../../../appearance';
+import { useAppearanceCapabilities, type SolidReason } from '../../../appearance';
 import { deferredPart, PartBoundary } from '../../../plugins/host/pages/deferredPart';
 import { lazyPart, readAhead } from '../../../plugins/host/pages/lazyPart';
 import { THEME_DARK_FIELD, THEME_LIGHT_FIELD } from '../model/adapter';
@@ -133,15 +133,24 @@ function ThemeActions() {
   );
 }
 
+const SOLID_REASONS: Readonly<Record<SolidReason, string>> = {
+  reduced: 'Solid while Reduce transparency is on, under Accessibility.',
+  'high-contrast-theme': 'Solid in a high contrast theme.',
+  'solid-theme': 'This theme is always solid.',
+  'system-contrast': 'Solid while the system increases contrast.',
+  'system-transparency': 'Solid while the system reduces transparency.',
+  system: 'Solid while the system reduces transparency or increases contrast.',
+};
+
 /** What the system cannot show locks the control; it never rewrites the choice. */
-function useGlassRules(): RowRules {
-  const { glass, forcedOpaque } = useAppearanceCapabilities();
+function useTransparencyRules(): RowRules {
+  const { glass, webview, solid } = useAppearanceCapabilities();
   return {
-    disabledReason: forcedOpaque
-      ? 'Off while the window is solid for contrast or transparency.'
-      : glass
-        ? undefined
-        : 'Needs macOS 26 or later.',
+    disabledReason: !glass
+      ? webview
+        ? 'This Mac’s web view cannot show the desktop.'
+        : 'Needs macOS 26 or later.'
+      : solid && SOLID_REASONS[solid],
   };
 }
 
@@ -239,12 +248,12 @@ export function createHostSlots(
     ),
   });
   slots.registerPolicy({
-    id: 'host:glass',
-    fields: ['appearance.glass'],
+    id: 'host:transparency',
+    fields: ['appearance.transparency'],
     concise: true,
     helpLine: true,
     rollback: true,
-    useRules: useGlassRules,
+    useRules: useTransparencyRules,
   });
   slots.registerPolicy({
     id: 'host:appearance-live',

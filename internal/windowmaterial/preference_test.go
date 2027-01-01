@@ -156,3 +156,51 @@ func TestTheWindowFollowsAThemeThatDoesNotFollowTheSystem(t *testing.T) {
 		t.Fatalf("a theme that follows the system has %+v", got)
 	}
 }
+
+// What a held slider says, as it comes from a page.
+func held(setting string, value float64, state string) any {
+	return map[string]any{"from": "settings", "seq": 1.0, "setting": setting, "hold": map[string]any{"value": value, "state": state}}
+}
+
+func TestAHeldSliderShowsTheDesktopBeforeItsValueIsSaved(t *testing.T) {
+	const setting = "appearance.transparency"
+	letGo := map[string]any{"from": "settings", "seq": 2.0, "setting": setting, "hold": nil}
+	p := materialProjection{
+		hasNative:       true,
+		themeAppearance: func(string) plugin.ThemeMaterialPolicy { return plugin.ThemeMaterialPolicy{} },
+	}
+	if p.preview(held(setting, 40, "open")) {
+		t.Fatal("a slider has nothing to say before the settings are read")
+	}
+	request := settings.AppearanceRequest{Theme: "void", ThemeMode: "fixed"}
+	p.update(&request)
+	p.open(1)
+	for _, nonsense := range []any{nil, "text", map[string]any{}, held("appearance.other", 40, "open"), held(setting, 0, "open"), held(setting, 40, "saved")} {
+		if p.preview(nonsense) || p.native(1).glass {
+			t.Fatalf("%v put the desktop behind a solid window", nonsense)
+		}
+	}
+	if !p.preview(held(setting, 5, "open")) || !p.native(1).glass {
+		t.Fatal("a slider that leaves Solid does not show the desktop")
+	}
+	if p.preview(held(setting, 40, "open")) {
+		t.Fatal("each further step is native work")
+	}
+	if !p.preview(letGo) || p.native(1).glass {
+		t.Fatal("the window is not solid again after a slider that was let go without a save")
+	}
+	p.preview(held(setting, 40, "sent"))
+	request.Glass = true
+	p.update(&request)
+	if p.preview(held(setting, 40, "saved")) || !p.native(1).glass {
+		t.Fatal("the saved choice does not take over from the slider")
+	}
+	if p.preview(held(setting, 0, "open")) || !p.native(1).glass {
+		t.Fatal("the page alone draws a slider on its way to Solid")
+	}
+	request.Glass = false
+	p.update(&request)
+	if p.native(1).glass {
+		t.Fatal("a saved Solid keeps the desktop")
+	}
+}

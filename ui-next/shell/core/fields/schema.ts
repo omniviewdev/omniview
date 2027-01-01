@@ -677,7 +677,10 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
   let options: readonly Option[] | undefined;
   let provider: CompiledProvider | undefined;
   const rawOptions = member(raw, 'options');
-  if ((kind === 'select' || kind === 'multiselect') && rawOptions !== undefined) {
+  // The options of a number are named places of its scale, and limit nothing.
+  const offers =
+    kind === 'select' || kind === 'multiselect' || (kind === 'number' && Array.isArray(rawOptions));
+  if (offers && rawOptions !== undefined) {
     if (Array.isArray(rawOptions)) {
       const compiled: Option[] = [];
       const values = new Set<Json>();

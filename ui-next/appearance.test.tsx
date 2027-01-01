@@ -24,7 +24,7 @@ function snapshot(
   return {
     revision,
     preferences: {
-      glass: true,
+      transparency: 60,
       theme: 'light',
       themeMode: 'fixed',
       themeDark: 'void',
@@ -99,9 +99,9 @@ function mediaControls() {
 
 function Consumer() {
   const { activeTheme } = useTheme();
-  const { glass, forcedOpaque } = useAppearanceCapabilities();
+  const { glass, solid } = useAppearanceCapabilities();
   return (
-    <output>{`${activeTheme.id}:${glass ? 'glass' : 'no-glass'}:${forcedOpaque ? 'forced' : 'normal'}`}</output>
+    <output>{`${activeTheme.id}:${glass ? 'glass' : 'no-glass'}:${solid ?? 'normal'}`}</output>
   );
 }
 
@@ -296,7 +296,7 @@ describe('committed window appearance', () => {
       expect(root).toHaveAttribute('data-ov-theme', id);
       expect(root.getAttribute('data-ov-theme-revision')).not.toBe(revision);
       expect(root).not.toHaveAttribute('data-ov-glass');
-      expect(screen.getByText(`${id}:glass:forced`)).toBeInTheDocument();
+      expect(screen.getByText(`${id}:glass:solid-theme`)).toBeInTheDocument();
       expect(document.adoptedStyleSheets).toHaveLength(1);
       const editedSheet = document.adoptedStyleSheets[0];
       expect(editedSheet).not.toBe(ownedSheet);
@@ -360,7 +360,7 @@ describe('committed window appearance', () => {
     expect(root).toHaveAttribute('data-ov-text-size', '110');
     expect(root).toHaveAttribute('data-ov-glass');
     const before = commits.mock.calls.length;
-    fx.read.mockResolvedValue(snapshot(2, { glass: false }, shown));
+    fx.read.mockResolvedValue(snapshot(2, { transparency: 0 }, shown));
     await act(async () => {
       fx.change(2);
     });
@@ -563,7 +563,7 @@ describe('committed window appearance', () => {
     expect(screen.getByText('dark:glass:normal')).toBeInTheDocument();
 
     media('(prefers-contrast: more)', true);
-    expect(screen.getByText('dark:glass:forced')).toBeInTheDocument();
+    expect(screen.getByText('dark:glass:system-contrast')).toBeInTheDocument();
     expect(root).not.toHaveAttribute('data-ov-glass');
     expect(confirm).toHaveBeenLastCalledWith(
       'dark',
@@ -573,7 +573,7 @@ describe('committed window appearance', () => {
     );
 
     media('(prefers-color-scheme: dark)', false);
-    expect(screen.getByText('solarized-light:glass:forced')).toBeInTheDocument();
+    expect(screen.getByText('solarized-light:glass:system-contrast')).toBeInTheDocument();
     media('(prefers-contrast: more)', false);
     expect(root).toHaveAttribute('data-ov-glass');
     expect(fx.read).toHaveBeenCalledTimes(1);
@@ -698,7 +698,7 @@ describe('committed window appearance', () => {
       expect(confirm).toHaveBeenCalledTimes(1);
 
       media('(prefers-color-scheme: dark)', !dark);
-      expect(screen.getByText(`${id}:glass:forced`)).toBeInTheDocument();
+      expect(screen.getByText(`${id}:glass:high-contrast-theme`)).toBeInTheDocument();
       expect(root).not.toHaveAttribute('data-ov-glass');
       expect(confirm).toHaveBeenLastCalledWith(
         id,
@@ -869,7 +869,7 @@ describe('committed window appearance', () => {
     await act(async () => {
       fx.change(2);
     });
-    expect(screen.getByText('light:glass:forced')).toBeInTheDocument();
+    expect(screen.getByText('light:glass:reduced')).toBeInTheDocument();
     expect(root).not.toHaveAttribute('data-ov-glass');
 
     fx.read.mockResolvedValueOnce(
@@ -904,7 +904,7 @@ describe('committed window appearance', () => {
     act(() => {
       events.dispatchEvent(new Event('change'));
     });
-    expect(screen.getByText('light:glass:forced')).toBeInTheDocument();
+    expect(screen.getByText('light:glass:system-contrast')).toBeInTheDocument();
     expect(root).not.toHaveAttribute('data-ov-glass');
     solid = false;
     act(() => {
@@ -918,7 +918,7 @@ describe('committed window appearance', () => {
     await act(async () => {
       fx.change(2);
     });
-    expect(screen.getByText('high-contrast-dark:glass:forced')).toBeInTheDocument();
+    expect(screen.getByText('high-contrast-dark:glass:high-contrast-theme')).toBeInTheDocument();
     expect(root).not.toHaveAttribute('data-ov-glass');
   });
 });

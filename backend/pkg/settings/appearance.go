@@ -9,6 +9,9 @@ import (
 // reads its own effective material, which can differ from the one in its peers.
 const AppearanceChangedEvent = "appearance/changed"
 
+// AppearancePreviewEvent is what a window says to the others while a person still drags a slider of this category: see AppearancePreview.
+const AppearancePreviewEvent = "appearance/preview"
+
 // AppearanceRequest is the complete input to the native material controller.
 type AppearanceRequest struct {
 	Glass      bool
@@ -58,16 +61,17 @@ type AppearanceMaterial struct {
 }
 
 type AppearancePreferences struct {
-	Glass      bool   `json:"glass"`
-	Theme      string `json:"theme"`
-	ThemeMode  string `json:"themeMode"`
-	ThemeDark  string `json:"themeDark"`
-	ThemeLight string `json:"themeLight"`
-	Density    string `json:"density"`
-	TextSize   string `json:"textSize"`
-	Motion     string `json:"motion"`
-	TabLabels  string `json:"tabLabels"`
-	// ReduceTransparency asks for a solid window whatever Glass says. That choice is kept.
+	// Transparency is how much of the desktop shows through the frame: 0 is a solid window, 100 as much as the theme's words allow.
+	Transparency int    `json:"transparency"`
+	Theme        string `json:"theme"`
+	ThemeMode    string `json:"themeMode"`
+	ThemeDark    string `json:"themeDark"`
+	ThemeLight   string `json:"themeLight"`
+	Density      string `json:"density"`
+	TextSize     string `json:"textSize"`
+	Motion       string `json:"motion"`
+	TabLabels    string `json:"tabLabels"`
+	// ReduceTransparency asks for a solid window whatever Transparency says. That choice is kept.
 	ReduceTransparency bool `json:"reduceTransparency"`
 }
 
@@ -91,8 +95,9 @@ type appearanceProjection struct {
 func appearancePreferences(values map[string]any) AppearancePreferences {
 	text := func(key string) string { v, _ := values[key].(string); return v }
 	toggle := func(key string) bool { v, _ := values[key].(bool); return v }
+	transparency, _ := values["transparency"].(int)
 	return AppearancePreferences{
-		ReduceTransparency: toggle("reduceTransparency"), Glass: toggle("glass"),
+		ReduceTransparency: toggle("reduceTransparency"), Transparency: transparency,
 		Theme: text("theme"), ThemeMode: text("themeMode"), ThemeDark: text("themeDark"), ThemeLight: text("themeLight"),
 		Density: text("density"), TextSize: text("textSize"), Motion: text("motion"), TabLabels: text("tabLabels"),
 	}
@@ -100,7 +105,7 @@ func appearancePreferences(values map[string]any) AppearancePreferences {
 
 func (p AppearancePreferences) request() AppearanceRequest {
 	return AppearanceRequest{
-		Glass: p.Glass && !p.ReduceTransparency,
+		Glass: p.Transparency > 0 && !p.ReduceTransparency,
 		Theme: p.Theme, ThemeMode: p.ThemeMode, ThemeDark: p.ThemeDark, ThemeLight: p.ThemeLight,
 	}
 }

@@ -174,7 +174,7 @@ describe('Change theme through the shell palette', () => {
         textSize: '100',
         tabLabels: 'short',
         motion: 'system',
-        glass: false,
+        transparency: 0,
         reduceTransparency: false,
       };
       return {

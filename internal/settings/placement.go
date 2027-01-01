@@ -224,7 +224,7 @@ func appearanceRows() []row {
 		newRow(settingDensity, groupLayoutText).asDisplay(settings.DisplaySegmented),
 		newRow(settingTextSize, groupLayoutText).asDisplay(settings.DisplaySegmented),
 		newRow("tabLabels", groupLayoutText).asDisplay(settings.DisplaySegmented),
-		newRow(glass, groupWindow),
+		newRow(transparency, groupWindow).asDisplay(settings.DisplaySlider).withRange(0, maxPercent),
 		newRow(settingMotion, groupAccessibility),
 		newRow("reduceTransparency", groupAccessibility),
 	}

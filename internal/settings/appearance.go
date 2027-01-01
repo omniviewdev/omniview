@@ -1,6 +1,7 @@
 package categories
 
 import (
+	"math"
 	"regexp"
 
 	"github.com/omniviewdev/plugin-sdk/settings"
@@ -102,8 +103,8 @@ func validateThemeID(value any) settings.ValidationResult {
 }
 
 // MigrateAppearanceValues upgrades known legacy theme IDs without changing extension-provided or otherwise unknown IDs, and
-// says whether the window has Glass by the material that was chosen before there was that choice. That material, its style and the
-// four opacities stay stored as they are: an earlier version reads them again when a person goes back to it.
+// gives a person who chose a material, or the switch that came after it, the nearest Transparency. What was stored before
+// stays as it is: an earlier version reads it again when a person goes back to it.
 func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 	migrated := make(map[string]any, len(values))
 	for key, value := range values {
@@ -111,9 +112,9 @@ func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 	}
 
 	changed := false
-	if material, ok := migrated["windowMaterial"].(string); ok {
-		if _, chosen := migrated[glass]; !chosen {
-			migrated[glass] = material != "opaque"
+	if _, chosen := migrated[transparency]; !chosen {
+		if share, ok := formerTransparency(migrated); ok {
+			migrated[transparency] = share
 			changed = true
 		}
 	}
@@ -129,4 +130,51 @@ func MigrateAppearanceValues(values map[string]any) (map[string]any, bool) {
 		changed = true
 	}
 	return migrated, changed
+}
+
+// The former choices of the window: the switch, and before it the material with its style and the cover of its frame in percent.
+const (
+	formerSwitch       = "glass"
+	formerMaterial     = "windowMaterial"
+	formerStyle        = "glassStyle"
+	formerCover        = "chromeOpacity"
+	formerCoverDefault = 62.0
+	transparencyStep   = 5
+)
+
+// formerTransparency is the Transparency that shows as much of the desktop as the window of an earlier version did, where a person
+// had said something about it. The switch came after the material, so its Off is the later word; its On is the default.
+func formerTransparency(values map[string]any) (int, bool) {
+	on, switched := values[formerSwitch].(bool)
+	if switched && !on {
+		return 0, true
+	}
+	var clearness float64 // what a percent less cover showed, in percents of Transparency: measured over a black and a white desktop
+	switch values[formerMaterial] {
+	case "opaque":
+		return 0, !switched
+	case "translucent":
+		clearness = 0.4
+	case "glass":
+		clearness = 1.2
+		if values[formerStyle] == "clear" {
+			clearness = 2.6
+		}
+	default:
+		return 0, false
+	}
+	cover := formerCoverDefault
+	switch stored := values[formerCover].(type) {
+	case int:
+		cover = float64(stored)
+	case float64:
+		cover = stored
+	}
+	shown := min(max(maxPercent-cover, 0), maxPercent)
+	if shown == 0 {
+		return 0, true
+	}
+	// What was see-through does not become solid.
+	steps := math.Round(shown * clearness / transparencyStep)
+	return int(min(max(steps, 1)*transparencyStep, maxPercent)), true
 }
