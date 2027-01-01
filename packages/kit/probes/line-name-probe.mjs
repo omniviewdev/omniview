@@ -139,7 +139,10 @@ try {
               if (process.env.SHOTS && css === '') {
                 mkdirSync(process.env.SHOTS, { recursive: true });
                 await page.screenshot({
-                  path: path.join(process.env.SHOTS, `${engine}-${CASES.indexOf(one)}-${one.name}-${width}.png`),
+                  path: path.join(
+                    process.env.SHOTS,
+                    `${engine}-${CASES.indexOf(one)}-${one.name}-${width}.png`,
+                  ),
                 });
               }
             }
