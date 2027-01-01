@@ -68,6 +68,16 @@ func Configure(app *application.App, service *settings.Service, options *applica
 				c.changed()
 			}
 		}
+		// A page that goes with its slider held takes the desktop with it that only the slider asked for.
+		gone := func(*application.WindowEvent) {
+			if projection.release(name) {
+				c.preferenceChanged()
+				c.changed()
+			}
+		}
+		w.OnWindowEvent(events.Mac.WebViewWebContentProcessDidTerminate, gone)
+		w.OnWindowEvent(events.Mac.WebViewDidStartProvisionalNavigation, gone)
+		w.OnWindowEvent(events.Common.WindowClosing, gone)
 		w.OnWindowEvent(events.Mac.WebViewDidStartProvisionalNavigation, ready)
 		w.OnWindowEvent(events.Common.WindowRuntimeReady, ready)
 		w.OnWindowEvent(events.Common.WindowShow, ready)

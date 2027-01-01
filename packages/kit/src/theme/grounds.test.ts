@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { contrastRatio } from '../../tokens/contrast';
 import { THEME_DEFINITIONS } from '../../tokens/themes';
 import glass from './glass.fixture.json';
-import { DEFAULT_TRANSPARENCY, groundProperties } from './grounds';
+import { DEFAULT_TRANSPARENCY, groundProperties, ROW_INKS } from './grounds';
 
 const themes = THEME_DEFINITIONS.map((theme) => ({
   ...theme,
@@ -29,6 +29,15 @@ const MATERIAL = {
   light: [...glass.light.behind, ...glass.light.front],
 };
 const WHITE = glass.desktops.indexOf('#FFFFFF');
+const WORDS = [
+  '--_frame-fg-full',
+  '--_frame-fg-muted',
+  '--_frame-link',
+  '--_frame-icon',
+  '--_frame-success-fg',
+  '--_frame-warning-fg',
+  '--_frame-error-fg',
+];
 const STEPS = Array.from({ length: 21 }, (_, step) => step * 5);
 /** From here on a share of two desktops must be told apart in the frame: a default that shows nothing is no glass. */
 const SEEN = 10;
@@ -59,27 +68,20 @@ describe('the grounds of a theme', () => {
           };
           const places = { 'the frame': frame, 'a group': group, 'a control': paint(quiet, frame) };
           for (const [where, under] of Object.entries(places)) {
-            for (const ink of [
-              '--_frame-fg-full',
-              '--_frame-fg-muted',
-              '--_frame-link',
-              '--_frame-icon',
-              '--_frame-success-fg',
-              '--_frame-warning-fg',
-              '--_frame-error-fg',
-            ]) {
+            for (const ink of WORDS) {
               check(ink, under, where, high ? 7 : 4.5);
             }
 
             check('focus-ring', under, where, 3);
             check('fg-disabled', under, where, 2.3);
           }
-          check(
+          const row = paint(at('selection-quiet'), frame);
+          for (const ink of [
             '--_frame-fg-full',
-            paint(at('selection-quiet'), frame),
-            'a chosen row',
-            high ? 7 : 4.5,
-          );
+            ...ROW_INKS.map((name) => `--_frame-row-${name}`),
+          ]) {
+            check(ink, row, 'a chosen row', high ? 7 : 4.5);
+          }
         }
       }
 

@@ -135,6 +135,9 @@ function lift(ink: string, pole: string, grounds: readonly string[], least: numb
   return pole;
 }
 
+/** The inks that what is chosen gives a color of its own: every other word has the full ink there. */
+export const ROW_INKS = ['link', 'icon', 'success-fg', 'warning-fg', 'error-fg'] as const;
+
 /** What a word of the frame can stand on over one ground of it: the ground, a group there and a control's quiet fill. */
 const placesOn = (ground: string, pole: string, mode: 'dark' | 'light'): readonly string[] => [
   ground,
@@ -150,7 +153,7 @@ function clearest(glass: string, pole: string, mode: 'dark' | 'light'): number {
   const reads = (share: number) =>
     tinted(glass, mode, share)
       .flatMap((ground) => [...placesOn(ground, pole, mode), over(pole, ground, SELECTED[mode])])
-      .every((ground) => contrastRatio(pole, ground) >= READABLE + ROUNDED);
+      .every((ground) => contrastRatio(pole, ground) >= GLASSY);
   return Array.from({ length: 100 }, (_, share) => share).find(reads) ?? 100;
 }
 
@@ -184,7 +187,8 @@ export function groundProperties(
   const glass = smoked(part);
   const tint = opaque ? 100 : Math.round(100 - part * (100 - clearest(smoked(1), pole, mode)));
   const grounds = opaque ? [frame] : [frame, ...tinted(glass, mode, tint)];
-  const rows = [...grounds, ...grounds.map((ground) => over(chosen, ground, 100))];
+  const chosenRows = grounds.map((ground) => over(chosen, ground, 100));
+  const rows = [...grounds, ...chosenRows];
   const onFrame = (ink: string, least: number, at = grounds) =>
     high ? ink : lift(over(ink, frame, 100), pole, at, least);
 
@@ -282,11 +286,13 @@ export function groundProperties(
     high
       ? ink
       : lift(
-          onFrame(ink, GLASSY),
+          lift(over(ink, frame, 100), pole, onGrounds, GLASSY),
           pole,
-          [...onGrounds, over(quiet, over(pole, frame, GROUP[mode]), 100)],
+          [over(quiet, over(pole, frame, GROUP[mode]), 100)],
           READABLE + ROUNDED,
         );
+  // On what is chosen a tone and an icon have an ink of their own, so that they keep their color everywhere else.
+  const inRow = (ink: string) => lift(inFrame(ink), pole, chosenRows, high ? CLEAR : GLASSY);
 
   // On the sheet and on what floats a quiet ink is also read on a control's fill in a group.
   const readOn = (ground: string) => (ink: string) =>
@@ -397,6 +403,12 @@ export function groundProperties(
     ['--_frame-success-fg', inFrame(success)],
     ['--_frame-warning-fg', inFrame(warning)],
     ['--_frame-error-fg', inFrame(error)],
+    ['--_frame-row-link', inRow(link)],
+    ['--_frame-row-icon', inRow(colors.icon)],
+    ['--_frame-row-success-fg', inRow(success)],
+    ['--_frame-row-warning-fg', inRow(warning)],
+    ['--_frame-row-error-fg', inRow(error)],
+    ...ROW_INKS.map((ink) => [`--_row-${ink}`, `var(--_sheet-${ink})`] as const),
     ['--_sheet', sheet],
     ['--_card', card],
     ['--_card-fg-muted', cardMuted],

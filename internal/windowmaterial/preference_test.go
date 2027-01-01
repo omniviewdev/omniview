@@ -169,38 +169,66 @@ func TestAHeldSliderShowsTheDesktopBeforeItsValueIsSaved(t *testing.T) {
 		hasNative:       true,
 		themeAppearance: func(string) plugin.ThemeMaterialPolicy { return plugin.ThemeMaterialPolicy{} },
 	}
-	if p.preview(held(setting, 40, "open")) {
+	if p.preview("settings", held(setting, 40, "open")) {
 		t.Fatal("a slider has nothing to say before the settings are read")
 	}
 	request := settings.AppearanceRequest{Theme: "void", ThemeMode: "fixed"}
 	p.update(&request)
 	p.open(1)
 	for _, nonsense := range []any{nil, "text", map[string]any{}, held("appearance.other", 40, "open"), held(setting, 0, "open"), held(setting, 40, "saved")} {
-		if p.preview(nonsense) || p.native(1).glass {
+		if p.preview("settings", nonsense) || p.native(1).glass {
 			t.Fatalf("%v put the desktop behind a solid window", nonsense)
 		}
 	}
-	if !p.preview(held(setting, 5, "open")) || !p.native(1).glass {
+	if !p.preview("settings", held(setting, 5, "open")) || !p.native(1).glass {
 		t.Fatal("a slider that leaves Solid does not show the desktop")
 	}
-	if p.preview(held(setting, 40, "open")) {
+	if p.preview("settings", held(setting, 40, "open")) {
 		t.Fatal("each further step is native work")
 	}
-	if !p.preview(letGo) || p.native(1).glass {
+	if !p.preview("settings", letGo) || p.native(1).glass {
 		t.Fatal("the window is not solid again after a slider that was let go without a save")
 	}
-	p.preview(held(setting, 40, "sent"))
+	p.preview("settings", held(setting, 40, "sent"))
 	request.Glass = true
 	p.update(&request)
-	if p.preview(held(setting, 40, "saved")) || !p.native(1).glass {
+	if p.preview("settings", held(setting, 40, "saved")) || !p.native(1).glass {
 		t.Fatal("the saved choice does not take over from the slider")
 	}
-	if p.preview(held(setting, 0, "open")) || !p.native(1).glass {
+	if p.preview("settings", held(setting, 0, "open")) || !p.native(1).glass {
 		t.Fatal("the page alone draws a slider on its way to Solid")
 	}
 	request.Glass = false
 	p.update(&request)
 	if p.native(1).glass {
 		t.Fatal("a saved Solid keeps the desktop")
+	}
+}
+
+func TestTheDesktopGoesWithTheWindowWhoseSliderAskedForIt(t *testing.T) {
+	const setting = "appearance.transparency"
+	p := materialProjection{
+		hasNative:       true,
+		themeAppearance: func(string) plugin.ThemeMaterialPolicy { return plugin.ThemeMaterialPolicy{} },
+	}
+	request := settings.AppearanceRequest{Theme: "void", ThemeMode: "fixed"}
+	p.update(&request)
+	p.open(1)
+	p.preview("settings", held(setting, 40, "open"))
+	if p.release("main") || !p.native(1).glass {
+		t.Fatal("another window that goes takes the desktop from under a held slider")
+	}
+	if !p.release("settings") || p.native(1).glass {
+		t.Fatal("a window that died with its slider held left the desktop behind a solid window")
+	}
+	if p.release("settings") {
+		t.Fatal("a window that holds nothing is native work when it goes")
+	}
+	request.Glass = true
+	p.update(&request)
+	p.preview("settings", held(setting, 40, "open"))
+	p.release("settings")
+	if !p.native(1).glass {
+		t.Fatal("a window that goes takes the saved choice with it")
 	}
 }

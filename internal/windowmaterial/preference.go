@@ -34,7 +34,7 @@ func setup(app *application.App, service *settings.Service, projection *material
 	app.OnShutdown(off)
 	// A slider that leaves Solid shows the desktop while it is still held: the material has to be there before the choice is saved.
 	app.OnShutdown(app.Event.On(settings.AppearancePreviewEvent, func(event *application.CustomEvent) {
-		if projection.preview(event.Data) {
+		if projection.preview(event.Sender, event.Data) {
 			publish()
 		}
 	}))
@@ -85,7 +85,7 @@ type materialProjection struct {
 	confirmPaint    func(string, string, settings.ThemeSelection, bool) bool
 	hasNative       bool
 	request         settings.AppearanceRequest
-	previewed       bool // a slider that is held asks for the desktop, whatever is saved
+	holder          string // the window whose held slider asks for the desktop, whatever is saved
 	portable        preference
 	startup         preference
 	windows         map[uint]windowTheme
@@ -126,7 +126,7 @@ func (p *materialProjection) update(request *settings.AppearanceRequest) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if request != nil {
-		p.request, p.previewed = *request, false
+		p.request, p.holder = *request, ""
 	} else if !p.seeded {
 		return false
 	}
@@ -135,7 +135,7 @@ func (p *materialProjection) update(request *settings.AppearanceRequest) bool {
 
 // preview hears what a window says of a slider that is held. The pages paint the value themselves: only whether there is
 // a desktop to show is native work.
-func (p *materialProjection) preview(message any) bool {
+func (p *materialProjection) preview(window string, message any) bool {
 	said, _ := message.(map[string]any)
 	if said["setting"] != "appearance.transparency" {
 		return false
@@ -147,10 +147,24 @@ func (p *materialProjection) preview(message any) bool {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.seeded || p.previewed == (value > 0) {
+	if !p.seeded {
 		return false
 	}
-	p.previewed = value > 0
+	p.holder = ""
+	if value > 0 {
+		p.holder = window
+	}
+	return p.projectLocked()
+}
+
+// release is for a window whose page is gone: closed, crashed or loaded again. It says nothing of the slider it held.
+func (p *materialProjection) release(window string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.holder == "" || p.holder != window {
+		return false
+	}
+	p.holder = ""
 	return p.projectLocked()
 }
 
@@ -182,7 +196,7 @@ func (p *materialProjection) confirm(windowID uint, id, revision string, selecti
 func (p *materialProjection) projectLocked() bool {
 	var fixed plugin.ThemeMaterialPolicy
 	request := p.request
-	request.Glass = request.Glass || p.previewed
+	request.Glass = request.Glass || p.holder != ""
 	system := request.ThemeMode == "system"
 	if !system {
 		fixed = p.themeAppearance(request.Theme)

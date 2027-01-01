@@ -1,4 +1,5 @@
 import { isSystemTheme } from '../src/theme/systemThemes.ts';
+import { ROW_INKS } from '../src/theme/grounds.ts';
 import {
   CHOSEN_GROUNDS,
   CHOSEN_INKS,
@@ -166,6 +167,10 @@ function areaRules(): string {
       (ink): [string, string] => [name(ink), `var(--_${ground}-${ink})`],
     ),
     [name('link-text'), `var(${name('link')})`],
+    ...ROW_INKS.map((ink): [string, string] => [
+      `--_row-${ink}`,
+      `var(--_${ground === 'frame' ? 'frame-row' : ground}-${ink})`,
+    ]),
   ];
   const rule = (area: string, entries: ReadonlyArray<readonly [string, string]>): string =>
     `  [data-ov-area='${area}'] {\n${declarations(entries, '    ')}\n  }`;
@@ -230,6 +235,7 @@ function areaRules(): string {
         [name('fg'), quiet],
         [name('fg-muted'), quiet],
         [name('fg-faint'), quiet],
+        ...ROW_INKS.map((ink): [string, string] => [name(ink), `var(--_row-${ink})`]),
       ],
       '    ',
     )}\n  }`,
