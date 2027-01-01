@@ -108,6 +108,7 @@ export function useSlide(
   { items: selector, nameOf, arrangement, group = '' }: Slide,
 ): void {
   const resized = useRef(Number.NEGATIVE_INFINITY);
+  const shown = useRef(false);
   const before = useRef<{
     readonly of: string;
     readonly group: string;
@@ -172,8 +173,12 @@ export function useSlide(
         resized.current = performance.now();
       }
 
+      // Before its first draw a row has no place that it could come from: the letters come in their own face after it is measured, and make it wider.
       const still =
-        last.group !== group || duration === 0 || performance.now() - resized.current < duration;
+        !shown.current ||
+        last.group !== group ||
+        duration === 0 ||
+        performance.now() - resized.current < duration;
       // All of it is read before any of it is moved.
       const moves = items.map((item) => {
         const name = nameOf(item) ?? '';
@@ -298,8 +303,10 @@ export function useSlide(
         before.current.at = measure.current();
       }
     };
+    // Its first word comes with the first draw, or a frame after it.
     const observer = new ResizeObserver(() => {
       slide.current(true);
+      shown.current = true;
     });
     observer.observe(current);
     for (const item of current.querySelectorAll(selector)) {
