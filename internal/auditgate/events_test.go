@@ -45,6 +45,7 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"core/logs/event/session-1",
 		"core/logs2/lines/session-1",
 		"core/logs2/event/session-1",
+		"signals/00000000-0000-4000-8000-000000000001",
 		"core/metrics/data/sub-1",
 		"core/metrics/error/sub-1",
 		"activity/change/abc123",
@@ -95,10 +96,10 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"windows/tab/deliver",
 		"plugin/state_write_error",
 		"plugin/deprecated_protocol",
-		"signals/s1",
 		"signals/health",
+		"signals/asking",
+		"signals/changed",
 		// A deny rule wins over an allow suffix.
-		"signals/x/connection/sync",
 		"mcp/x/connection/sync",
 		"action/stream/x/connection/sync",
 	} {

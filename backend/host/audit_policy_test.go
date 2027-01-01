@@ -584,34 +584,30 @@ func TestRecordingChoicesStayDeniedToARemoteWindow(t *testing.T) {
 	require.Equal(t, auditgate.Allow, rule.Decision, "the page reads the settings that say which connections are recorded")
 }
 
-// TestSignalReadsStayDeniedToARemoteWindow pins that the audit gateway serves no signals: an answer can hold log lines, the reads reach plugins, and a session's payloads are sent
-// to it as events. A method that the service binds later must be denied here as well until the owner decides otherwise.
-func TestSignalReadsStayDeniedToARemoteWindow(t *testing.T) {
+// TestSignalsServeOnlyALogViewToARemoteWindow pins what the audit gateway serves of signals: the live sessions of a log view, by the owner's decision of Jan 1, 2027. Every other read, and
+// whatever changes a datasource, a credential, a binding or a preference, stays denied. A method that the service binds later must be listed here before it is allowed.
+func TestSignalsServeOnlyALogViewToARemoteWindow(t *testing.T) {
 	policy := auditPolicy(t)
 	const service = "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service."
-	var pinned []string
+	var allowed, denied []string
 	for _, fqn := range reflectedFQNs(t) {
 		name, ours := strings.CutPrefix(fqn, service)
 		if !ours {
 			continue
 		}
-		pinned = append(pinned, name)
-		rule, ok := policy.Method(fqn)
-		require.True(t, ok, fqn)
-		require.Equal(t, auditgate.Deny, rule.Decision, fqn)
 		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
-		require.False(t, verdict.Allowed, fqn)
+		if verdict.Allowed {
+			allowed = append(allowed, name)
+			continue
+		}
+		denied = append(denied, name)
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
 	}
+	require.Equal(t, []string{"Ack", "Catalog", "Close", "ListFacetValues", "ListSessions", "ListSources", "Open", "UpdateSelection"}, allowed)
 	require.Equal(t, []string{
-		"Ack", "AddBinding", "Catalog", "Close", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "FoundSources", "HideFound", "ListBindings", "ListDatasources", "ListFacetValues", "ListSaved",
-		"ListSessions", "ListSources", "Open", "PreviewRecipe", "Providers", "Query", "Read", "Refusal", "RemoveBinding", "SaveDatasource", "SetPreference", "SetUpSource", "Settings", "ShowFound", "SourceHealth",
-		"TestDatasource", "TrySource", "UpdateSelection", "Watch",
-	}, pinned)
-	decision, rule, matched := policy.ClassifyEvent("signals/00000000-0000-4000-8000-000000000001")
-	require.True(t, matched, "a session's payloads must be dropped by an explicit rule")
-	require.Equal(t, auditgate.Deny, decision)
-	require.Equal(t, auditgate.Deny, rule.Decision)
+		"AddBinding", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "FoundSources", "HideFound", "ListBindings", "ListDatasources", "ListSaved", "PreviewRecipe", "Providers", "Query", "Read",
+		"Refusal", "RemoveBinding", "SaveDatasource", "SetPreference", "SetUpSource", "Settings", "ShowFound", "SourceHealth", "TestDatasource", "TrySource", "Watch",
+	}, denied)
 }
 
 // TestProblemsStayDeniedToARemoteWindow pins that the audit gateway reads, says and hears nothing of the list of
@@ -736,6 +732,7 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		plugin + "/logsv2.ServiceWrapper.UpdateSelection",
 		plugin + "/logsv2.ServiceWrapper.CloseSession",
 		plugin + "/logsv2.ServiceWrapper.AckLines",
+		"github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.Open",
 		plugin + "/devserver.ServiceWrapper.GetDevServerLogs",
 		plugin + "/devtools.ServiceWrapper.Logs",
 		plugin + "/devtools.ServiceWrapper.Tail",
@@ -749,7 +746,7 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
 		require.True(t, verdict.Allowed, "%s: %s", fqn, verdict.Reason)
 	}
-	events := []string{"core/logs/lines/s1", "core/logs2/lines/s1", "core/logs2/event/s1", "plugin/devserver/log"}
+	events := []string{"core/logs/lines/s1", "core/logs2/lines/s1", "core/logs2/event/s1", "signals/00000000-0000-4000-8000-000000000001", "plugin/devserver/log"}
 	for _, name := range events {
 		decision, _, matched := policy.ClassifyEvent(name)
 		require.Equal(t, auditgate.Allow, decision, name)
