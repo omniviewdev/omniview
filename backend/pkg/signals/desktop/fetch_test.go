@@ -159,9 +159,10 @@ func TestAnAckedPayloadIsGone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := fetchQueue(t)
 		f := &feed{}
-		require.True(t, queue.Frame(f.one(t, strings.Repeat("x", 2<<20))))
-		require.True(t, queue.Frame(f.one(t, strings.Repeat("y", 2<<20))))
-		synctest.Wait()
+		for _, text := range []string{"x", "y"} {
+			require.True(t, queue.Frame(f.one(t, strings.Repeat(text, 2<<20))))
+			synctest.Wait() // Or both may go in one payload.
+		}
 		var held []uint64
 		for _, sent := range window.all() {
 			if told := noticeOf(t, sent); told.Type == "fetch" {
