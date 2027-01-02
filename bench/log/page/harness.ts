@@ -83,20 +83,15 @@ const INDEX_CALLS: readonly IndexMember[] = [
 ];
 
 /**
- * What the order cells read of the kit's model: members the product keeps to itself, read in the bench's own copy of the built package (the tap build). A change in the model that moves one is a failed cell, with the
+ * What the cells of several sources read of the kit's model: members the product keeps to itself, read in the bench's own copy of the built package (the tap build). A change in the model that moves one is a failed cell, with the
  * name of the member, and not a quiet wrong number.
  */
 type TappedModel = {
-  readonly stage: { readonly held: number; ingest: (...args: unknown[]) => void };
-  readonly sink: { line: (line: LogFeedLine, slot: number) => void };
   applyFilter: () => void;
   readonly unsubscribe: (() => void) | undefined;
   /** The layout of a list that wraps; undefined for a list that does not. */
   readonly layout: LayoutLike | undefined;
 };
-
-/** The table of the frame that read each line is indexed by `seq` modulo its size: no line stays in the stage or the feed for two million lines. */
-const READ_MASK = (1 << 21) - 1;
 
 const CAPACITY = 1 << 16;
 
@@ -134,8 +129,6 @@ export class Harness {
   sampleScroll = false;
   failure: string | undefined;
   lastRead: LogFeedLine | undefined;
-  /** Set by the page when its feed has disorder: moves the feed's clock, in ms, for the time of a fill. */
-  shiftClock: ((ms: number) => void) | undefined;
   /** The model the built kit made, once the tap build has told of it. */
   model: TappedModel | undefined;
 
@@ -146,14 +139,6 @@ export class Harness {
   private frameWaiter: ((elapsed: number) => void) | null = null;
   private scrollAt: number | null = null;
   private readonly tapped = new WeakSet<object>();
-  /** When each line was read, by `seq`, while an order window is open: made when the first window opens, so that a run that has none holds nothing for it. */
-  private readAt = new Float64Array(0);
-  private recording = false;
-  private heldMax = 0;
-  private delays: number[] = [];
-  private times: number[] = [];
-  private slots: number[] = [];
-  private seqs: number[] = [];
   /** How long each rebuild of the view's index took (the model's `applyFilter`), in ms, since the page began. */
   private readonly rebuilds: number[] = [];
   /** How long each build of the rows of a wrapped list in one pass took (the layout's `rebuild`: a change of width, of filter or of the line height), in ms, since the layout was instrumented. */
@@ -246,13 +231,6 @@ export class Harness {
         const last = batch.lines.at(-1);
         if (last !== undefined) {
           this.lastRead = last;
-        }
-
-        if (this.recording) {
-          const at = performance.now();
-          for (const line of batch.lines) {
-            this.readAt[line.seq & READ_MASK] = at;
-          }
         }
 
         return batch;
@@ -422,11 +400,7 @@ export class Harness {
 
   /** Makes `count` lines at once, held for the reader. */
   fill(count: number) {
-    // A feed with disorder writes on the real clock, so a fill is written to end a second ago: the stream that follows it is later than every line of it.
-    this.shiftClock?.(-count - 1000);
     this.feed?.emit(count);
-    this.feed?.land();
-    this.shiftClock?.(0);
   }
 
   /** Wait until the reader has taken every held line, then three frames more. */
@@ -718,9 +692,9 @@ export class Harness {
     return window.__benchCommits?.length ?? 0;
   }
 
-  // ---- the order cells (the tap build) ------------------------------------------------------------------------------------------------
+  // ---- the cells of several sources (the tap build) ------------------------------------------------------------------------------------------------
 
-  /** The built kit told of its model, at the head of its `attach()`: wrap what the order cells read. Once for each model, however often the view is hidden and shown. */
+  /** The built kit told of its model, at the head of its `attach()`: wrap what the cells read. Once for each model, however often the view is hidden and shown. */
   private tap(model: TappedModel) {
     if (this.tapped.has(model)) {
       return;
@@ -728,24 +702,6 @@ export class Harness {
 
     this.tapped.add(model);
     this.model = model;
-    const { stage, sink } = model;
-    const ingest = stage.ingest.bind(stage);
-    stage.ingest = (...args) => {
-      ingest(...args);
-      if (stage.held > this.heldMax) {
-        this.heldMax = stage.held;
-      }
-    };
-
-    const line = sink.line;
-    sink.line = (feedLine, slot) => {
-      if (this.recording) {
-        this.released(feedLine, slot);
-      }
-
-      line(feedLine, slot);
-    };
-
     const rebuild = model.applyFilter.bind(model);
     model.applyFilter = () => {
       const at = performance.now();
@@ -806,48 +762,11 @@ export class Harness {
     this.layoutTapped = true;
   }
 
-  /** A line leaves the stage for the buffer: how long since the frame that read it, its time, its source and its number. */
-  private released(line: LogFeedLine, slot: number) {
-    const at = this.readAt[line.seq & READ_MASK] ?? 0;
-    this.delays.push(at === 0 ? Number.NaN : performance.now() - at);
-    this.times.push(Date.parse(line.timestamp));
-    this.slots.push(slot);
-    this.seqs.push(line.seq);
-  }
-
-  /** Opens an order window: from now every line the model releases is recorded, and the most lines its stage holds is counted again from what it holds now. */
-  orderBegin() {
-    if (this.readAt.length === 0) {
-      this.readAt = new Float64Array(READ_MASK + 1);
-    } else {
-      this.readAt.fill(0);
-    }
-    this.delays = [];
-    this.times = [];
-    this.slots = [];
-    this.seqs = [];
-    this.heldMax = this.model?.stage.held ?? 0;
-    this.recording = true;
-  }
-
-  /** Closes the window and gives what it recorded, for `bench/log/order.mjs` to turn into figures. */
-  orderEnd() {
-    this.recording = false;
-    return {
-      delays: this.delays,
-      times: this.times,
-      slots: this.slots,
-      seqs: this.seqs,
-      heldMax: this.heldMax,
-    };
-  }
-
-  /** What the order cells need to know of the page before they start: the kit's model was told of, whether it is attached to the feed, how many lines its stage holds, and the sources the feed lists. */
+  /** What the cells need to know of the page before they start: the kit's model was told of, whether it is attached to the feed, and the sources the feed lists. */
   modelState() {
     return {
       tapped: this.model !== undefined,
       attached: this.model?.unsubscribe !== undefined,
-      stageHeld: this.model?.stage.held ?? 0,
       sources: this.feed?.getSnapshot().sources?.map((source) => source.id) ?? [],
     };
   }
@@ -855,7 +774,9 @@ export class Harness {
   private host() {
     const host = window.__benchHost;
     if (host === undefined) {
-      throw new Error('the page has no host: the order cells mount the kit with ?host=1');
+      throw new Error(
+        'the page has no host: the cells of several sources mount the kit with ?host=1',
+      );
     }
 
     return host;
@@ -901,7 +822,7 @@ export class Harness {
   }
 
   /**
-   * The hidden view comes back: waits until its model is attached again, has read what the feed held while it was away, and its stage has let go of it, and says how long that took and in how many frames. The wait
+   * The hidden view comes back: waits until its model is attached again and has read what the feed held while it was away, and says how long that took and in how many frames. The wait
    * is bounded: a view that never catches up is an error, and not a run that never ends.
    */
   async comeBack(guardFrames = 3600) {
@@ -912,13 +833,13 @@ export class Harness {
     for (let guard = 0; guard < guardFrames; guard += 1) {
       await nextFrame();
       const state = this.modelState();
-      if (state.attached && state.stageHeld === 0 && (this.feed?.stats().held ?? 0) === 0) {
+      if (state.attached && (this.feed?.stats().held ?? 0) === 0) {
         return { drainMs: performance.now() - startedAt, frames: this.frames - from, ...state };
       }
     }
 
     throw new Error(
-      `the view had not caught up with the feed after ${guardFrames} frames: the feed holds ${this.feed?.stats().held ?? 0} lines and the stage ${this.model?.stage.held ?? 0}`,
+      `the view had not caught up with the feed after ${guardFrames} frames: the feed holds ${this.feed?.stats().held ?? 0} lines`,
     );
   }
 

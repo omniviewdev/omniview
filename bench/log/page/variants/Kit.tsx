@@ -24,7 +24,7 @@ export const probe: Probe = {
 const NO_SOURCES: ReadonlySet<string> = new Set();
 
 /**
- * The host's side of the order cells (backlog, toggle): the view that is hidden and shown again, as a tab that is not the one in front is (React's `Activity` releases the effects of what it hides, so the model lets go of the
+ * The host's side of the cells of several sources (backlog, toggle): the view that is hidden and shown again, as a tab that is not the one in front is (React's `Activity` releases the effects of what it hides, so the model lets go of the
  * feed, which goes on holding), and the sources the reader hides. The harness drives both through `window.__benchHost`.
  */
 function Hosted({ feed, wrap }: { readonly feed: LogFeed; readonly wrap: boolean }) {

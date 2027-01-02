@@ -27,16 +27,11 @@
 //   --warmup-ms, --measure-ms   3000 and 10000 (follow)
 //   --tag        the output directory name under bench/log/results/
 //   --sources    how many sources the feed follows (default 0: one, not listed; L2): 2 makes the kit draw its Source column and the control a plain source cell, with the names a real stream has; 20 and 100 are
-//                the order cells' (LOGS-MS S3)
-//   --disorder   a comma list of `jitter` and `skew`: the feed's lines reach it out of order (SyntheticFeed `jitter`: each line a delay between 0 and `--jitter-ms`, 100; `skew`: each source's clock off by up to
-//                `--skew-ms`, 100) and the run reports what the ordering stage did with them besides the budgets: the most lines it held, the delay from a line's read to its release (p95), the inversions and the late
-//                lines in 10,000, and the lines of one source shown in another order than it wrote them (it must be 0). It needs the tap build (below), and so do `--tap`, backlog and toggle
-//   --tap        read the order figures without a disorder: the page is built with the tap (OV_BENCH_TAP in vite.config.ts), a call at the head of the model's `attach()` in the page's own copy of the built kit, so that the
-//                harness can read the stage and the sink; its frames carry the cost of that call and a few array writes a line, so read the budgets of a plain run for the budgets
+//                the cells' of several sources (LOGS-MS S3)
 //   --lines, --toggles   the lines of backlog and toggle (100000) and the rounds of hide 1, hide 99, show all in a toggle trial (3)
 //   --toolbar    mount the host's LogSession (the Logs tool's toolbar beside the kit's view, in the flex row the tool gives it) in the kit variant instead of the bare LogView; the control is unchanged. Tag such a run apart (--tag)
 //   --wrap       mount the kit's LogView with `wrap` (the lines take the rows their characters make; at most 50 until expanded). A follow trial with it reads the time the height index spends in each frame, which needs the tap
-//                build (below): its frames carry the cost of that call and of the timers around the index's calls, and the order figures are not read unless `--tap` or a disorder asks. The control and the scroll cells ignore it
+//                build (below): its frames carry the cost of that call and of the timers around the index's calls. The control and the scroll cells ignore it
 //   --text       `mixed`: the feed's lines are 80 to 2,000 characters (page/mixedText.ts), the lines a wrapped list takes rows for; `normal` (default) is the feed's own, a few dozen characters
 //   --tap-build  the tap build without reading anything of it: the control of a wrap cell (wrap off, the same page), whose frames carry the same call at the head of `attach()` as the wrapped cell's
 //   --bytes      the length of the line of the giant cell, in characters (1048576)
@@ -64,7 +59,6 @@ import {
   sleep,
   wheel,
 } from './lib.mjs';
-import { orderMetrics } from './order.mjs';
 import { SWEEP_WIDTHS, giantFigures, sweepFigures } from './wrapFigures.mjs';
 
 const { values: args } = parseArgs({
@@ -83,10 +77,6 @@ const { values: args } = parseArgs({
     toolbar: { type: 'boolean', default: false },
     dist: { type: 'string' },
     'no-build': { type: 'boolean', default: false },
-    disorder: { type: 'string', default: '' },
-    'jitter-ms': { type: 'string', default: '100' },
-    'skew-ms': { type: 'string', default: '100' },
-    tap: { type: 'boolean', default: false },
     lines: { type: 'string', default: '100000' },
     toggles: { type: 'string', default: '3' },
     wrap: { type: 'boolean', default: false },
@@ -118,26 +108,15 @@ const maxLoad = Number(args['max-load']);
 const height = Number(args.height);
 const sources = Number(args.sources);
 const toolbar = args.toolbar;
-const disorder = new Set(args.disorder.split(',').filter(Boolean));
-for (const kind of disorder) {
-  if (kind !== 'jitter' && kind !== 'skew') {
-    throw new Error(`--disorder is a comma list of jitter and skew, not ${kind}`);
-  }
-}
-
-const jitterMs = disorder.has('jitter') ? Number(args['jitter-ms']) : 0;
-const skewMs = disorder.has('skew') ? Number(args['skew-ms']) : 0;
 /** The cells that drive the view as its host does: hide it and show it, tell it which sources to hide. */
 const hosted = workload === 'backlog' || workload === 'toggle';
-/** The order cells read the model the kit makes: the page is the tap build (vite.config.ts), built apart from the others. */
-const orderTapped = args.tap || disorder.size > 0 || hosted;
 const wrapped = args.wrap;
 const text = args.text;
 if (text !== 'normal' && text !== 'mixed') {
   throw new Error(`--text must be normal or mixed, not ${text}`);
 }
 
-/** The wrap cells read the layout of the model (its height index, its builds, its arrays): the same tap build. */
+/** The wrap cells read the layout of the model (its height index, its builds, its arrays). */
 const layoutCell =
   wrapped && (workload === 'follow' || workload === 'sweep' || workload === 'giant');
 if ((workload === 'sweep' || workload === 'giant') && !wrapped) {
@@ -150,7 +129,8 @@ if (wrapped && toolbar) {
   );
 }
 
-const tapped = orderTapped || args['tap-build'] || layoutCell;
+/** The cells that read the model the kit makes: their page is the tap build (vite.config.ts), built apart from the others. */
+const tapped = hosted || args['tap-build'] || layoutCell;
 const lines = Number(args.lines);
 const toggles = Number(args.toggles);
 const bytes = Number(args.bytes);
@@ -166,7 +146,7 @@ if (hosted && sources < 2) {
 
 const tag =
   args.tag ??
-  `${engine}-${workload}${cpu === 1 ? '' : `-${cpu}x`}${sources > 0 ? `-${String(sources)}src` : ''}${disorder.size > 0 ? `-${[...disorder].join('-')}` : ''}${toolbar ? '-toolbar' : ''}${wrapped ? '-wrap' : ''}${text === 'mixed' ? '-mixed' : ''}`;
+  `${engine}-${workload}${cpu === 1 ? '' : `-${cpu}x`}${sources > 0 ? `-${String(sources)}src` : ''}${toolbar ? '-toolbar' : ''}${wrapped ? '-wrap' : ''}${text === 'mixed' ? '-mixed' : ''}`;
 const out = path.join(here, 'results', tag);
 mkdirSync(out, { recursive: true });
 
@@ -186,7 +166,7 @@ const configs = (args.configs ?? '')
 
     if (tapped && (match[1] !== 'kit' || Number(match[3] ?? 10) !== 10)) {
       throw new Error(
-        `config ${token}: the cells that read the model (the order cells, --tap, --tap-build, --wrap's) read the model of the kit with its own overscan, so they have no control and no other overscan`,
+        `config ${token}: the cells that read the model (backlog, toggle, --tap-build, --wrap's) read the model of the kit with its own overscan, so they have no control and no other overscan`,
       );
     }
 
@@ -237,8 +217,6 @@ const pageUrl = (config) => {
     overscan: String(config.overscan),
     sources: String(sources),
     ...(toolbar ? { toolbar: '1' } : {}),
-    ...(jitterMs > 0 ? { jitter: String(jitterMs) } : {}),
-    ...(skewMs > 0 ? { skew: String(skewMs) } : {}),
     ...(hosted ? { host: '1' } : {}),
     ...(wrapped ? { wrap: '1' } : {}),
     ...(text === 'mixed' ? { text } : {}),
@@ -259,7 +237,7 @@ const round1 = (value) => Math.round(value * 10) / 10;
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 
 /**
- * What an order cell needs of the page before it starts: the harness was told of the kit's model (the tap build, vite.config.ts). A page without it has nothing to read, and a cell that read nothing is an error and
+ * What a cell of several sources needs of the page before it starts: the harness was told of the kit's model (the tap build, vite.config.ts). A page without it has nothing to read, and a cell that read nothing is an error and
  * not a clean run.
  */
 async function requireModel(page) {
@@ -323,17 +301,9 @@ async function followTrial(browser, config) {
 
     const metricsBefore = await cdpMetrics(cdp);
     const statsBefore = await page.evaluate(() => window.__bench.stats());
-    if (orderTapped) {
-      await requireModel(page);
-      await page.evaluate(() => {
-        window.__bench.orderBegin();
-      });
-    }
-
     const from = await page.evaluate(() => window.__bench.begin());
     await sleep(measureMs);
     const record = await page.evaluate((index) => window.__bench.end(index), from);
-    const recorded = orderTapped ? await page.evaluate(() => window.__bench.orderEnd()) : undefined;
     const statsAfter = await page.evaluate(() => window.__bench.stats());
     const metricsAfter = await cdpMetrics(cdp);
     await page.evaluate(() => {
@@ -355,7 +325,6 @@ async function followTrial(browser, config) {
       cpu,
       sources,
       toolbar,
-      disorder: { jitterMs, skewMs },
       tapped,
       wrap: wrapped,
       text,
@@ -411,7 +380,6 @@ async function followTrial(browser, config) {
       shape,
       index: layoutCell ? indexFigures(record, windowMs) : undefined,
       layout: layoutCell ? await page.evaluate(() => window.__bench.wrapState()) : undefined,
-      ordering: recorded === undefined ? undefined : orderMetrics(recorded),
       problems,
     };
   } finally {
@@ -532,7 +500,7 @@ async function scrollTrial(browser, config) {
   }
 }
 
-/** The hidden view comes back to a feed that held 100,000 lines from 100 sources (LOGS-MS S3): the catch-up, frame by frame, and what the stage did with the lines. */
+/** The hidden view comes back to a feed that held 100,000 lines from 100 sources (LOGS-MS S3): the catch-up, frame by frame. */
 async function backlogTrial(browser, config) {
   const { context, page, cdp, info, problems } = await openPage(browser, pageUrl(config), { cpu });
   try {
@@ -551,25 +519,14 @@ async function backlogTrial(browser, config) {
     }, lines);
     const held = await page.evaluate(() => window.__bench.stats().held);
     const metricsBefore = await cdpMetrics(cdp);
-    await page.evaluate(() => {
-      window.__bench.orderBegin();
-    });
     const from = await page.evaluate(() => window.__bench.begin());
     const back = await page.evaluate(() => window.__bench.comeBack());
     // The frames after the catch-up: the view goes on drawing what it has, and the window ends on a quiet one.
     await sleep(500);
     const record = await page.evaluate((index) => window.__bench.end(index), from);
-    const recorded = await page.evaluate(() => window.__bench.orderEnd());
     const metricsAfter = await cdpMetrics(cdp);
     const strip = await page.evaluate(() => window.__bench.stripText());
     const statsEnd = await page.evaluate(() => window.__bench.stats());
-    const ordering = orderMetrics(recorded);
-    if (ordering.lines !== held) {
-      throw new Error(
-        `the stage released ${ordering.lines} of the ${held} lines the feed held: the cell lost lines`,
-      );
-    }
-
     const windowMs = sum(record.intervals);
     const work = record.work.filter((value) => !Number.isNaN(value));
     return {
@@ -577,7 +534,6 @@ async function backlogTrial(browser, config) {
       workload,
       cpu,
       sources,
-      disorder: { jitterMs, skewMs },
       tapped,
       config: config.name,
       variant: config.variant,
@@ -602,7 +558,6 @@ async function backlogTrial(browser, config) {
         frames: record.commitsPerFrame.length,
         maxInAFrame: Math.max(...record.commitsPerFrame),
       },
-      ordering,
       strip,
       heldAfter: statsEnd.held,
       cdp: metricsDelta(metricsBefore, metricsAfter),
@@ -631,7 +586,6 @@ async function toggleTrial(browser, config) {
       window.__bench.fill(count);
     }, lines);
     const filled = await page.evaluate(() => window.__bench.drained());
-    // The last lines of the fill are held by the stage for 150 ms, and the view is at its end: let both be over.
     await sleep(1000);
     const geometry = await page.evaluate(() => window.__bench.geometry());
     // The reader scrolls away from the end into the middle of the log, and reads from there.
@@ -896,16 +850,12 @@ const trialOf = {
 };
 const run = trialOf[workload];
 
-const orderWords = (ordering) =>
-  `  hold max ${ordering.heldMax}  release p95 ${ordering.releaseMs.p95} ms  inversions/10k ${ordering.inversionsPer10k}  late/10k ${ordering.lateLinesPer10k}  source order violations ${ordering.sourceOrderViolations}`;
-
-/** What a trial says on one line, by workload: the frames of follow and scroll (follow with the order figures when the page was tapped), the catch-up of backlog, the rebuilds of toggle. */
+/** What a trial says on one line, by workload: the frames of follow and scroll, the catch-up of backlog, the rebuilds of toggle. */
 const wordsOf = {
-  follow: (result) =>
-    `${frameWords(result)}${result.ordering === undefined ? '' : orderWords(result.ordering)}`,
+  follow: (result) => frameWords(result),
   scroll: (result) => frameWords(result),
   backlog: (result) =>
-    `held ${result.held}  drain ${result.back.drainMs} ms in ${result.back.frames} frames  frame p95 ${result.frames.interval.p95} max ${result.frames.interval.max}  work p95 ${result.frames.workSummary.p95} max ${result.frames.workSummary.max}  long tasks ${result.longTasks} (max ${result.longTaskMaxMs} ms)${orderWords(result.ordering)}`,
+    `held ${result.held}  drain ${result.back.drainMs} ms in ${result.back.frames} frames  frame p95 ${result.frames.interval.p95} max ${result.frames.interval.max}  work p95 ${result.frames.workSummary.p95} max ${result.frames.workSummary.max}  long tasks ${result.longTasks} (max ${result.longTaskMaxMs} ms)`,
   toggle: (result) =>
     `rebuild p95 ${result.rebuild.p95} max ${result.rebuild.max} ms (${Object.entries(
       result.rebuildBy,

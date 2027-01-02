@@ -6,9 +6,9 @@
  *   OV_BENCH_OVERSCAN  rows mounted beyond the viewport on each side in the KIT's list (default: what the built kit has, 10). The overscan is a
  *                      constant inside the kit's built package; a value other than the default is patched into the bundle of this page (the literal of
  *                      the window of a list of one row height, asserted to exist exactly once: patches.ts; a list that wraps keeps the kit's), so the part measured is still the artefact ui-next ships and no knob exists in the product.
- *   OV_BENCH_TAP       `1`: the page tells the harness of the model that the built kit makes (one call at the head of its `attach()`, asserted to exist exactly once), so that the order cells can read what the ordering
- *                      stage holds and what it releases, and when the sources the reader hides are applied (page/harness.ts `tap`). Nothing in the product changes: the call is in this page's copy of the package, which is
- *                      built apart from the others (`<dist>-tap`) because the model's own work, a call and a few array writes a line, is part of what its frames then measure.
+ *   OV_BENCH_TAP       `1`: the page tells the harness of the model that the built kit makes (one call at the head of its `attach()`, asserted to exist exactly once), so that the cells of several sources
+ *                      and of a list that wraps can read when its index is built again (page/harness.ts `tap`). Nothing in the product changes: the call is in this page's copy of the package, which is
+ *                      built apart from the others (`<dist>-tap`) because the calls around the model's own are part of what its frames then measure.
  *
  * The page is compiled as the product's sources are: the React Compiler through plugin-react, target 19 (the root vite.config.ts). The kit comes
  * from its BUILT package (`@omniviewdev/kit`, dist); `pnpm --filter @omniviewdev/kit run build` first.

@@ -6,7 +6,7 @@ import type { SyntheticFeed } from '../../../../packages/kit/src/components/LogV
 import type { Probe } from '../harness';
 import Kit, { probe } from './Kit';
 
-/** `profiled` wraps the kit in a Profiler that counts its commits into `window.__benchProfileCommits` (the cross-check of the DevTools hook's count). `host` mounts it where the order cells drive it (see Kit.tsx). `wrap` makes the list wrap its lines. */
+/** `profiled` wraps the kit in a Profiler that counts its commits into `window.__benchProfileCommits` (the cross-check of the DevTools hook's count). `host` mounts it where the cells of several sources drive it (see Kit.tsx). `wrap` makes the list wrap its lines. */
 export function mountKit(
   stage: HTMLElement,
   feed: SyntheticFeed,

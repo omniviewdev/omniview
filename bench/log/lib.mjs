@@ -26,7 +26,7 @@ export const series = (values, digits = 1) => summarizeSeries(values, digits);
 
 /**
  * Build the page with Vite. `react` is `normal` (the timing runs) or `profiling` (the cross-check of the commit counter). `overscan`, when given,
- * is patched into the page's copy of the built kit (vite.config.ts), and so is `tap` (the order cells: the page learns of the model the kit makes). The identity of what was built (the kit's dist, the commit, whether the sources
+ * is patched into the page's copy of the built kit (vite.config.ts), and so is `tap` (the cells of several sources: the page learns of the model the kit makes). The identity of what was built (the kit's dist, the commit, whether the sources
  * were clean) is written beside the page, so a run made later from the same directory names what it measured.
  */
 export function buildPage({ react = 'normal', dist, overscan, tap = false }) {
