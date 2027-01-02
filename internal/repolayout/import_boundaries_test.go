@@ -178,16 +178,16 @@ func importBoundaries() []importBoundary {
 		{
 			dir: "backend/pkg/signals/desktop",
 			allowed: []string{
-				sdkImport + "signals", sdkImport + "resource/v2",
-				pkgImport + "access", pkgImport + "apperror", pkgImport + "invocation", pkgImport + "signals", pkgImport + "transportjson",
+				sdkImport + "signals", sdkImport + "resource/v2", sdkImport + "text/scan",
+				pkgImport + "access", pkgImport + "apperror", pkgImport + "invocation", pkgImport + "logengine", pkgImport + "signals", pkgImport + "transportjson",
 			},
 			mustRefuse: []string{wailsImport, pkgImport + "plugin/resource", pkgImport + "plugin/signalsprovider", hostImport + "internal/telemetry"},
-			why: "The window service imports the hub and its frames, the identity of a window, the strict decoder of a request and the host's error. " +
+			why: "The window service imports the hub and its frames, the store of the logs and the places to color in their lines, the identity of a window, the strict decoder of a request and the host's error. " +
 				"It reaches the resource controller and the plugins only through the ports the host gives it, so it imports no Wails package and no plugin.",
 		},
 		{
 			dir:        "backend/pkg/signals/desktop",
-			files:      []string{"queue.go", "queue_logs.go", "queue_events.go", "payload.go"},
+			files:      []string{"queue.go", "queue_events.go", "payload.go"},
 			allowed:    []string{sdkImport + "signals"},
 			mustRefuse: []string{pkgImport + "signals", wailsImport},
 			why:        "The queue knows frames and nothing of the window's transport: its files import the standard library and the SDK.",
