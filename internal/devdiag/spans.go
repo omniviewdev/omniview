@@ -76,7 +76,7 @@ func patternSpans(text string, limit int) ([]Span, int, bool) {
 	if has == 0 {
 		return nil, 0, true
 	}
-	var spans []Span
+	spans := commandSpans(text, has)
 	rescanned := 0
 	for _, p := range rules() {
 		if !p.canMatch(has) {

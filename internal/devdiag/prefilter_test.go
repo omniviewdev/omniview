@@ -15,6 +15,8 @@ import (
 
 // redactPatterns applies every rule, in order, to text.
 func redactPatterns(text string) string {
+	const all = ^traits(0)
+	text = hideSpans(text, commandSpans(text, all))
 	for _, r := range rules() {
 		text = r.replace(text)
 	}
@@ -24,6 +26,9 @@ func redactPatterns(text string) string {
 // runsAPattern says whether Redact would run a pattern on text.
 func runsAPattern(text string) bool {
 	has := traitsOf(text)
+	if has&(hasCurl|hasCLI) != 0 {
+		return true
+	}
 	for _, r := range rules() {
 		if r.canMatch(has) {
 			return true
@@ -84,6 +89,16 @@ func tokenShapeExamples() []string {
 		"AKIAIOSFODNN7EXAMPLE",
 		"ASIAIOSFODNN7EXAMPLE",
 		"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM",
+		"sk" + "_live_EXAMPLEexample1234",
+		"sk" + "_test_EXAMPLEexample1234",
+		"rk" + "_live_EXAMPLEexample1234",
+		"rk" + "_test_EXAMPLEexample1234",
+		"sk-EXAMPLEexampleEXAMPLEexample",
+		"sk-proj-EXAMPLE_example-EXAMPLEexample",
+		"sk-svcacct-EXAMPLE_example-EXAMPLE",
+		"sk-admin-EXAMPLE_example-EXAMPLE",
+		"sk-ant-api03-EXAMPLE_example-EXAMPLE",
+		"sk-or-v1-EXAMPLEexampleEXAMPLE",
 	}
 }
 
@@ -158,6 +173,8 @@ func TestRedactSkipsThePatternsOnlyWhenNoneCanMatch(t *testing.T) {
 	t.Run("the login of a registry, whatever stands before its flag", func(t *testing.T) {
 		for _, space := range []string{" ", "\t", "\n"} {
 			requireFound(t, "docker login -u me"+space+"-p hunter2")
+			requireFound(t, "curl -s"+strings.ReplaceAll(space, "\n", " ")+"-u me:hunter2")
+			requireFound(t, "redis-cli -h r"+strings.ReplaceAll(space, "\n", " ")+"-a hunter2")
 		}
 	})
 
@@ -238,6 +255,7 @@ func ordinaryLogText() []string {
 		// Near misses of the prefixes in tokenShape.
 		"gh pr list returned 3 results; ghost-writer branch is ahead",
 		"image tag xoxb-1 built for linux/amd64",
+		"pod sk-learn-serving-deployment-5dd5756b68-x7k2q is ready; task-0123456789abcdefghij is not",
 	}
 }
 
@@ -304,6 +322,7 @@ func generatedFragments(t *testing.T) ([]string, []string) {
 		"--", " --", `\"`, `\":\"`, "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----", "|\n", "ASIA", "AKIA", "AKIAIOSFODNN7", "eyJ", "eyJ.", "a.b.c",
 		"0123456789abcdefghij", "abc123def456ghi789", "pods", "namespace", "failed", "ok", "123", "sha256:deadbeef",
 		"cookie", "COO\u212aIE: ", "a=b; c=d", "Set-Cookie: sid=1", ": Invalid value: ", " VALUE:", `\\\"`, "docker login", "-p ", "\t-p x",
+		"curl", "-u ", "me:x", "redis-cli", "valkey-cli -a ", "sk-", "sk-proj-", "sk" + "_live_",
 		"\u017f", "\u212a", "\u00e9", "\u65e5\u672c\u8a9e", "\U0001f642", "\u00a0",
 	}
 	return fixed, words

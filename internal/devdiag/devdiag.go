@@ -103,10 +103,11 @@ var (
 	// A private key, to its end, or as far as it can be one where it has no end.
 	keyBlock = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----(?:(?:[^-]|-{1,4}[^-])*-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|(?:(?:\s|\\[nr])*[A-Za-z0-9+/=]{16,})*)`)
 	// Credentials with a recognizable shape wherever they appear, including URL
-	// paths: GitHub and GitLab tokens, Slack tokens, AWS access key IDs, JWTs.
+	// paths: GitHub and GitLab tokens, Slack tokens, AWS access key IDs, JWTs, Stripe keys, and the keys of OpenAI and of
+	// the APIs that took its form. A name can begin with "sk-" too, so one of those without a kind has no hyphen further on.
 	// An AWS access key id is found after a letter or a digit too: the escape sequence of a terminal ends in a letter, and once it is
 	// removed the key stands next to it, with no word boundary in the text as it was given or as it is shown.
-	tokenShape = regexp.MustCompile(`(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|(?:AKIA|ASIA)[0-9A-Z]{16})\b`)
+	tokenShape = regexp.MustCompile(`(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|sk-(?:(?:proj|svcacct|admin|ant|or)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20,}))|(?:AKIA|ASIA)[0-9A-Z]{16})\b`)
 )
 
 // The patterns for endTextWords. They run after the others and change nothing of what those find.
@@ -157,6 +158,9 @@ func redactWritten(text string) string { return applyRules(text, traitsOf(text))
 func applyRules(text string, has traits) string {
 	if has == 0 {
 		return text
+	}
+	if spans := commandSpans(text, has); len(spans) > 0 {
+		text = hideSpans(text, spans)
 	}
 	for _, r := range rules() {
 		if r.canMatch(has) {
