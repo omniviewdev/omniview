@@ -31,7 +31,6 @@ const transport = vi.hoisted(() => {
     target: vi.fn(never),
     catalog: vi.fn(never),
     data: vi.fn(never),
-    logs: vi.fn((_request: { plugin: string }) => ({})),
     signalLogs: vi.fn((_request: { plugin: string }) => ({})),
     signalCatalog: vi.fn(async (_request: string) => never()),
   };
@@ -68,9 +67,6 @@ vi.mock(
     GetSnapshot: transport.data,
   }),
 );
-vi.mock('../../../packages/omniviewdev-runtime/src/logSession', () => ({
-  openLogSession: transport.logs,
-}));
 vi.mock('../../../packages/omniviewdev-runtime/src/signals/logs', () => ({
   openSignalLogs: transport.signalLogs,
 }));
@@ -87,7 +83,6 @@ const NAMES = [
   'useConnectionReadiness',
   'useConnectionMetadata',
   'useResolvedResourceTarget',
-  'openLogSession',
   'openSignalLogs',
   'useSignalEvents',
   'pluginData',
@@ -450,11 +445,6 @@ const ENTRIES: ReadonlyArray<{
     named: () => transport.target.mock.calls.map(([plugin]) => plugin),
   },
   {
-    name: 'openLogSession',
-    call: (page) => page.openLogSession({ plugin: 'other', connection: 'north', origins: [] }),
-    named: () => transport.logs.mock.calls.map(([request]) => request.plugin),
-  },
-  {
     name: 'openSignalLogs',
     call: (page) => page.openSignalLogs({ plugin: 'other', connection: 'north', signal: 's' }),
     named: () => transport.signalLogs.mock.calls.map(([request]) => request.plugin),
@@ -502,7 +492,7 @@ describe('another function of the entry from a bundle the loader loaded', () => 
     page.listConnections({ plugin: 'acme' }).catch(() => undefined);
     expect(warned).not.toHaveBeenCalled();
     page.listConnections({ plugin: 'other' }).catch(() => undefined);
-    page.openLogSession({ plugin: 'another', connection: 'north', origins: [] });
+    page.openSignalLogs({ plugin: 'another', connection: 'north', signal: 's' });
     read(page, { source: 'resources', plugin: 'other', connection: 'north', type: 'widgets' });
 
     expect(warned).toHaveBeenCalledExactlyOnceWith(

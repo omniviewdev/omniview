@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 70,
+  "revision": 71,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9425d1f5535a856ba73c5fe92f93ed93f462fcd2140605fa1c0828cebf2abc9e",
+  "digest": "sha256:fdc80cf6c6c522e695b09dc39688b811f46edec657cc020e6fe05e7d44d56efd",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -774,15 +774,7 @@
       "since": 0
     },
     {
-      "key": "export:LogSessionOpenRequest",
-      "since": 0
-    },
-    {
       "key": "export:LogSessionOption",
-      "since": 0
-    },
-    {
-      "key": "export:LogSessionOrigin",
       "since": 0
     },
     {
@@ -1548,10 +1540,6 @@
     {
       "key": "export:offeredGraphLenses",
       "since": 4
-    },
-    {
-      "key": "export:openLogSession",
-      "since": 0
     },
     {
       "key": "export:openResource",
@@ -6618,75 +6606,7 @@
       "since": 0
     },
     {
-      "key": "member:LogSessionOpenRequest.connection",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.follow",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.limit",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.opening",
-      "since": 53
-    },
-    {
-      "key": "member:LogSessionOpenRequest.origins",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.plugin",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.previous",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.selection",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.sinceSeconds",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.sinceTime",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.sourceVisual",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOpenRequest.tailBudget",
-      "since": 0
-    },
-    {
       "key": "member:LogSessionOption.label",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOrigin.reference",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOrigin.resourceData",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOrigin.resourceId",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOrigin.resourceKey",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionOrigin.route",
       "since": 0
     },
     {
@@ -6703,10 +6623,6 @@
     },
     {
       "key": "member:LogSessionSnapshot.dimensions",
-      "since": 0
-    },
-    {
-      "key": "member:LogSessionSnapshot.endMessage",
       "since": 0
     },
     {
@@ -9192,6 +9108,10 @@
     {
       "key": "member:SignalLogRequest.limit",
       "since": 26
+    },
+    {
+      "key": "member:SignalLogRequest.opening",
+      "since": 71
     },
     {
       "key": "member:SignalLogRequest.plugin",

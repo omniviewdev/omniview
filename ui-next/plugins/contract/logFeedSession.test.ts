@@ -19,11 +19,11 @@ import type {
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { LogFeedSnapshotV1, LogFeedV1 } from '@omniviewdev/runtime/ui/pages/v1';
 
-// The second contract between the runtime and the kit: the runtime's `openLogSession` (packages/omniviewdev-runtime, LOGS-MS S2b) returns a `LogSession`, which reads a set of sources with the status of each. Like `logFeed.test.ts`, which holds the proofs for a feed a plugin
+// The second contract between the runtime and the kit: the runtime's `openSignalLogs` (packages/omniviewdev-runtime) returns a `LogSession`, which reads a set of sources with the status of each. Like `logFeed.test.ts`, which holds the proofs for a feed a plugin
 // writes itself, what this file proves is TYPES, and the proof is the compiler's: `tsc -p tsconfig.test.json` fails on any line below when the runtime's session stops being a kit feed. Vitest does not typecheck, so the runtime half of each test only
 // names what the compiler checked; the controls at the end show that the check can fail (an unused `@ts-expect-error` is itself an error).
 
-describe('the object `openLogSession` returns', () => {
+describe('the object `openSignalLogs` returns', () => {
   it('is a kit `LogFeed` as it is: no adapter between the runtime and the view', () => {
     expectTypeOf<LogSession>().toExtend<LogFeed>();
     const feed = (session: LogSession): LogFeed => session;
@@ -48,7 +48,7 @@ describe('the object `openLogSession` returns', () => {
     expect(typeof snapshot).toBe('function');
   });
 
-  it('says a failure of the session as a cause, which the kit shows for a feed that failed, and says why nothing streams, and how a session ended, in members of its own', () => {
+  it('says a failure of the session as a cause, which the kit shows for a feed that failed, and says why nothing streams in a member of its own', () => {
     // A cause is the failure of the session: a call that failed or a session that its plugin failed or lost. That every selected source failed is not one, as the kit reads `cause` only for a feed whose state is `failed`.
     expectTypeOf<LogSessionCause['stage']>().toEqualTypeOf<'create' | 'session'>();
     expectTypeOf<keyof LogSessionCause>().toEqualTypeOf<
@@ -60,7 +60,6 @@ describe('the object `openLogSession` returns', () => {
       readonly failed: number;
       readonly message: string;
     }>();
-    expectTypeOf<LogSessionSnapshot['endMessage']>().toEqualTypeOf<string | undefined>();
     const snapshot = (given: LogSessionSnapshot): LogFeedSnapshotV1 => given;
     expect(typeof snapshot).toBe('function');
   });

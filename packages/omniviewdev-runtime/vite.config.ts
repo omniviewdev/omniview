@@ -25,7 +25,6 @@ const domTests = [
   'src/documentObservation.test.ts',
   'src/errors/parseAppError.test.ts',
   'src/hooks/**/use*.test.ts',
-  'src/logSession.test.ts',
   'src/ui/{callAction,contract/prose,v2}.test.ts',
   'src/viewdata/{graph,store}.test.ts',
 ];

@@ -255,7 +255,7 @@ describe('a log that was open when the window loaded again', () => {
         read: () => ({
           a: {
             target: 'item/orders-api/app',
-            request: { plugin: 'acme', connection: 'c', origins: [] },
+            request: { plugin: 'acme', connection: 'c', signal: 'acme.logs' },
           },
         }),
         write: () => undefined,

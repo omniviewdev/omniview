@@ -348,7 +348,7 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // The log feed of a set of sources (LOGS-MS S4b) is minor, on the terms of the panel handle: what a plugin hands over to `ctx.panel.logs.open` says more, and every member it says it with is NEW and optional. `LogFeedSourceV1` gains `label`, `state`, `message`, `replay`, `selected`, `pinned`, `waitingReason` and `code`;
 // `LogFeedSnapshotV1` gains `dimensions`, `summary`, `options`, `stalled` and `endMessage`; `LogFeedV1` gains `sources`, the calls that page the feed's catalog and change which of its sources stream (`list`, `facetValues`, `select`); and `LogTargetV1.open` takes an optional argument, the options the host reopens
 // the target with (`selection`, `limit`, `since`, `previous`). (1) Nothing that exists is removed, renamed or given another meaning: a feed written before them (a feed over lines a plugin made itself) is still a `LogFeedV1`, and a target whose `open` takes no parameter is still a `LogTargetV1` (`contract/logFeedSources.test.ts`
-// proves both with the compiler, beside the proof that `openLogSession`'s session is the widened feed as it is). (2) Every bundle written before them is admitted and drawn as before, but for the one thing the host now does with a member
+// proves both with the compiler, beside the proof that `openSignalLogs`'s session is the widened feed as it is). (2) Every bundle written before them is admitted and drawn as before, but for the one thing the host now does with a member
 // that was always there: a feed that lists several sources and has no `sources` is drawn with the view-only filter in the log's filter row, where the reader hides sources in the log and the plugin is asked for nothing, which it was not
 // drawn with before; a feed that lists no source and says no summary has no strip, as before. (3) Rule (3) turns round, as for `ctx.panel`: the members are in no artifact, a host that predates them never reads them, and a plugin that uses them has a feed that such a host draws as the feed it always drew (the lines, and the sources it lists). The host reads every word of them as the plugin
 // wrote it and invents none: it has no vocabulary of what a source is.
@@ -1744,7 +1744,7 @@ export type LogFacetValuePageV1 = {
 export type LogSelectionResultV1 = { readonly revision: number; readonly limit: number };
 
 /**
- * The calls that page the catalog of a session and change its selection: what the host's picker asks, and what its chips and its Apply tell. `openLogSession(...)`'s `sources` is this as it is. A call that takes a signal is
+ * The calls that page the catalog of a session and change its selection: what the host's picker asks, and what its chips and its Apply tell. `openSignalLogs(...)`'s `sources` is this as it is. A call that takes a signal is
  * cancelled when the signal aborts, and rejects with its reason.
  */
 export type LogFeedSourcesV1 = {
@@ -1778,7 +1778,7 @@ export type LogFeedSourcesV1 = {
 };
 
 /**
- * What a plugin hands the host to read a log session from: the kit's `LogFeed` and a `close`. `openLogSession(...)` from `@omniviewdev/runtime/ui/v2` returns one as it is (a type test proves it:
+ * What a plugin hands the host to read a log session from: the kit's `LogFeed` and a `close`. `openSignalLogs(...)` from `@omniviewdev/runtime/ui/v2` returns one as it is (a type test proves it:
  * `logFeedSession.test.ts`, `logFeedSources.test.ts`), so for a real plugin there is nothing to adapt. The host reads it with the kit's log view, a frame at a time, and calls `close` when the session's tab closes or its plugin
  * unloads: `close` releases every listener and what the feed holds in the backend. A `close` that rejects is logged; the feed is closed either way.
  *
@@ -1837,7 +1837,7 @@ export type LogTargetV1 = {
     | undefined;
   /**
    * Starts the stream, once, when the host opens the session, and again when it reopens the target (with the options it reopens it with). A throw opens no session and is logged. For a real plugin:
-   * `(options) => openLogSession({ ..., selection: options?.selection, limit: options?.limit, sinceTime: options?.since, previous: options?.previous })`. The host asks a feed that has `sources` for the selection and the limit it
+   * `(options) => openSignalLogs({ ..., selection: options?.selection, limit: options?.limit, since: options?.since, previous: options?.previous })`. The host asks a feed that has `sources` for the selection and the limit it
    * reopened the target with once more, through `sources.select`, when `open` returns (a feed that took them in `open` is not changed by it), so a feed that does not read them runs them all the same. `since` and `previous` are only
    * the plugin's to honour: an `open` that does not read them opens the same session every time.
    */

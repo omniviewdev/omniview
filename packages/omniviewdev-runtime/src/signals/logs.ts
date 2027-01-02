@@ -1,6 +1,5 @@
 /**
- * The log of one subject as a signal: `openSignalLogs` opens a live session of a logs signal and hands back the same store as `openLogSession` (src/logSession.ts), a kit `LogFeed` with a `close` and the catalog of the session's sources, so that a log view and a
- * log target take either. The session itself, the order of its payloads, their acknowledgement and what an end means, is `openSession` (src/signals/session.ts); what is here is what its payloads say of lines and sources.
+ * The log of one subject: `openSignalLogs` opens a live session of a logs signal and hands back its store, a kit `LogFeed` with a `close` and the catalog of the session's sources. The session itself, the order of its payloads, their acknowledgement and what an end means, is `openSession` (src/signals/session.ts); what is here is what its payloads say of lines and sources.
  *
  * A line's time is a number (`atUs`), its level is the severity the source gave (none is guessed), and its source is the id the source gave. A drop that the host says stands where its payload stood and is counted for each source. A source that is retired
  * leaves the list and its lines stay held. The session never opens again by itself: one that ended says why, and whoever shows it opens another.
@@ -17,10 +16,11 @@ import type {
   FacetValue,
   SessionSource,
 } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/models';
-import { createLineBuffer, DEFAULT_MAX_CHARS, DEFAULT_MAX_LINES } from '../logBuffer';
 import type {
   LogFacetValue,
   LogFacetValuePage,
+  LogLineLevel,
+  LogLineOrigin,
   LogSelectionResult,
   LogSession,
   LogSessionBatch,
@@ -40,54 +40,27 @@ import type {
   LogSourceReplay,
   LogSourceRow,
   LogSourceSelection,
-  LogSourceVisual,
-  LogSourceVisualInput,
-} from '../logSessionTypes';
+  SignalLogRequest,
+} from './logTypes';
 import {
-  LEVELS,
-  nonNegativeInteger,
-  ORIGINS,
-  positiveInteger,
-  required,
+  createGuard,
+  createVisuals,
+  isOpening,
+  retryingOf,
   sameLabels,
-} from '../logSessionWire';
-import { createGuard, createVisuals, isOpening, retryingOf, stalledOf } from '../logSources';
+  stalledOf,
+} from './logSources';
 import type { SignalFrame, SignalLabel, SignalSource } from './frame';
-import { admitSignals, admitSubject, own, type SignalSubjectRequest } from './request';
+import { createLineBuffer, DEFAULT_MAX_CHARS, DEFAULT_MAX_LINES } from './logBuffer';
+import { admitSignals, admitSubject, own } from './request';
 import { openSession, type SessionEvent, type SessionPayload, type SessionState } from './session';
 import { addListener } from '../listen';
 
-/** What to read, and how. What cannot change (follow, tail, since, previous) is fixed for the life of the session. */
-export interface SignalLogRequest {
-  /** The plugin that serves the signal, by the id it is installed under: it is the subject's plugin. */
-  readonly plugin: string;
-  /** The connection to read through: the subject's. */
-  readonly connection: string;
-  /** The one resource whose log is read; left out, the connection itself. */
-  readonly subject?: Pick<SignalSubjectRequest, 'reference' | 'part'> | undefined;
-  /** The id of a logs signal, as the catalog of the subject lists it. */
-  readonly signal: string;
-  /** Which sources stream. Absent: the source's default sources; to select none, give a selection with nothing in it. */
-  readonly selection?: LogSourceSelection | undefined;
-  /** How many sources may stream at once. Absent or 0: the source's default. */
-  readonly limit?: number | undefined;
-  /** Keep reading as lines are written (default true). */
-  readonly follow?: boolean | undefined;
-  /** The lines wanted for the whole view, which the sources share (default 1,000, and none with a time to start from). 0 sets no tail. */
-  readonly tail?: number | undefined;
-  /** Start from this many seconds ago (0 is none). */
-  readonly sinceSeconds?: number | undefined;
-  /** Start from this time. Not with `sinceSeconds`. */
-  readonly since?: Date | undefined;
-  /** Read the previous instance of each source. */
-  readonly previous?: boolean | undefined;
-  /** What each source is drawn as where it is a control of its own; see `LogSessionOpenRequest.sourceVisual`. */
-  readonly sourceVisual?:
-    | ((source: LogSourceVisualInput) => LogSourceVisual | undefined)
-    | undefined;
-}
-
 const DEFAULT_TAIL = 1000;
+/** How far one source of a session may be behind another unnoticed: a session is read on from that much earlier. */
+const BEHIND_MS = 60_000;
+/** How far back a session is read on for a source that is known to be behind. */
+const REACH_MS = 10 * 60_000;
 const PUBLISH_MS = 50;
 const MAX_REMOVED = 1000;
 const PAGE_SIZE = 50;
@@ -97,6 +70,17 @@ const MAX_RULES = 16;
 const MAX_REFS = 5000;
 const MAX_FILTER_VALUES = 256;
 const MAX_TEXT = 1024;
+/** The level a line's number names, and where its number says it comes from. A number that the host has not given a name is no level, and a line of the source's current instance. */
+const LEVELS: ReadonlyArray<LogLineLevel | undefined> = [
+  undefined,
+  'trace',
+  'debug',
+  'info',
+  'warn',
+  'error',
+  'fatal',
+];
+const ORIGINS: readonly LogLineOrigin[] = ['current', 'current', 'previous', 'system'];
 const NO_OPTIONS: LogSessionSupportedOptions = Object.freeze({});
 const SOURCE_STATES: ReadonlySet<string> = new Set<LogSessionSourceState>([
   'available',
@@ -122,6 +106,27 @@ const ENDED_BECAUSE = {
 const refuse = (what: string): never => {
   throw new TypeError(`A log request cannot take ${what}.`);
 };
+
+function positiveInteger(name: string, value: number): number {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new RangeError(`${name} must be a positive integer`);
+  }
+  return value;
+}
+
+function nonNegativeInteger(name: string, value: number): number {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new RangeError(`${name} must be a non-negative integer`);
+  }
+  return value;
+}
+
+function required(name: string, value: unknown): string {
+  if (typeof value !== 'string' || value === '') {
+    throw new TypeError(`${name} is required`);
+  }
+  return value;
+}
 
 /** A list of the caller's of at most `most`, each member read as its own data. */
 const listOf = <Item>(
@@ -254,6 +259,11 @@ type SourceRecord = {
 } & {
   /** The number (`LogLine.seq`) of the latest line of this source that the session accepted, 0 for none. */
   lastSeq: number;
+  /** The time of its latest line, as `latest` of the session is, and whether that line came live and yet more than a minute behind the latest of all. */
+  latest: number;
+  lagging: boolean;
+  /** `latest` of the session when the source was first heard of, or when it last stopped streaming: up to then it is known to have had nothing more. */
+  left: number;
   view: LogSessionSource | undefined;
 };
 
@@ -310,6 +320,8 @@ export function openSignalLogs(
   let supported: LogSessionSupportedOptions = NO_OPTIONS;
   let liveSources = 0;
   let liveLines = 0;
+  /** The latest time a source wrote a line at, in microseconds since the Unix epoch by the clock of its node; 0 for none. */
+  let latest = 0;
 
   let phase: 'starting' | 'streaming' | 'ended' | 'failed' = 'starting';
   let revoked = false;
@@ -356,7 +368,15 @@ export function openSignalLogs(
 
   const viewOf = (record: SourceRecord): LogSessionSource => {
     if (record.view === undefined) {
-      const { lastSeq: _lastSeq, view: _view, visual: _visual, ...said } = record;
+      const {
+        lastSeq: _lastSeq,
+        latest: _latest,
+        lagging: _lagging,
+        left: _left,
+        view: _view,
+        visual: _visual,
+        ...said
+      } = record;
       const visual = visuals.of(record);
       record.view = visual === undefined ? said : { ...said, visual };
     }
@@ -386,7 +406,6 @@ export function openSignalLogs(
     paused,
     ...(revoked ? { revoked } : {}),
     cause: failure,
-    endMessage: undefined,
     stalled,
     retrying,
     sources: sourceList,
@@ -426,6 +445,9 @@ export function openSignalLogs(
   /** Changes a source, keeping the counts that depend on it. */
   const change = (record: SourceRecord, next: Partial<SourceRecord>): void => {
     const was = goesLive(record);
+    if (record.state === 'streaming' && next.state !== undefined && next.state !== 'streaming') {
+      record.left = latest;
+    }
     Object.assign(record, next);
     liveSources += Number(goesLive(record)) - Number(was);
     if (record.state === 'removed') {
@@ -460,6 +482,9 @@ export function openSignalLogs(
         selected: true,
         pinned: false,
         lastSeq: 0,
+        latest: 0,
+        lagging: false,
+        left: latest,
         view: undefined,
       };
       sources.set(sourceId, record);
@@ -485,6 +510,9 @@ export function openSignalLogs(
         ...said,
         replay: caughtUp.has(next.id) ? 'live' : awaited ? 'replaying' : 'unknown',
         lastSeq: 0,
+        latest: 0,
+        lagging: false,
+        left: latest,
         view: undefined,
       };
       sources.set(next.id, added);
@@ -583,13 +611,22 @@ export function openSignalLogs(
       const at = time?.value(row);
       const level = severity?.value(row);
       const from = origin?.value(row);
+      const comesFrom = (typeof from === 'number' ? ORIGINS[from] : undefined) ?? 'current';
+      // The reader's own lines have the time of another clock.
+      if (typeof at === 'number' && at > 0 && comesFrom !== 'system') {
+        latest = Math.max(latest, at);
+        if (record !== undefined) {
+          record.latest = Math.max(record.latest, at);
+          record.lagging = !replayed && at < latest - BEHIND_MS * 1000;
+        }
+      }
       const line = buffer.push({
         source: record?.id ?? '',
         timestamp: '',
         ...(typeof at === 'number' ? { atUs: at } : {}),
         text: String(body?.value(row) ?? ''),
         level: typeof level === 'number' ? LEVELS[level] : undefined,
-        origin: (typeof from === 'number' ? ORIGINS[from] : undefined) ?? 'current',
+        origin: comesFrom,
         replay: replayed,
       });
       if (record !== undefined) {
@@ -723,6 +760,17 @@ export function openSignalLogs(
       });
     }
   };
+
+  if (request.opening !== undefined) {
+    buffer.push({
+      source: '',
+      timestamp: '',
+      text: request.opening,
+      level: undefined,
+      origin: 'system',
+      replay: false,
+    });
+  }
 
   const session = openSession({ kind: 'live', request: () => asked, onPayload, onState });
   id = session.id();
@@ -939,7 +987,44 @@ export function openSignalLogs(
     },
     close,
     sources: catalog,
+    continuation: () => {
+      const { tail, since: began, selection, previous, follow } = request;
+      const kept: SignalLogRequest = {
+        plugin,
+        connection: subject.route.connection,
+        signal,
+        ...(request.subject === undefined
+          ? {}
+          : { subject: { reference: subject.reference, part: subject.part } }),
+        ...(selection === undefined ? {} : { selection }),
+        ...(limit === 0 ? {} : { limit }),
+        ...(follow === undefined ? {} : { follow }),
+        ...(previous === undefined ? {} : { previous }),
+      };
+      // With no line yet, or before the catalog has said that the signal knows Since, a session that was itself read on begins where it began.
+      if (latest === 0 || supported.since === undefined) {
+        return {
+          request: { ...kept, ...(began === undefined ? { tail } : { since: began }) },
+          missing: false,
+        };
+      }
+      // A node whose clock is ahead writes lines from the future, and a read from there would leave out every other source until then: it begins at this machine's now at the latest.
+      const newest = Math.min(Math.floor(latest / 1000), Date.now());
+      let from = newest;
+      for (const record of sources.values()) {
+        // A source that streams and is quiet is not behind. One whose clock is, that still replays, or that has lost its stream, is.
+        const isReplaying = record.lagging || record.replay === 'replaying';
+        if (isOpening(record.state) && (isReplaying || record.state !== 'streaming')) {
+          const at =
+            isReplaying && record.latest > 0 ? record.latest : Math.max(record.latest, record.left);
+          from = Math.min(from, at > 0 ? Math.floor(at / 1000) : (began?.getTime() ?? 0));
+        }
+      }
+      const missing = from < newest - REACH_MS;
+      return {
+        request: { ...kept, since: new Date((missing ? newest - REACH_MS : from) - BEHIND_MS) },
+        missing,
+      };
+    },
   };
 }
-
-export type { LogSession, LogSessionOpenOptions };

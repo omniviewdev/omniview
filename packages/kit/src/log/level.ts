@@ -1,4 +1,4 @@
-// The levels of a log are the steps of the severity scale (`SEVERITIES`), in logs' own words: logs v2 spells the fourth step `warn` where the scale says `warning`, and the other five are the same word
+// The levels of a log are the steps of the severity scale (`SEVERITIES`), in logs' own words: the runtime's log session spells the fourth step `warn` where the scale says `warning`, and the other five are the same word
 // (the SDK's severity package sets the mapping out). The view keeps the log's spelling, which its feeds, its rows' `data-ov-level` and an export speak, and reads a glyph, a word and a rank through this table.
 import { SEVERITY_RANK } from '../signals/severity';
 import type { Severity } from '../signals/vocabulary';

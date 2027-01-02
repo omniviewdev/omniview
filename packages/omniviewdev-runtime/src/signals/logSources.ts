@@ -1,7 +1,6 @@
-// What both log sessions say of their sources as a whole: the visual keys of a source, and why nothing streams. (`openLogSession`, src/logSession.ts, and `openSignalLogs`, src/signals/logs.ts.)
+// What a log session says of its sources as a whole: the visual keys of a source, and why nothing streams (`openSignalLogs`, src/signals/logs.ts).
 
 import type { CancellablePromise } from '@wailsio/runtime';
-import { sameLabels } from './logSessionWire';
 import type {
   LogSessionSource,
   LogSessionRetrying,
@@ -10,24 +9,36 @@ import type {
   LogSessionSummary,
   LogSourceVisual,
   LogSourceVisualInput,
-} from './logSessionTypes';
+} from './logTypes';
 
 /** A source that holds a slot or is about to: it is opening, streaming, or reconnecting. */
 export const isOpening = (state: LogSessionSourceState): boolean =>
   state === 'connecting' || state === 'streaming' || state === 'reconnecting';
 
+/** Whether two sets of labels hold the same values. */
+export function sameLabels(
+  a: Readonly<Record<string, string>>,
+  b: Readonly<Record<string, string>>,
+): boolean {
+  if (a === b) {
+    return true;
+  }
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
+}
+
 /** What a call of the catalog is told of its session once it is closed. */
-export const closedError = (): Error => new Error('The log session is closed.');
+const closedError = (): Error => new Error('The log session is closed.');
 
 /**
  * Makes a call of a session's catalog once the session is open, and reads its answer: it fails with the failure of the call that opened the session, and with "The log session is closed." once the session is closed, and a call that takes a signal is cancelled when
- * the signal aborts and rejects with the signal's reason. One listener on the signal serves the wait and the call, and is removed when either ends. An answer that comes once the session is closed is not read. `calls`, when given, holds the calls that run, for
- * the session to cancel.
+ * the signal aborts and rejects with the signal's reason. One listener on the signal serves the wait and the call, and is removed when either ends. An answer that comes once the session is closed is not read. `calls` holds the calls that run, for the session to
+ * cancel.
  */
 export function createGuard(
   ready: Promise<void>,
   isClosed: () => boolean,
-  calls?: Set<CancellablePromise<unknown>>,
+  calls: Set<CancellablePromise<unknown>>,
 ) {
   return <Answer, Read>(
     signal: AbortSignal | undefined,
@@ -57,7 +68,7 @@ export function createGuard(
             throw closedError();
           }
           running = call();
-          calls?.add(running);
+          calls.add(running);
           const answer = await running;
           if (isClosed()) {
             throw closedError();
@@ -68,7 +79,7 @@ export function createGuard(
         } finally {
           signal?.removeEventListener('abort', abort);
           if (running !== undefined) {
-            calls?.delete(running);
+            calls.delete(running);
           }
         }
       })();

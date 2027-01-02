@@ -48,7 +48,7 @@ import type {
 // apart, or when a plugin written before the members stops type-checking. Vitest does not typecheck, so the runtime half of each test only names what the compiler checked; the controls at the end show the check can fail.
 
 describe("the runtime's session is the widened contract's feed", () => {
-  it('is a `LogFeedV1` with the catalog calls, as it is: a plugin hands over what `openLogSession` returns', () => {
+  it('is a `LogFeedV1` with the catalog calls, as it is: a plugin hands over what `openSignalLogs` returns', () => {
     expectTypeOf<LogSession>().toExtend<LogFeedV1>();
     expectTypeOf<LogSession['sources']>().toExtend<LogFeedSourcesV1>();
     expectTypeOf<LogFeedV1['sources']>().toEqualTypeOf<LogFeedSourcesV1 | undefined>();
@@ -56,7 +56,7 @@ describe("the runtime's session is the widened contract's feed", () => {
     expect(typeof feed).toBe('function');
   });
 
-  it("says what the contract's snapshot reads: the dimensions, the counts, what the resource supports, why nothing streams and how it ended", () => {
+  it("says what the contract's snapshot reads: the dimensions, the counts, what the resource supports and why nothing streams", () => {
     expectTypeOf<LogSessionSnapshot>().toExtend<LogFeedSnapshotV1>();
     expectTypeOf<LogSessionSnapshot['dimensions']>().toExtend<
       readonly LogSessionDimension[] | undefined
@@ -64,7 +64,6 @@ describe("the runtime's session is the widened contract's feed", () => {
     expectTypeOf<LogSessionSummary>().toExtend<LogFeedSummaryV1>();
     expectTypeOf<LogSessionSupportedOptions>().toExtend<LogFeedOptionsV1>();
     expectTypeOf<LogSessionStalled>().toExtend<LogFeedStalledV1>();
-    expectTypeOf<LogSessionSnapshot['endMessage']>().toExtend<string | undefined>();
     const summary = (given: LogSessionSummary): LogFeedSummaryV1 => given;
     expect(typeof summary).toBe('function');
   });

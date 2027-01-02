@@ -1,4 +1,4 @@
-import type { LogSessionOpenRequest } from '@omniviewdev/runtime/ui/v2';
+import type { SignalLogRequest } from '@omniviewdev/runtime/ui/v2';
 import type { SessionId } from '../../core/panel';
 import type { LogTarget } from './feed';
 
@@ -9,7 +9,7 @@ import type { LogTarget } from './feed';
 export type KeptLog = {
   readonly target: string;
   readonly resource?: LogTarget['resource'];
-  readonly request: LogSessionOpenRequest;
+  readonly request: SignalLogRequest;
   /** The request does not reach back to the latest line of each source. */
   readonly missing?: boolean;
 };
@@ -30,7 +30,7 @@ export function sessionLogKeep(scope: {
       try {
         // Only this file writes the key.
         return (JSON.parse(scope.sessionStorage.getItem(KEY) ?? '{}', (name, value: unknown) =>
-          name === 'sinceTime' && typeof value === 'string' ? new Date(value) : value,
+          name === 'since' && typeof value === 'string' ? new Date(value) : value,
         ) ?? {}) as Record<SessionId, KeptLog>;
       } catch {
         return {};

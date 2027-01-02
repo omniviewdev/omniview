@@ -23,18 +23,22 @@ const wire = await vi.hoisted(async () => {
   const path = await import('node:path');
   // The generated bindings call by id: the names of the methods the page can ask are read from them.
   const ids = new Map<number, string>();
-  for (const service of ['resource', 'logs', 'logsv2', 'metric']) {
+  for (const [service, prefix] of [
+    ['plugin/resource/servicewrapper', ''],
+    ['plugin/metric/servicewrapper', ''],
+    ['signals/desktop/service', 'signals.'],
+  ] as const) {
     const text = readFileSync(
       path.resolve(
         process.cwd(),
-        `packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/${service}/servicewrapper.ts`,
+        `packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/${service}.ts`,
       ),
       'utf8',
     );
     for (const [, name, id] of text.matchAll(
       /export function (\w+)\([^)]*\)[^{]*\{\s*return \$Call\.ByID\((\d+)/g,
     )) {
-      ids.set(Number(id), String(name));
+      ids.set(Number(id), `${prefix}${String(name)}`);
     }
   }
 
@@ -77,11 +81,10 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'Enumerate':
     case 'NativeQuery':
       return { records: [], sourcePage: {} };
-    case 'CreateSession':
-      return {
-        id: /session_id\\*":\\*"([^"\\]+)/.exec(JSON.stringify(args))?.[1],
-        active_sources: [],
-      };
+    case 'signals.Open':
+      return { key: '' };
+    case 'signals.Catalog':
+      return { signals: [], failures: [] };
     default:
       return {};
   }
@@ -243,9 +246,10 @@ async function host(contributor: ExtensionSource = peerSource(), page?: LentPage
 
 const recordOf = (authority: ExtensionAuthority, key: string) =>
   authority.diagnostics.getSnapshot().records.get(key);
-/** The calls that name what they act on by its own ID, which is not a plugin's: a log session, a metric observation after it is open, and a view of a binding after it is open. */
+/** The calls that name nothing, or what they act on by its own ID, which is not a plugin's: a log session, a metric observation after it is open, and a view of a binding after it is open. */
 const BY_ID: readonly string[] = [
-  'CloseSession',
+  'signals.Close',
+  'signals.ListSessions',
   'AttachMetricsObservation',
   'RefreshMetricsObservation',
   'CloseMetricsObservation',
@@ -255,8 +259,12 @@ const BY_ID: readonly string[] = [
   'Visible',
   'Pull',
 ];
-/** The plugin a call is addressed to: the first argument of a resource or log call, the owner that a metric request names. */
-const addresseeOf = ({ args: [first] }: WireCall): unknown => {
+/** The plugin a call is addressed to: the first argument of a resource call, the owner that a metric request names, the one of the subject that a signals request, which is text, names. */
+const addresseeOf = ({ method, args: [first] }: WireCall): unknown => {
+  if (method.startsWith('signals.')) {
+    return (JSON.parse(String(first)) as { subject?: { pluginId?: unknown } }).subject?.pluginId;
+  }
+
   const request =
     typeof first === 'object' && first !== null
       ? (first as {
@@ -338,7 +346,7 @@ describe('the runtime entry a contributor’s view imports', () => {
       rt.useResolvedResourceTarget({ pluginID: '${OWNER}', route: route, type: 'thing' });
       rt.useBinding({ source: 'resources', plugin: '${OWNER}', connection: 'owner-connection', type: 'thing' });
       rt.useBinding({ source: 'resources', connection: 'another-connection', type: 'thing' });
-      if (__seen.length === 0) __seen.push(rt.openLogSession({ ...named, connection: 'owner-connection', origins: [{ resourceKey: 'k', resourceId: 'i' }] }));
+      if (__seen.length === 0) __seen.push(rt.openSignalLogs({ ...named, connection: 'owner-connection', signal: 's' }));
       return jsx('p', { children: 'matrix' });`),
       ),
     );
@@ -360,8 +368,8 @@ describe('the runtime entry a contributor’s view imports', () => {
           'ResolveTarget',
           'Open',
           'GetConnectionMetadata',
-          'CreateSession',
-          'GetSupportedResources',
+          'signals.Open',
+          'signals.Catalog',
         ]),
       );
     });
@@ -440,7 +448,7 @@ describe('the runtime entry a contributor’s view imports', () => {
       cancellable(
         draw(`
       __seen.push(rt);
-      if (!__opened[__generation]) __opened[__generation] = [rt.openLogSession({ plugin: '${OWNER}', connection: 'tarn', origins: [{ resourceKey: 'k', resourceId: 'i' }] })];
+      if (!__opened[__generation]) __opened[__generation] = [rt.openSignalLogs({ plugin: '${OWNER}', connection: 'tarn', signal: 's' })];
       return jsx('p', { children: 'cycle ' + __generation });`),
       ),
     );
@@ -469,9 +477,9 @@ describe('the runtime entry a contributor’s view imports', () => {
       await h.authority.replaceSources([ownerSource]);
     });
     await waitFor(() => {
-      expect(wire.calls.filter((call) => call.method === 'CloseSession')).toHaveLength(cycles);
+      expect(wire.calls.filter((call) => call.method === 'signals.Close')).toHaveLength(cycles);
     });
-    expect(wire.calls.filter((call) => call.method === 'CreateSession')).toHaveLength(cycles);
+    expect(wire.calls.filter((call) => call.method === 'signals.Open')).toHaveLength(cycles);
     expect(new Set(seen).size).toBe(cycles);
     expect(addressed()).toEqual([PEER]);
   });
@@ -510,16 +518,16 @@ describe('the runtime entry a contributor’s view imports', () => {
       cancellable(
         draw(
           'return jsx("p", { children: "seen" });',
-          '__seen.push(rt, rt.useConnections, rt.openLogSession, rt.extensionRootOf);',
+          '__seen.push(rt, rt.useConnections, rt.openSignalLogs, rt.extensionRootOf);',
         ),
       ),
     );
     render((await host()).frame());
     await screen.findByText('seen');
-    const [copy, useConnections, openLogSession, extensionRootOf] = seen;
+    const [copy, useConnections, openSignalLogs, extensionRootOf] = seen;
     expect(copy).not.toBe(shared);
     expect(useConnections).not.toBe(shared.useConnections);
-    expect(openLogSession).not.toBe(shared.openLogSession);
+    expect(openSignalLogs).not.toBe(shared.openSignalLogs);
     expect(extensionRootOf).toBeUndefined();
   });
 
