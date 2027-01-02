@@ -38,6 +38,8 @@ type LogListProps = {
   readonly levelColumn: boolean;
   /** The list is as high as its rows, so what a measure of it finds can change its height. */
   readonly grows: boolean;
+  /** A line that is chosen has its details opened. */
+  readonly details: boolean;
 };
 
 /**
@@ -55,6 +57,7 @@ export function LogList({
   timeColumn,
   levelColumn,
   grows,
+  details,
 }: LogListProps) {
   const uid = useId();
   const headerRef = useRef<HTMLDivElement>(null);
@@ -209,14 +212,16 @@ export function LogList({
       return;
     }
 
-    // Enter on the list itself expands the active line when it is cut, and cuts it again: the control of the line is no Tab stop, and this is its key. A key that goes to a control inside the list is that control's own.
-    if (event.key === 'Enter' && !event.shiftKey && event.target === event.currentTarget) {
+    // On the list itself Enter opens the details of the active line, and Space expands the line when it is cut, and cuts it again: the control of the line is no Tab stop, and this is its key. A key that goes to a control inside the list is that control's own.
+    if (!event.shiftKey && event.target === event.currentTarget) {
       const active = snapshot.selection?.focus;
-      if (active !== undefined && model.toggleLine(active)) {
+      if (
+        (event.key === 'Enter' && details && model.openDetails()) ||
+        (event.key === ' ' && active !== undefined && model.toggleLine(active))
+      ) {
         event.preventDefault();
+        return;
       }
-
-      return;
     }
 
     const moves: Record<string, Parameters<LogViewModel['moveActive']>[0] | undefined> = {
@@ -256,6 +261,10 @@ export function LogList({
       }
 
       model.select(Number(row.dataset.n), event.shiftKey);
+      // A range of lines, and words that a drag over them selected, are chosen to be copied.
+      if (details && !event.shiftKey && window.getSelection()?.isCollapsed !== false) {
+        model.openDetails();
+      }
     }
   };
 

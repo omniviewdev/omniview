@@ -174,6 +174,37 @@ export type LogFeedStats = {
   readonly live?: number | undefined;
 };
 
+/** A name in a line and its value. */
+export type LogFeedField = {
+  /** The name as the line has it; for a member of an object in the line, the path to it (`http.status`). */
+  readonly name: string;
+  readonly value: string;
+  /** The color of the value, numbered as in `LogFeedLine.spans`. 0 is none. */
+  readonly color: number;
+};
+
+/** What one line says, as its feed reads it. */
+export type LogFeedLineDetail = {
+  /** What the line is written as: `json`, `logfmt`, `klog`, `access`; anything else is plain text. */
+  readonly format: string;
+  /** What the line tells a person; '' for a line that has no message. */
+  readonly message: string;
+  /** In the order of the line. */
+  readonly fields: readonly LogFeedField[];
+  /** Not all of the line is in the fields: it is over a bound of the feed. */
+  readonly cut: boolean;
+};
+
+/** How many lines of a log were written when. */
+export type LogFeedCounts = {
+  /** When the first step begins, in microseconds since the Unix epoch. */
+  readonly fromUs: number;
+  /** How long a step is, in microseconds. */
+  readonly stepUs: number;
+  /** A step after another with no gap, up to the newest line: how many lines there are of each level, by its rank (1 `trace` to 6 `fatal`), and first of those that have none. Empty when no line has a time. */
+  readonly steps: ReadonlyArray<readonly number[]>;
+};
+
 /**
  * The lines of one session, at the view's pace. `subscribe` and `getSnapshot` are the two functions `useSyncExternalStore` takes; `read` is how lines
  * come out. The listener runs when `getSnapshot()` changed and, once, when held lines became readable after a `read`: it must schedule a read, not do one.
@@ -190,6 +221,15 @@ export type LogFeed = {
   readonly resume: () => void;
   /** Whether a view looks: one says so when it begins and when it leaves. A feed whose producer keeps the lines need not send them while none does. Absent: the feed has no use for it. */
   readonly show?: ((looked: boolean) => void) | undefined;
+  /** What the line of a number (`LogFeedLine.seq`) says: the details of a line show it. Undefined for a line that the feed's producer does not hold any more. Absent: the details of a line are what the view has of it. */
+  readonly readLine?: ((seq: number) => Promise<LogFeedLineDetail | undefined>) | undefined;
+  /**
+   * Counts the lines that the feed's producer holds by their time and level, from the line of the number `from` on and without those of the sources `hidden` (their ids): the strip over the lines draws it, and the view asks again as lines come, at most
+   * once a second. Absent: the view has no such strip.
+   */
+  readonly countLines?:
+    | ((from: number, hidden: readonly string[]) => Promise<LogFeedCounts>)
+    | undefined;
 };
 
 /** The levels the view tells apart: the six a feed says, each with a glyph, a word and a tone of its own (`log/level.ts`). A line that says none counts as `info` for the level filter. */

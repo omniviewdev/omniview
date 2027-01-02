@@ -452,31 +452,31 @@
   }
 
   /* What the host found a place of a line to be, in the syntax colors of the code editor. */
-  .text [data-ov-syntax='key'] {
+  :is(.text, .messageText, .fieldValue) [data-ov-syntax='key'] {
     color: var(--ov-syntax-key);
   }
 
-  .text [data-ov-syntax='string'] {
+  :is(.text, .messageText, .fieldValue) [data-ov-syntax='string'] {
     color: var(--ov-syntax-string);
   }
 
-  .text [data-ov-syntax='number'] {
+  :is(.text, .messageText, .fieldValue) [data-ov-syntax='number'] {
     color: var(--ov-syntax-number);
   }
 
-  .text [data-ov-syntax='keyword'] {
+  :is(.text, .messageText, .fieldValue) [data-ov-syntax='keyword'] {
     color: var(--ov-syntax-keyword);
   }
 
-  .text [data-ov-syntax='variable'] {
+  :is(.text, .messageText, .fieldValue) [data-ov-syntax='variable'] {
     color: var(--ov-syntax-variable);
   }
 
-  .text [data-ov-syntax='comment'] {
+  :is(.text, .messageText, .fieldValue) [data-ov-syntax='comment'] {
     color: var(--ov-syntax-comment);
   }
 
-  .text [data-ov-syntax='operator'] {
+  :is(.text, .messageText, .fieldValue) [data-ov-syntax='operator'] {
     color: var(--ov-syntax-operator);
   }
 
@@ -767,11 +767,179 @@
     outline-offset: -2px;
   }
 
-  /* ---- one row (`oneRow`): what the view says besides its lines is one line of 36 px, and the lines have the rest ---- */
-  .root[data-ov-one-row] {
-    position: relative;
+  /* ---- how many lines were written when: bars of 32 px over the lines, and the times under them. What is not a warning or an error is quiet, so that those stand out. ---- */
+  .counts {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    min-width: 0;
+    margin-inline: var(--ov-spacing-12);
+    padding-block-start: var(--ov-spacing-6);
+    overflow: hidden;
+    /* Time runs left to right in every script direction. */
+    direction: ltr;
   }
 
+  .bars {
+    position: relative;
+    display: block;
+    width: max-content;
+    touch-action: none;
+  }
+
+  .bars:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .bars > svg,
+  .axis {
+    display: block;
+  }
+
+  .bars [data-ov-bars='quiet'] {
+    fill: var(--ov-data-gray);
+    fill-opacity: 0.55;
+  }
+
+  .bars [data-ov-bars='warnings'] {
+    fill: var(--ov-warning-fg);
+  }
+
+  .bars [data-ov-bars='errors'] {
+    fill: var(--ov-error-fg);
+  }
+
+  /* The lines that the view let go of, which a press cannot go to. */
+  .bars [data-ov-part='gone'] {
+    fill: var(--ov-bg-island);
+    fill-opacity: 0.6;
+  }
+
+  /* Where the list is. */
+  .bars [data-ov-part='at'] {
+    fill: var(--ov-accent);
+  }
+
+  .axis {
+    overflow: visible;
+    fill: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- the lines, and the details of one beside them where there is room, else under them ---- */
+  .body {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    container-type: inline-size;
+  }
+
+  .counts + .body {
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .split {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .content {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .details {
+    display: flex;
+    flex: 0 0 50%;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  @container (width >= 820px) {
+    .split {
+      flex-direction: row;
+    }
+
+    .details {
+      flex: 0 0 min(400px, 45%);
+      border-block-start: 0;
+      border-inline-start: 1px solid var(--ov-border-subtle);
+    }
+  }
+
+  .detailsLevel {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    color: var(--ov-fg);
+  }
+
+  .message {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .messageText {
+    flex: 1 1 0;
+    min-width: 0;
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-18);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .fields > h3 {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 400;
+    line-height: var(--ov-lh-16);
+  }
+
+  .fieldValue {
+    position: relative;
+    display: block;
+    white-space: pre-wrap;
+  }
+
+  /* The copies of a field come with the pointer or the keyboard, over the end of its value. */
+  .fieldActions {
+    position: absolute;
+    inset-block-start: calc(-1 * var(--ov-spacing-4));
+    inset-inline-end: 0;
+    display: flex;
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-sheet-raised-cover);
+    opacity: 0;
+  }
+
+  .fields dl > :hover .fieldActions,
+  .fieldActions:focus-within {
+    opacity: 1;
+  }
+
+  .detailsNote {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* ---- one row (`oneRow`): what the view says besides its lines is one line of 36 px, and the lines have the rest ---- */
   .root[data-ov-one-row] .filters {
     flex-wrap: nowrap;
     gap: var(--ov-spacing-8);

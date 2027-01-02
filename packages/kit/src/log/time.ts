@@ -93,3 +93,17 @@ export function formatStamp(
   const clock = formatClock(timestamp, { utc });
   return utc && clock !== '' ? `${clock}Z` : clock;
 }
+
+/** The date and the clock of a line, in the zone that its row shows: `2026-11-22 10:30:00.123`, with a Z in UTC. Empty for a line that has no time. */
+export function formatDated(instant: number | undefined, timestamps: LogTimestamps): string {
+  if (instant === undefined) {
+    return '';
+  }
+
+  const date = new Date(instant);
+  const [year, month, day] =
+    timestamps === 'utc'
+      ? [date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()]
+      : [date.getFullYear(), date.getMonth(), date.getDate()];
+  return `${String(year)}-${two(month + 1)}-${two(day)} ${formatStamp(instant, timestamps)}`;
+}

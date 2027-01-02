@@ -2,7 +2,7 @@
 // in the window when they render, never for every line at ingest. The mock shows it in the viewer's local time, and in UTC (with a `Z` after it) when the reader
 // chose that (`shell-panel.js` 129-132 `clock`, 1572 `ts: 'local'`, 1708 the UTC span, 2666 the Timestamps option).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatClock, formatStamp, instantOf, lineInstant, timeText } from './time';
+import { formatClock, formatDated, formatStamp, instantOf, lineInstant, timeText } from './time';
 
 // Local time is the machine's: a test that tells it from UTC puts the process in a zone of its own (V8 follows `process.env.TZ` as it is written) and takes it out again.
 afterEach(() => {
@@ -109,5 +109,15 @@ describe('instantOf: the instant a line says it was written', () => {
     expect(instantOf('')).toBeUndefined();
     expect(instantOf('0001-13-01T00:00:00Z')).toBeUndefined();
     expect(instantOf('yesterday')).toBeUndefined();
+  });
+});
+
+describe('formatDated', () => {
+  it('writes the date and the clock in the zone that the rows show, and nothing for no time', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    const instant = Date.parse('2024-01-15T03:30:00.120Z');
+    expect(formatDated(instant, 'utc')).toBe('2024-01-15 03:30:00.120Z');
+    expect(formatDated(instant, 'local')).toBe('2024-01-14 22:30:00.120');
+    expect(formatDated(undefined, 'local')).toBe('');
   });
 });

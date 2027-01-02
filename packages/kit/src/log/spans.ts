@@ -43,7 +43,7 @@ const HUES: ReadonlyArray<AnsiHue | undefined> = [
 type Paint = Omit<PaintedRun, 'text'>;
 
 /** How a color is drawn; nothing for one that is not known. */
-function paintOf(color: number): Paint {
+export function paintOf(color: number): Paint {
   if (color < WRITER) {
     return { syntax: SYNTAX[color] };
   }

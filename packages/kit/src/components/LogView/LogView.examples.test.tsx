@@ -361,6 +361,20 @@ describe('the examples of a log of several sources (LOGS-MS)', () => {
   });
 });
 
+describe('the LinesOverTime example', () => {
+  it('has a strip that says twenty minutes of lines, with the errors of one of them', async () => {
+    const view = render(<examples.LinesOverTime />);
+    scrollToIt();
+    wait(200);
+    // The feed's counts are a promise.
+    await act(async () => undefined);
+    const strip = view.getByRole('slider', { name: /^Lines over time/ });
+    expect(strip.getAttribute('aria-label')).toBe(
+      'Lines over time: 240 lines, 11 errors, 10 warnings',
+    );
+  });
+});
+
 describe('the PushedOutput example', () => {
   const messages = (view: RenderResult) =>
     [...view.container.querySelectorAll('[role="row"][data-n] > [role="gridcell"]:last-child')].map(

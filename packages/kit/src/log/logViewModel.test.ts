@@ -3105,3 +3105,174 @@ describe('a log that the host holds', () => {
     expect(shown).toEqual([true, false]);
   });
 });
+
+describe('the details of a line', () => {
+  it('are of the active line, and have the list stay where it is while lines come', () => {
+    const { frames, feed, model, strip } = setup();
+    feed.pushFrom('a', numbered(100));
+    frames.settle();
+    expect(model.openDetails()).toBe(false);
+
+    model.select(100, false);
+    expect(model.openDetails()).toBe(true);
+    const { window } = model.getSnapshot();
+    expect(model.getSnapshot().details?.entry.text).toBe('line 100');
+    expect(model.getSnapshot().following).toBe(false);
+    feed.push(numbered(10, 101));
+    frames.settle();
+    expect(model.getSnapshot().window).toEqual(window);
+    expect(strip().unseen).toBe(10);
+  });
+
+  it('bring their line into view, when the lines that came since it was chosen have taken it out', () => {
+    const { frames, feed, model } = setup();
+    feed.push(numbered(100));
+    frames.settle();
+    model.select(90, false);
+    feed.push(numbered(100, 101));
+    frames.settle();
+    model.openDetails();
+    expect(model.getSnapshot().scroll?.top).toBe(89 * ROW);
+    expect(model.getSnapshot().following).toBe(false);
+  });
+
+  it('go with the active line, and close', () => {
+    const { frames, feed, model } = setup();
+    feed.push(numbered(5));
+    frames.settle();
+    model.select(3, false);
+    model.openDetails();
+    model.moveActive(1, false);
+    expect(model.getSnapshot().details?.entry.seq).toBe(4);
+    model.closeDetails();
+    model.moveActive(1, false);
+    expect(model.getSnapshot().details).toBeUndefined();
+  });
+
+  it('say the source with the values that the feed gives it', () => {
+    const { frames, feed, model } = setup();
+    feed.list([{ id: 'a', label: 'orders/a', state: 'streaming', labels: { part: 'a' } }]);
+    feed.pushFrom('a', ['one']);
+    frames.settle();
+    model.select(1, false);
+    model.openDetails();
+    expect(model.getSnapshot().details?.source).toMatchObject({
+      label: 'orders/a',
+      labels: { part: 'a' },
+    });
+  });
+
+  it('keep a line that the view let go of for newer ones, and go when the reader clears the log', () => {
+    const { frames, feed, model } = setup({ maxLines: 10 });
+    feed.push(numbered(5));
+    frames.settle();
+    model.select(1, false);
+    model.openDetails();
+    feed.push(numbered(20, 6));
+    frames.settle();
+    expect(model.getSnapshot().details?.entry.text).toBe('line 1');
+    model.clear();
+    frames.settle();
+    expect(model.getSnapshot().details).toBeUndefined();
+  });
+
+  it('are not of a row that is no line', () => {
+    const { frames, feed, model } = setup();
+    feed.push(numbered(2));
+    feed.drop(3);
+    feed.push(numbered(2, 3));
+    frames.settle();
+    const marker = model.getSnapshot().rows.find(({ entry }) => entry.kind !== 'line')!;
+    model.select(marker.entry.n, false);
+    expect(model.openDetails()).toBe(false);
+
+    model.moveActive(-1, false);
+    model.openDetails();
+    const open = model.getSnapshot().details;
+    model.moveActive(1, false);
+    expect(model.getSnapshot().details).toEqual(open);
+  });
+
+  it('leave their line in view when they take their room from the list', () => {
+    const { frames, feed, model } = setup();
+    feed.push(numbered(100));
+    frames.settle();
+    model.applied(100 * ROW - VIEWPORT);
+    model.select(100, false);
+    model.openDetails();
+    model.setViewport(VIEWPORT / 2);
+    frames.settle();
+    expect(model.getSnapshot().scroll?.top).toBe(100 * ROW - VIEWPORT / 2);
+
+    // A line that the reader scrolled away from is not brought back.
+    model.onScroll(0);
+    frames.settle();
+    const { scroll } = model.getSnapshot();
+    model.setViewport(VIEWPORT / 4);
+    frames.settle();
+    expect(model.getSnapshot().scroll).toEqual(scroll);
+  });
+});
+
+describe('a time of the log', () => {
+  const US = 1000;
+
+  it('is gone to at the first line that was written then or later, which is the active one', () => {
+    const { frames, feed, model } = setup();
+    for (let second = 0; second < 200; second += 1) {
+      feed.pushFrom('a', [`at ${String(second)}`], undefined, at(second * 1000));
+    }
+
+    frames.settle();
+    model.goTo((OPENED + 59_500) * US);
+    frames.settle();
+    const { scroll, selection, following, at: first } = model.getSnapshot();
+    expect(scroll?.top).toBe(60 * ROW);
+    expect(selection).toEqual({ anchor: 61, focus: 61 });
+    expect(following).toBe(false);
+    expect(first).toBe(OPENED + 60_000);
+
+    // Past the last line the list is at its end.
+    model.goTo((OPENED + 1_000_000) * US);
+    expect(model.getSnapshot().selection?.focus).toBe(200);
+    expect(model.getSnapshot().following).toBe(true);
+  });
+
+  it('is gone to among the lines that show', () => {
+    const { frames, feed, model } = setup();
+    feed.pushFrom('a', ['quiet'], 'info', at(1000));
+    feed.pushFrom('a', ['loud'], 'error', at(2000));
+    model.setMinRank(LEVEL_RANK.error);
+    frames.settle();
+    model.goTo((OPENED + 1000) * US);
+    expect(model.getSnapshot().selection?.focus).toBe(2);
+  });
+
+  it('is that of the oldest line that the view holds, and none for a line with no time', () => {
+    const { frames, feed, model } = setup({ maxLines: 2 });
+    feed.pushFrom('a', ['one'], undefined, at(1000));
+    feed.pushFrom('a', ['two'], undefined, at(2000));
+    feed.pushFrom('a', ['three'], undefined, at(3000));
+    frames.settle();
+    expect(model.getSnapshot().oldest).toBe(OPENED + 2000);
+
+    const other = setup();
+    other.feed.pushFrom('a', ['one'], undefined, '');
+    other.frames.settle();
+    expect(other.model.getSnapshot().oldest).toBeUndefined();
+    expect(other.model.getSnapshot().at).toBeUndefined();
+  });
+});
+
+describe('the lines that are counted over time', () => {
+  it('begin after the last one that the reader cleared, those that were not read yet among them', () => {
+    const { frames, feed, model } = setup();
+    expect(model.countsFrom()).toBe(0);
+    feed.push(numbered(10));
+    frames.settle();
+    feed.push(numbered(5, 11));
+    model.clear();
+    frames.settle();
+    expect(model.countsFrom()).toBe(16);
+  });
+});

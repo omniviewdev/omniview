@@ -518,7 +518,7 @@ describe('a line of more than 50 rows', () => {
     expect(row(view, 1).querySelector('button')).toBeNull();
   });
 
-  it('is not a Tab stop: the list is the one stop of the grid, and the control is reached through it, by Enter on the active line or by the pointer', () => {
+  it('is not a Tab stop: the list is the one stop of the grid, and the control is reached through it, by Space on the active line or by the pointer', () => {
     const { view } = mount({ texts: [long], wrap: true });
     const control = view.getByRole('button', { name: 'Show more' }) as HTMLButtonElement;
     expect(control.tagName).toBe('BUTTON');
@@ -526,24 +526,24 @@ describe('a line of more than 50 rows', () => {
     expect(control.tabIndex).toBe(-1);
   });
 
-  it('is expanded and cut again by Enter on the active line, which the list answers, and Enter on a line that is not cut is left alone', () => {
+  it('is expanded and cut again by Space on the active line, which the list answers, and Space on a line that is not cut is left alone', () => {
     const { view, list, scroll } = mount({ texts: ['before', long, 'after'], wrap: true });
     scroll.setContent(24 + 924 + 24);
     scroll.scrollTo(0);
     list.focus();
     fireEvent.click(row(view, 2).querySelector<HTMLElement>('[data-ov-body]')!);
     // The key is taken: it toggled the line.
-    expect(fireEvent.keyDown(list, { key: 'Enter' })).toBe(false);
+    expect(fireEvent.keyDown(list, { key: ' ' })).toBe(false);
     expect(custom(row(view, 2), '--_rows')).toBe('100');
     expect(within(row(view, 2)).getByRole('button', { name: 'Show less' })).toBeTruthy();
-    expect(fireEvent.keyDown(list, { key: 'Enter' })).toBe(false);
+    expect(fireEvent.keyDown(list, { key: ' ' })).toBe(false);
     expect(custom(row(view, 2), '--_h')).toBe('924');
     fireEvent.click(row(view, 1).querySelector<HTMLElement>('[data-ov-body]')!);
-    expect(fireEvent.keyDown(list, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(list, { key: ' ' })).toBe(true);
     expect(custom(row(view, 1), '--_h')).toBe('24');
   });
 
-  it('says on the active row that the line is cut and that Enter shows more, and when it is drawn whole that Enter shows less: the accessible description of the row', () => {
+  it('says on the active row that the line is cut and that Space shows more, and when it is drawn whole that Space shows less: the accessible description of the row', () => {
     const { view, list, scroll } = mount({ texts: ['before', long], wrap: true });
     // The line before the long one is mounted when the view is at the top of the log: at the end it is more than the overscan above the view.
     scroll.setContent(24 + 924);
@@ -551,11 +551,11 @@ describe('a line of more than 50 rows', () => {
     expect(row(view, 2).hasAttribute('aria-description')).toBe(false);
     fireEvent.click(row(view, 2).querySelector<HTMLElement>('[data-ov-body]')!);
     expect(row(view, 2).getAttribute('aria-description')).toBe(
-      'This line is cut after 50 rows. Press Enter to show more.',
+      'This line is cut after 50 rows. Press Space to show more.',
     );
-    fireEvent.keyDown(list, { key: 'Enter' });
+    fireEvent.keyDown(list, { key: ' ' });
     expect(row(view, 2).getAttribute('aria-description')).toBe(
-      'This line is shown whole. Press Enter to show less.',
+      'This line is shown whole. Press Space to show less.',
     );
     // An active row with no control has no description, and a row with a control that is not active has none.
     fireEvent.click(row(view, 1).querySelector<HTMLElement>('[data-ov-body]')!);

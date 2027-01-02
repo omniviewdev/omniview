@@ -3358,6 +3358,8 @@ export type LogFeed = {
     readonly pause: () => void;
     readonly resume: () => void;
     readonly show?: ((looked: boolean) => void) | undefined;
+    readonly readLine?: ((seq: number) => Promise<LogFeedLineDetail | undefined>) | undefined;
+    readonly countLines?: ((from: number, hidden: readonly string[]) => Promise<LogFeedCounts>) | undefined;
 };
 
 // @public
@@ -3376,9 +3378,23 @@ export type LogFeedCause = {
 };
 
 // @public
+export type LogFeedCounts = {
+    readonly fromUs: number;
+    readonly stepUs: number;
+    readonly steps: ReadonlyArray<readonly number[]>;
+};
+
+// @public
 export type LogFeedDimension = {
     readonly key: string;
     readonly label: string;
+};
+
+// @public
+export type LogFeedField = {
+    readonly name: string;
+    readonly value: string;
+    readonly color: number;
 };
 
 // @public
@@ -3395,6 +3411,14 @@ export type LogFeedLine = {
     readonly spans?: string | undefined;
     readonly origin?: LogFeedOrigin | undefined;
     readonly marker?: boolean | undefined;
+};
+
+// @public
+export type LogFeedLineDetail = {
+    readonly format: string;
+    readonly message: string;
+    readonly fields: readonly LogFeedField[];
+    readonly cut: boolean;
 };
 
 // @public
@@ -3511,6 +3535,7 @@ export type LogViewProps = {
     } | undefined;
     readonly statusNote?: string | undefined;
     readonly wrap?: boolean | undefined;
+    readonly histogram?: boolean | undefined;
     readonly excerpt?: number | undefined;
     readonly oneRow?: LogViewOneRow | undefined;
 } & DataAttributes;

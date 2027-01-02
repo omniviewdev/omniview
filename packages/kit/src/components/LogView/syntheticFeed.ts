@@ -2,14 +2,18 @@
 // seed, so a run is the same run; it keeps the contract of a real feed (consumer-paced `read`, a bound that drops the oldest and counts them, a local
 // pause, one wake-up between two reads) and nothing more. It is development and documentation only: it is reached through the examples entry and never
 // through the root entry.
+import { LEVEL_RANK } from '../../log/level';
 import { readPlainLine } from '../../log/plainLine';
+import { lineInstant } from '../../log/time';
 import type {
   LogFeed,
   LogFeedBatch,
   LogFeedCause,
+  LogFeedCounts,
   LogFeedDimension,
   LogFeedLevel,
   LogFeedLine,
+  LogFeedLineDetail,
   LogFeedSnapshot,
   LogFeedSource,
   LogFeedState,
@@ -40,6 +44,8 @@ export type SyntheticFeedOptions = {
   readonly marked?: boolean | undefined;
   /** The keys the sources vary by, in order, as the feed declares them in its status (`LogFeedSnapshot.dimensions`). Default: none declared. */
   readonly dimensions?: readonly LogFeedDimension[] | undefined;
+  /** The feed keeps every line that was held, read or not, as a host that holds the log does: it can say what a line says (`readLine`) and count its lines over time (`countLines`), a step this long in ms. Default: neither. */
+  readonly countsBy?: number | undefined;
 };
 
 /** A small seeded generator (mulberry32): a number in [0, 1). */
@@ -57,11 +63,14 @@ function seeded(seed: number): () => number {
 const NOUNS = ['request', 'job', 'batch', 'snapshot', 'session', 'task', 'sync'];
 const VERBS = ['handled', 'queued', 'retried', 'flushed', 'compacted', 'refreshed', 'committed'];
 const KEYS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'];
+const PAIR = /([\w.]+)=(\S+)/g;
 const AMBER = '\u001b[33m';
 const RESET = '\u001b[0m';
 
 /** The wake-up and the paused reads of the runtime's stream, and its bound, in the smallest form. */
 export class SyntheticFeed implements LogFeed {
+  readonly readLine: LogFeed['readLine'];
+  readonly countLines: LogFeed['countLines'];
   private readonly random: () => number;
   private readonly clock: () => number;
   private readonly sourceIds: readonly string[];
@@ -89,6 +98,8 @@ export class SyntheticFeed implements LogFeed {
   private timer: ReturnType<typeof setInterval> | undefined;
   private started = 0;
   private emitted = 0;
+  private readonly kept: LogFeedLine[] = [];
+  private readonly countsBy: number | undefined;
 
   constructor(options: SyntheticFeedOptions = {}) {
     this.random = seeded(options.seed ?? 1);
@@ -104,6 +115,13 @@ export class SyntheticFeed implements LogFeed {
         ? ['source/main']
         : this.listed.map((source) => source.id);
     this.declared = options.dimensions;
+    this.countsBy = options.countsBy;
+    if (this.countsBy !== undefined) {
+      const step = this.countsBy;
+      this.readLine = async (seq) => this.detailOf(seq);
+      this.countLines = async (from, hidden) => this.counted(from, hidden, step);
+    }
+
     const state = options.state ?? 'streaming';
     this.status = this.statusOf(state, state === 'paused', undefined);
   }
@@ -256,6 +274,10 @@ export class SyntheticFeed implements LogFeed {
     let over = 0;
     for (const given of lines) {
       const line = readPlainLine(given);
+      if (this.countsBy !== undefined) {
+        this.kept.push(line);
+      }
+
       if (this.count < this.maxHeld) {
         if (this.count === this.cap) {
           this.grow();
@@ -357,6 +379,46 @@ export class SyntheticFeed implements LogFeed {
 
   private notify(): void {
     tellAll(this.listeners);
+  }
+
+  // ---- what the feed knows of the lines it keeps ----
+
+  /** The `name=value` pairs of the line, and what it says around them. */
+  private detailOf(seq: number): LogFeedLineDetail | undefined {
+    const line = this.kept.find((kept) => kept.seq === seq);
+    return line === undefined
+      ? undefined
+      : {
+          format: '',
+          message: line.text.replaceAll(PAIR, '').trim(),
+          fields: [...line.text.matchAll(PAIR)].map(([, name = '', value = '']) => ({
+            name,
+            value,
+            color: /^\d/.test(value) ? 3 : 2,
+          })),
+          cut: false,
+        };
+  }
+
+  private counted(from: number, hidden: readonly string[], stepMs: number): LogFeedCounts {
+    const counts: number[][] = [];
+    let first: number | undefined;
+    for (const line of this.kept) {
+      const at = lineInstant(line);
+      if (at === undefined || line.seq < from || hidden.includes(line.source)) {
+        continue;
+      }
+
+      first ??= Math.floor(at / stepMs);
+      const step = Math.max(0, Math.floor(at / stepMs) - first);
+      while (counts.length <= step) {
+        counts.push([0, 0, 0, 0, 0, 0, 0]);
+      }
+
+      counts[step]![line.level === undefined ? 0 : LEVEL_RANK[line.level]]! += 1;
+    }
+
+    return { fromUs: (first ?? 0) * stepMs * 1000, stepUs: stepMs * 1000, steps: counts };
   }
 
   // ---- the lines ----

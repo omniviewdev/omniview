@@ -232,11 +232,12 @@ describe('contrast pair coverage', () => {
     }
   });
 
-  it("covers the inks of a log line's text, which give way to the row's own on a filled row", async () => {
+  it("covers the inks of a log line's text, in its row and in its details, which give way to the row's own on a filled row", async () => {
     const rules = cssRules(await componentCss('LogView/LogView.module.css'));
     const inks = rules.filter(
       ({ selector, declarations }) =>
-        /^\.text \[data-ov-syntax='[a-z]+'\]$/u.test(selector) && declarations.color !== undefined,
+        /^:is\(\.text, .+\) \[data-ov-syntax='[a-z]+'\]$/u.test(selector) &&
+        declarations.color !== undefined,
     );
     expect(inks).toHaveLength(7);
     for (const { selector, declarations } of inks) {

@@ -27,9 +27,16 @@ import { LineSearch, type SearchOptions, type SearchStatus } from './lineSearch'
 import { LineView } from './lineView';
 import { matchRanges } from './runs';
 import { SourceCounters, type LogSourceCounts } from './sourceCounts';
-import { LogSources, NO_VALUES, type SourceMemory, type SourceTag } from './sources';
+import {
+  LogSources,
+  NO_VALUES,
+  type SourceInfo,
+  type SourceMemory,
+  type SourceTag,
+} from './sources';
 import { formatStamp, lineInstant, timeText } from './time';
 import type {
+  LineEntry,
   LogEntry,
   LogFeed,
   LogFeedSnapshot,
@@ -134,6 +141,9 @@ export type ViewRow = {
   readonly wrap: RowShape | undefined;
 };
 
+/** The line whose details are open, and its source: undefined for a line that names none. */
+export type LineDetails = { readonly entry: LineEntry; readonly source: SourceInfo | undefined };
+
 export type ViewSnapshot = {
   /** A number that rises with every snapshot. */
   readonly version: number;
@@ -170,6 +180,11 @@ export type ViewSnapshot = {
   readonly sourceWords: ReadonlyMap<string, string>;
   /** The list wraps its lines (D11): how high its rows are together and where its window begins, in px. Undefined for a list of one row height, which is windowed by its count. */
   readonly wrap: WrapSnapshot | undefined;
+  /** The line whose details are open. It stays when the view lets go of the line. */
+  readonly details: LineDetails | undefined;
+  /** When the first line in view was written, and the oldest that the view holds, in ms since the epoch; undefined for one without a time. */
+  readonly at: number | undefined;
+  readonly oldest: number | undefined;
 };
 
 /** What the strip says. A new object only when a number changed. */
@@ -402,6 +417,10 @@ export class LogViewModel {
   /** The ordinal of the first line that came since the reader left the end of the log: the lines that show from it on are the ones they have not seen. */
   private unseenFrom = 0;
   private selection: Selection | undefined;
+  private details: LineEntry | undefined;
+  /** The number of the last line that was read, and of the first that a reader has not cleared (`countsFrom`). */
+  private lastSeq = 0;
+  private clearedTo = 0;
   private command: ScrollCommand | undefined;
   private commandId = 0;
   private currentMatch = 0;
@@ -613,7 +632,22 @@ export class LogViewModel {
       return;
     }
 
+    const bottom = this.scrollTop + this.viewport;
     this.viewport = height;
+    // Details that open under the list take their room from it, and the line that they are of may have stood there.
+    const active =
+      this.following || this.details === undefined
+        ? -1
+        : this.view.lowerBound(this.selection?.focus ?? 0);
+    if (active >= 0 && active < this.view.length) {
+      const under = this.topOf(active) + this.heightOf(active);
+      if (under <= bottom && under > this.scrollTop + height) {
+        this.scrollTop = this.clampTop(under - height);
+        this.publish(this.scrollTop);
+        return;
+      }
+    }
+
     this.publish(this.following ? 'end' : undefined);
   }
 
@@ -837,6 +871,7 @@ export class LogViewModel {
       this.discardHeld();
     }
 
+    this.clearedTo = this.lastSeq + 1;
     this.forget();
     this.tellSoon();
     this.publish(this.following ? 'end' : 0);
@@ -970,11 +1005,59 @@ export class LogViewModel {
 
   /** Selects the line `n`; with `extend`, from the line already selected. */
   select(n: number, extend: boolean): void {
-    this.selection =
-      extend && this.selection !== undefined
-        ? { anchor: this.selection.anchor, focus: n }
-        : { anchor: n, focus: n };
+    this.choose(n, extend);
     this.publish(undefined);
+  }
+
+  // ---- the details of a line ----
+
+  /** Opens the details of the active line, brings the line into view, and has the list stay there: a reader of one line does not want it to run away. False when no line is active. */
+  openDetails(): boolean {
+    const n = this.selection?.focus;
+    const entry = n === undefined ? undefined : this.buffer.byOrdinal(n);
+    if (n === undefined || entry?.kind !== 'line') {
+      return false;
+    }
+
+    this.details = entry;
+    const index = this.view.lowerBound(n);
+    if (index < this.view.length && this.view.ordinalAt(index) === n) {
+      this.reveal(index);
+    }
+
+    this.leaveEnd();
+    this.publish(undefined);
+    return true;
+  }
+
+  closeDetails(): void {
+    if (this.details !== undefined) {
+      this.details = undefined;
+      this.publish(undefined);
+    }
+  }
+
+  // ---- the strip over time ----
+
+  /** The number of the first line that the counts over time are of: the lines that a reader cleared are in none. */
+  countsFrom(): number {
+    return this.clearedTo;
+  }
+
+  /** Goes to the first line of the list that was written at the time or later, which becomes the active one, or to the last line when there is none. */
+  goTo(atUs: number): void {
+    const count = this.view.length;
+    for (let index = 0; index < count; index += 1) {
+      const entry = this.view.at(index);
+      const at = entry.kind === 'line' ? lineInstant(entry) : undefined;
+      if (at !== undefined && at * 1000 >= atUs) {
+        this.choose(entry.n, false);
+        this.scrollTo(this.topOf(index));
+        return;
+      }
+    }
+
+    this.moveActive('end', false);
   }
 
   selectAll(): void {
@@ -997,11 +1080,7 @@ export class LogViewModel {
     }
 
     if (move === 'end') {
-      const last = this.view.ordinalAt(count - 1);
-      this.selection =
-        extend && this.selection !== undefined
-          ? { anchor: this.selection.anchor, focus: last }
-          : { anchor: last, focus: last };
+      this.choose(this.view.ordinalAt(count - 1), extend);
       this.jumpToLatest();
       return;
     }
@@ -1045,11 +1124,7 @@ export class LogViewModel {
     }
 
     index = Math.min(count - 1, Math.max(0, index));
-    const ordinal = this.view.ordinalAt(index);
-    this.selection =
-      extend && this.selection !== undefined
-        ? { anchor: this.selection.anchor, focus: ordinal }
-        : { anchor: ordinal, focus: ordinal };
+    this.choose(this.view.ordinalAt(index), extend);
     this.reveal(index);
   }
 
@@ -1200,6 +1275,18 @@ export class LogViewModel {
     };
   }
 
+  /** Makes the line `n` the active one; with `extend` the range that is selected ends at it. Open details are those of the active line, and stay with the last one where the active row is no line. */
+  private choose(n: number, extend: boolean): void {
+    this.selection = {
+      anchor: extend && this.selection !== undefined ? this.selection.anchor : n,
+      focus: n,
+    };
+    const entry = this.details === undefined ? undefined : this.buffer.byOrdinal(n);
+    if (entry?.kind === 'line') {
+      this.details = entry;
+    }
+  }
+
   /** Lets go of every line, and of all that names one. */
   private forget(): void {
     this.buffer.clear();
@@ -1210,6 +1297,7 @@ export class LogViewModel {
     this.pickCurrent();
     this.autoCurrent = true;
     this.selection = undefined;
+    this.details = undefined;
     this.unseen = 0;
     this.unseenFrom = this.buffer.next;
     this.unread = 0;
@@ -1293,8 +1381,14 @@ export class LogViewModel {
       this.stream.resume();
     }
 
-    while (this.stream.read(READ_SLICE_LINES).lines.length > 0) {
-      // Each slice is dropped as it is read: nothing of it is kept.
+    // Each slice is dropped as it is read: nothing of it is kept but the number of its last line.
+    for (;;) {
+      const last = this.stream.read(READ_SLICE_LINES).lines.at(-1);
+      if (last === undefined) {
+        break;
+      }
+
+      this.lastSeq = last.seq;
     }
 
     if (paused) {
@@ -1342,6 +1436,8 @@ export class LogViewModel {
       for (;;) {
         const batch = this.stream.read(READ_SLICE_LINES);
         if (batch.fresh === true) {
+          this.clearedTo = 0;
+          this.lastSeq = 0;
           this.forget();
           changed = true;
         }
@@ -1353,6 +1449,7 @@ export class LogViewModel {
           changed = true;
         }
 
+        this.lastSeq = batch.lines.at(-1)?.seq ?? this.lastSeq;
         for (const line of batch.lines) {
           const slot = this.sources.slotOf(line.source);
           const sourceIndex = slot === 0 ? undefined : slot - 1;
@@ -1976,6 +2073,9 @@ export class LogViewModel {
       });
     }
 
+    const instantOf = (entry: LogEntry | undefined) =>
+      entry?.kind === 'line' ? lineInstant(entry) : undefined;
+    const details = this.details;
     return {
       version: this.revision,
       count: this.view.length,
@@ -2005,6 +2105,15 @@ export class LogViewModel {
               epoch: layout.epoch,
               measure,
             },
+      details:
+        details === undefined
+          ? undefined
+          : { entry: details, source: this.sources.infoOf(details.source) },
+      at:
+        this.view.length === 0
+          ? undefined
+          : instantOf(this.view.at(this.firstRow(this.effectiveTop()))),
+      oldest: instantOf(this.buffer.byOrdinal(this.buffer.first)),
     };
   }
 

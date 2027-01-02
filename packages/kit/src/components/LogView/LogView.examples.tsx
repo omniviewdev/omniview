@@ -619,6 +619,46 @@ export const HiddenSources = () => (
   </Stage>
 );
 
+// Twenty minutes of a service, a line every five seconds, and a minute of errors in it.
+const makeOverTime = () => {
+  let now = FIXED_CLOCK();
+  const feed = new SyntheticFeed({
+    countsBy: 15_000,
+    sources: SERVICE,
+    dimensions: SERVICE_DIMENSIONS,
+    clock: () => now,
+  });
+  for (let index = 0; index < 240; index += 1) {
+    now += 5000;
+    const failing = index > 150 && index < 162;
+    const source = SERVICE[index % SERVICE.length]?.id;
+    feed.push([
+      failing
+        ? feed.line(
+            `upstream refused the request status=503 attempt=${String(index - 150)} took=1.2s`,
+            'error',
+            source,
+          )
+        : feed.line(
+            `request handled method=GET path=/orders/${String(8000 + index)} status=200`,
+            index % 23 === 0 ? 'warn' : 'info',
+            source,
+          ),
+    ]);
+  }
+
+  return feed;
+};
+
+/** A feed that can count its lines has a strip over them: when they were written, with the warnings and the errors on top. A click, a drag or the arrow keys go to a time. A click on a line, or Enter, opens what the line says. */
+export const LinesOverTime = () => (
+  <Stage>
+    <Session make={makeOverTime}>
+      {(feed) => <LogView label="orders · all containers" feed={feed} />}
+    </Session>
+  </Stage>
+);
+
 const makeMany = () => made(20_000);
 
 /** 20,000 lines: the list mounts the rows in view and a few more, whatever the log holds. */

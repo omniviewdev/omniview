@@ -79,3 +79,21 @@ it('names a day whose midnight does not exist where that day begins', () => {
     ['Mar 10', 95],
   ]);
 });
+
+it('has steps of seconds, and says them, where the axis is a fine one', () => {
+  const start = Date.UTC(2026, 2, 6, 10, 0, 58);
+  const fine = (span: number) =>
+    timeTicks(start, start + span, 'UTC', true).map(({ text }) => text);
+  expect(fine(5000)).toEqual([
+    '10:00:58',
+    '10:00:59',
+    '10:01:00',
+    '10:01:01',
+    '10:01:02',
+    '10:01:03',
+  ]);
+  expect(fine(60_000)).toEqual(['10:01:00', '10:01:15', '10:01:30', '10:01:45']);
+  // A long axis is the one it was, and one that is not fine never has seconds.
+  expect(fine(20 * 60_000)).toEqual(['10:05', '10:10', '10:15', '10:20']);
+  expect(timeTicks(start, start + 5000, 'UTC').map(({ text }) => text)).toEqual(['10:01']);
+});

@@ -9,7 +9,7 @@ import styles from './slotTip.module.css';
 export function useSlots(
   name: string,
   slots: number,
-  pitch: number,
+  pitch: number | undefined,
   text: SlotText,
   select: ((slot: number) => void) | undefined,
 ) {

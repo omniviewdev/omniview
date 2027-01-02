@@ -25,9 +25,12 @@ import type { SourceChips, SourceChipsProps } from '../SourceChips';
 import { SourceTagsContext } from '../SourceChips/tags';
 import { FindBar } from './FindBar';
 import { LevelFilter, levelItem, LevelMenu, levelWord } from './LevelFilter';
+import { CountStrip } from './CountStrip';
+import { LineDetails } from './LineDetails';
 import { LogList } from './LogList';
 import { bindLogViewControls, type LogViewControls } from './LogViewControls';
 import { StatusStrip } from './StatusStrip';
+import { useLineCounts } from './useLineCounts';
 import { useThrottled } from './useThrottled';
 import styles from './LogView.module.css';
 
@@ -140,11 +143,15 @@ export type LogViewProps = {
    * The list wraps long lines (LOGS-MS D11): a line takes the rows its characters make at the width of the message cell, instead of scrolling sideways. Default false: every line is one row of the density's height, as the mock's list is, and nothing
    * of what follows is made. Wrapped, the rows are not one height: a line's rows are its characters over the columns of the message cell (the text is monospace and breaks anywhere) and are computed; only a line with a character that is not one
    * cell wide (a tab, a wide or a combining character) is measured by the DOM, once, when it first mounts. A line shows at most 50 rows, and a longer one ends with "Show more", a control that expands that one line ("Show less" cuts it again; the
-   * expansion is kept while the line is in the buffer). The control is reached through the list and is not a Tab stop of its own: Enter on the active line presses it, and so does a click. The content is kept under the height the engines can
+   * expansion is kept while the line is in the buffer). The control is reached through the list and is not a Tab stop of its own: Space on the active line presses it, and so does a click. The content is kept under the height the engines can
    * scroll, 16,000,000 px: when the rows would pass it, a line that is cut shows fewer than 50 rows, and the strip's note says how many ("Long lines show 43 rows: the log is too tall for more") unless the host's `statusNote` is there. A reader at the end
    * stays at the end when the width changes; a reader who scrolled back keeps the line they are looking at, and how far into it, when the width, the density or the sources shown change and when the head goes. Changing it keeps the lines the view holds.
    */
   readonly wrap?: boolean | undefined;
+  /**
+   * How many lines were written when, as bars over the lines: a feed that can count its lines has them (`LogFeed.countLines`), from the first line with a time on. Default true.
+   */
+  readonly histogram?: boolean | undefined;
   /**
    * The last lines of a log as a part of another page: as high as its lines, up to this many rows, with no find bar, level filter or status strip. `defaultQuery`, `readOptions`, `sources` and `statusNote` are not used.
    * Absent: the whole view, as high as its place.
@@ -192,6 +199,7 @@ export function LogView({
   excerpt,
   noticeAction,
   oneRow,
+  histogram = true,
   ...rest
 }: LogViewProps) {
   const whole = excerpt === undefined;
@@ -248,6 +256,7 @@ export function LogView({
     [snapshot.sourceTags, snapshot.sourceWords],
   );
   const status = useSyncExternalStore(feed.subscribe, feed.getSnapshot);
+  const counts = useLineCounts({ feed, model, hidden: hiddenSources, on: whole && histogram });
   // The list is a polite live region and a screen reader says every change of its words: how far the first screen is changes with each source that catches up, so it is said at most once a second, and the last of them.
   const opening = useThrottled(snapshot.opening, OPENING_SAID_MS);
   // The strip's note of the rows a long line shows is one too: a log that grows while it is too tall lowers the cap a row at a time, and the words that say it come once, and change at most once a second.
@@ -303,9 +312,28 @@ export function LogView({
     }
   }, [model, level]);
 
+  const closeDetails = () => {
+    model.closeDetails();
+    // What had the focus in the details goes with them, and the list's keys go on from the line.
+    listRef.current?.focus({ preventScroll: true });
+  };
+
   const onRootKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // An excerpt has no find bar: the chord is the page's.
     if (!whole) {
+      return;
+    }
+
+    // From the list and from the details. The find field's own Escape leaves the field.
+    if (
+      event.key === 'Escape' &&
+      snapshot.details !== undefined &&
+      event.target instanceof Element &&
+      event.target.closest('[data-ov-part="log-details"], [data-ov-part="log-list"]') !== null
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDetails();
       return;
     }
 
@@ -374,6 +402,59 @@ export function LogView({
       </div>
     );
 
+  const lines = (
+    <div className={styles.main}>
+      <LogList
+        model={model}
+        snapshot={snapshot}
+        label={label}
+        listRef={listRef}
+        timestamps={timestamps}
+        timeColumn={whole || snapshot.timed}
+        levelColumn={whole || snapshot.leveled}
+        grows={!whole}
+        details={whole}
+      />
+      {empty === undefined ? null : (
+        <div className={styles.overlay}>
+          {failureIsBody ? (
+            <div className={styles.failure} data-ov-body="true">
+              {failure}
+            </div>
+          ) : (
+            <div className={styles.empty} role="status">
+              {empty.text}
+              {empty.clear ? (
+                <Button
+                  size="compact"
+                  onClick={() => {
+                    chooseLevel(0);
+                    // The button goes with the filter that put it there: the focus it held goes to the list, whose keys work on the lines that come back.
+                    listRef.current?.focus();
+                  }}
+                >
+                  Clear filters
+                </Button>
+              ) : null}
+              {noticeAction !== undefined && empty.text === emptyNotice ? (
+                <Button size="compact" onClick={noticeAction.onSelect}>
+                  {noticeAction.label}
+                </Button>
+              ) : null}
+              {empty.choose === true && onSourcesChange !== undefined ? (
+                <Button size="compact" onClick={onSourcesChange}>
+                  Choose sources
+                </Button>
+              ) : null}
+            </div>
+          )}
+        </div>
+      )}
+      {failed !== undefined && !failureIsBody ? (
+        <div className={styles.failure}>{failure}</div>
+      ) : null}
+    </div>
+  );
   const gone: readonly MenuItem[] = levelGone
     ? [
         ...(searchGone
@@ -482,77 +563,58 @@ export function LogView({
           {oneRow?.end === undefined ? null : <div className={styles.end}>{oneRow.end(gone)}</div>}
         </div>
       ) : null}
-      <div className={styles.main}>
-        <LogList
-          model={model}
-          snapshot={snapshot}
-          label={label}
-          listRef={listRef}
-          timestamps={timestamps}
-          timeColumn={whole || snapshot.timed}
-          levelColumn={whole || snapshot.leveled}
-          grows={!whole}
-        />
-        {empty === undefined ? null : (
-          <div className={styles.overlay}>
-            {failureIsBody ? (
-              <div className={styles.failure} data-ov-body="true">
-                {failure}
-              </div>
-            ) : (
-              <div className={styles.empty} role="status">
-                {empty.text}
-                {empty.clear ? (
-                  <Button
-                    size="compact"
-                    onClick={() => {
-                      chooseLevel(0);
-                      // The button goes with the filter that put it there: the focus it held goes to the list, whose keys work on the lines that come back.
-                      listRef.current?.focus();
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                ) : null}
-                {noticeAction !== undefined && empty.text === emptyNotice ? (
-                  <Button size="compact" onClick={noticeAction.onSelect}>
-                    {noticeAction.label}
-                  </Button>
-                ) : null}
-                {empty.choose === true && onSourcesChange !== undefined ? (
-                  <Button size="compact" onClick={onSourcesChange}>
-                    Choose sources
-                  </Button>
-                ) : null}
-              </div>
-            )}
-          </div>
-        )}
-        {failed !== undefined && !failureIsBody ? (
-          <div className={styles.failure}>{failure}</div>
-        ) : null}
-      </div>
       {whole ? (
-        <StatusStrip
-          model={model}
-          state={status.state}
-          paused={status.paused}
-          hostNote={statusNote}
-          wrapNote={wrapNote}
-          sources={status.sources}
-          following={snapshot.following}
-          seat={oneRow?.status}
-          onResume={() => {
-            feed.resume();
-            // The button goes with the pause: the focus it held goes to the list, as it does for Jump to latest.
-            listRef.current?.focus();
-          }}
-          onJumpToLatest={() => {
-            model.jumpToLatest();
-            listRef.current?.focus();
-          }}
-        />
-      ) : null}
+        <>
+          {counts === undefined || counts.steps.length === 0 ? null : (
+            <CountStrip
+              counts={counts}
+              minRank={snapshot.minRank}
+              timestamps={timestamps}
+              at={snapshot.at}
+              oldest={snapshot.oldest}
+              onGo={(us) => {
+                model.goTo(us);
+              }}
+            />
+          )}
+          <div className={styles.body}>
+            <div className={styles.split}>
+              <div className={styles.content}>
+                {lines}
+                <StatusStrip
+                  model={model}
+                  state={status.state}
+                  paused={status.paused}
+                  hostNote={statusNote}
+                  wrapNote={wrapNote}
+                  sources={status.sources}
+                  following={snapshot.following}
+                  seat={oneRow?.status}
+                  onResume={() => {
+                    feed.resume();
+                    // The button goes with the pause: the focus it held goes to the list, as it does for Jump to latest.
+                    listRef.current?.focus();
+                  }}
+                  onJumpToLatest={() => {
+                    model.jumpToLatest();
+                    listRef.current?.focus();
+                  }}
+                />
+              </div>
+              {snapshot.details === undefined ? null : (
+                <LineDetails
+                  feed={feed}
+                  line={snapshot.details}
+                  timestamps={timestamps}
+                  onClose={closeDetails}
+                />
+              )}
+            </div>
+          </div>
+        </>
+      ) : (
+        lines
+      )}
     </div>
   );
 }

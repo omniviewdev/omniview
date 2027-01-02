@@ -388,6 +388,14 @@ export class LogSources {
     return this.known.get(id)?.tag;
   }
 
+  /** The full name and the values of a source the view has heard of, as the feed last gave them. */
+  infoOf(id: string): SourceInfo | undefined {
+    const known = this.known.get(id);
+    return known === undefined
+      ? undefined
+      : { label: known.label, labels: known.labels ?? NO_VALUES };
+  }
+
   /**
    * What the view knows of each source it has heard of, by id, as it is now: the full name and the values the feed last gave it. For a file that says the source of each of its rows: worked out once for all of them, and the
    * same objects the sources hold, which are replaced and never changed, so a snapshot of it stays what it was.
