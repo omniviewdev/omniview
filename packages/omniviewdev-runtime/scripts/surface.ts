@@ -899,7 +899,7 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
       'LogSessionSnapshot.endMessage',
     ],
     // The number of the pull request that lands it.
-    pr: 1,
+    pr: 2804,
     reason:
       'The owner said on 1 January 2027: "I want all the old paths gone so it\'s all using the proper signals sdk". `openSignalLogs` is the one way to a log. The other names are types used only by openLogSession, and a member that nothing else sets.',
     revision: 71,

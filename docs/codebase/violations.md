@@ -38,7 +38,7 @@ S3 is in work now. The order:
 | D1 | The same store `subscribe` body written again | None left of 181 identical and 26 near copies. About 80 sites do more than add and remove, and stay | `addListener` in the `listen.ts` of each package; `layout/hand-written-listener` in oxlint reports the usual form, not every variant | closed |
 | D2 | The same function under different names in different Go packages (`cutBytes`, `cutText`, `cut`, `clip`) | 87 groups across packages, 173 in all, 2,135 lines (bodies of 7 lines or more; 93, 178 and 2,274 at the baseline with the same script). Some are coincidence | `dupl` is on but misses short bodies; review when a package is touched | open |
 | D3 | Same as D2, in TypeScript | 101 groups across files, 240 copies, 1,473 lines (112, 287 and 1,678 before the seven groups of #2669, with the same script; the baseline was taken another way). What is left is mostly one line long or coincidence | As D2 | open |
-| D4 | Capability controllers copied from each other (`exec`, `logs`, `logsv2`, `metric`, `networker`, `settings`) | `dispenseProvider` 7 times, `startOp` and `finishOp` 3 times | One generic dispense and one span helper | open |
+| D4 | Capability controllers copied from each other (`exec`, `metric`, `networker`, `settings`; `logs` and `logsv2` are gone) | `dispenseProvider` 5 times, `startOp` twice | One generic dispense and one span helper | open |
 
 ## Dead weight
 
@@ -48,7 +48,7 @@ S3 is in work now. The order:
 | X2 | Go code that only tests reach, outside test-support packages | About 300 candidates, not triaged | As X1, without `-test` | open |
 | X3 | npm dependencies that nothing uses | None left (#2534) | `knip` in `pnpm lint` | closed |
 | X4 | TypeScript exports that nothing imports | 145 values, 211 types (some are deliberate `index.ts` surface) | `knip` | open |
-| X5 | Names that describe history: `ui-next`, `logsv2`, `feature-ui-next` | n/a | Rename once, last | open |
+| X5 | Names that describe history: `ui-next`, `feature-ui-next` | n/a | Rename once, last | open |
 | X7 | The old window's shared-package path (`omniviewExternals` and 34 shim files, 13,110 lines) | The shims read `window.__OMNIVIEW_SHARED__`, which nothing here sets. The managed development server lives in the same function and is in use | The shims are deleted (#2512); no reference is left outside `docs` | closed |
 | X6 | Finished work logs kept as documentation | 712 files in `docs/ui-next/status`, 8 in `plans/`; `pkg/` holds only a README | Status files are deleted when their row closes | open |
 

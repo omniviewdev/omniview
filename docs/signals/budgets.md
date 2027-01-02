@@ -10,6 +10,10 @@ them is recorded yet.
 **Every number on this page is a local approximation, 2-CPU container on Apple arm64, to be re-recorded on the CI runner
 class.** Where the page cannot give a number it says so and why. Nothing here was guessed.
 
+**Logs v2 left the host on Jan 1, 2027**, and with it the package `backend/pkg/plugin/logsv2`, its rows, the script that
+compared the two and the rule of the nightly gate for them. What is said of them here is a record. The last comparison,
+with times, is in [the budgets of the log engine](../logengine/budgets.md).
+
 ## How the numbers were taken
 
 | | |
@@ -59,18 +63,8 @@ S0 adds **no row to `scripts/ci/action-benchmarks.sh`**. The nightly paired run 
 the change that adds its benchmark. The plugin-sdk rows cannot be listed at all until a plugin-sdk release that carries
 them is the one the host's `go.mod` pins. The rows are ready to paste in "Rows for the nightly run" below.
 
-What S0 did add to the gate is inert until then: `scripts/ci/action-budgets.mjs` holds logs rows (the `logsv2` package,
-the plugin-sdk `pkg/v2/logs` package and the telemetry tool's logs operation) to **no regression at all**: a logs row
-fails when its candidate median is slower and the five samples are slower than the baseline's at p < 0.05 (exact
-two-sided Mann-Whitney test, the test benchstat applies), whatever the size of the change. Every other row fails when
-its median is more than 10% up and each of its five samples is slower than each of the baseline's; one that is more than
-10% up at p < 0.05 with samples that overlap passes with a warning on the run. Because the five-and-five test at
-p < 0.05 gives a false alarm on about one run in sixty for each logs row when the code under test differs, and about
-sixty logs rows are listed, expect a spurious failure on most nights in which a logs package changed. Whether to keep
-p < 0.05 for the logs rows, to require the failure on two nights, or to take the gate's rows from the quiet ones, is for
-Joshua [open question].
-
-Rows the nightly run cannot take, run by hand with `scripts/signals/logs-compare.sh` (see "Hand-run rows").
+A row fails when its median is more than 10% up and each of its five samples is slower than each of the baseline's; one
+that is more than 10% up at p < 0.05 with samples that overlap passes with a warning on the run.
 
 ## The logs comparison suite
 
@@ -89,7 +83,7 @@ nightly run"); "H" is hand-run. Tables of every measured row follow this one.
 | Stalled window | host `BenchmarkStalledWindow` | H | window takes and acknowledges nothing: the host keeps 256 unacknowledged payloads and drops the rest, about 275,100 of 300,000 lines, with 0.39 MiB of heap and the longest send blocked 25 ms |
 | Stalled host | SDK `BenchmarkStalledHost` | H | the SDK holds 4.0 MiB of flow budget per session (3.998 at 20 sources, 3.991 at 100) and the reader has read 3.9 / 8.9 MiB from 20 / 100 sources; heap 6.8 / 13.1 MiB |
 | Idle cost | SDK `BenchmarkIdle`, host `BenchmarkIdleSessions` | H | SDK, 100 idle sessions: 22 goroutines per session at 20 sources and 102 at 100 (one per source plus two), about 70 KB of heap per source, 0 timers, 0.008 to 0.011% CPU. Host: 1 goroutine and 1.3 KB of heap per session, 0 timers |
-| Runtime ingest | none | n/a | **Not built**: the runtime's `openLogSession` ingest needs the browser bench runner, which S0 could not stand up in the container. A bench for it would join `bench/render`. |
+| Runtime ingest | none | n/a | **Not built**: the runtime's log session ingest needs the browser bench runner, which S0 could not stand up in the container. A bench for it would join `bench/render`. |
 | Kit | none | n/a | **Not re-measured**: the kit's rows are the hand-run `bench/log` matrix, recorded in `docs/ui-next/baseline/2026-11-19-log.md` on other hardware. |
 | Long lines | the 4 KB and 1 MiB shapes of every row above | N | for example host to window, one window: 4,170 B/line at 4 KB, 1,049,000 B at 1 MiB; 1.46 ms per 1 MiB line |
 | Hidden / background window | none | n/a | **Not built**: needs a browser. |
@@ -502,17 +496,8 @@ logs v2's shape in the SDK.
 
 ### Recording these rows
 
-In the container of "How the numbers were taken", under the benchmark lock, with the module cache holding the modules
-(both commands stay offline) and `benchstat` on `PATH`:
-
-```bash
-OUT=/path/to/results scripts/signals/logs-compare.sh sdk-signals
-```
-
-It runs both sides of every family at the pinned SDK, five samples each, fails when an expected row is missing, and
-writes each side's output and `benchstat.txt` (the compared families only) to a new directory under `OUT`. Keep them
-with the commit that records the numbers. `sdk-signals --list` prints the rows and runs no benchmark. The rows of the
-first table are run with:
+In the container of "How the numbers were taken", under the benchmark lock, with the module cache holding the modules (the
+commands stay offline):
 
 ```bash
 export GOWORK=off GOTOOLCHAIN=local GOPROXY=off GONOPROXY=none GOSUMDB=off GOFLAGS=-mod=readonly GOMAXPROCS=2
@@ -527,9 +512,8 @@ go test -count=1 "$sdk/pkg/signals/signalstest/minimal" # five times; the median
 ## Host delivery (S4)
 
 The signals path of the host, from the provider's send to the window, beside logs v2. The rows of logs v2 are in
-`backend/pkg/plugin/logsv2`, those of signals in `backend/pkg/signals/desktop` under the same names, and
-`scripts/signals/logs-compare.sh host-signals` runs both sides in one run, signals with its payloads inline and fetched
-(`SIGNALS_TRANSPORT=fetch`).
+`backend/pkg/plugin/logsv2`, those of signals in `backend/pkg/signals/desktop` under the same names, with the payloads
+inline and fetched (`SIGNALS_TRANSPORT=fetch`).
 
 **No time was recorded.** The machine was under load (load average 80 to 130) when the rows were written. Counts,
 bytes and allocations do not depend on it and are below: 2-CPU container `ci2-linux-arm64:latest` on Apple arm64,
@@ -601,7 +585,7 @@ is found to cost too much.
 Each row is **Not recorded: the machine was under load.** Run each in the container of "How the numbers were taken", one
 at a time, on a quiet machine, with `GOWORK=off GOTOOLCHAIN=local GOMAXPROCS=2` and, for the fetch transport,
 `SIGNALS_TRANSPORT=fetch` in the environment. `H` stands for `go test ./backend/pkg/signals/desktop -run '^$' -cpu 2 -benchmem`
-and `L` for `go test ./backend/pkg/plugin/logsv2 -run '^$' -cpu 2 -benchmem`; a row that compares runs both.
+and `L` for the same of `backend/pkg/plugin/logsv2`, which is at `3e476b6d3` and before; a row that compares runs both.
 
 | Row | Budget | Command |
 |-----|--------|---------|
@@ -614,12 +598,6 @@ and `L` for `go test ./backend/pkg/plugin/logsv2 -run '^$' -cpu 2 -benchmem`; a 
 | End to end at 1k, 10k, 50k lines/s, 1 and 20 sources | no dropped payload; no worse than logs v2 | `H -bench '^BenchmarkEndToEnd$' -benchtime 1x` (and `L`) |
 | One line every 500 ms | p95 at most 100 ms | `H -bench '^BenchmarkLowRate$' -benchtime 1x` (and `L`) |
 | Longest wait of the plugin at a stalled window | plugin never blocked | `H -bench '^BenchmarkStalledWindow' -benchtime 1x` (and `L`) |
-
-The whole comparison, with `benchstat` over the frame, window and throughput rows:
-
-```bash
-OUT=/path/to/results scripts/signals/logs-compare.sh host-signals
-```
 
 The plan's S4 line "throughput meets today's baseline" is **not met**: only a recorded row meets it. A row where signals
 is slower at p < 0.05 is to be named when the times are recorded.
@@ -705,19 +683,17 @@ These need Chromium or the real Wails window, and **were not run in S0**.
   join a nightly. `bench/render` also records no baseline and has no threshold (its README: numbers are recorded to spot
   large regressions), so a render row cannot fail the nightly today.
 - Playwright traces (window taking in a payload, table scroll, hidden window) and the Wails-harness rows are hand-run:
-  `scripts/signals/logs-compare.sh browser` runs the render bench; the logs matrix is `bench/log` (see its README).
+  the logs matrix is `bench/log` (see its README).
 - The existing record of the kit's logs rows is `docs/ui-next/baseline/2026-11-19-log.md`, measured on other hardware
   and not repeated here.
 
 ## Hand-run rows
 
-`scripts/signals/logs-compare.sh go` runs the end-to-end, low-rate, stalled-window, idle and window-table rows of the
-host and, with `SDK_ROOT` set to a plugin-sdk checkout, the idle, stalled-host, shared-output, churn and resume rows of
-the SDK. Run it inside a container limited with `--cpus 2` and hold the machine's benchmark lock around it. It does
-not run in CI.
+The end-to-end, low-rate, stalled-window and idle rows of the host run whole sessions for seconds each:
 
-`scripts/signals/logs-compare.sh sdk-signals` runs the SDK rows of logs v2 beside the port's (see
-[Recording these rows](#recording-these-rows)).
+```bash
+GOWORK=off GOTOOLCHAIN=local GOMAXPROCS=2 go test ./backend/pkg/signals/desktop -run '^$' -bench '^Benchmark(EndToEnd|LowRate|StalledWindow|StalledWindowEvents|IdleSessions)$' -benchtime 1x -benchmem -cpu 2 -timeout 20m
+```
 
 The hub's recurring poll and full-cache rows use `-benchtime=1x -count=5`. Run these separately from the query
 rows, under the same lock and CPU limit:
@@ -740,31 +716,6 @@ BenchmarkTelemetryTool/metrics/points=1000
 BenchmarkTelemetryTool/metrics/points=9999
 BenchmarkTelemetryTool/logs/lines=200
 BenchmarkTelemetryTool/logs/lines=5000
-
-bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/plugin/logsv2 <<'CASES'
-BenchmarkWindowAppend/plain-120B
-BenchmarkWindowAppend/json-167B
-BenchmarkWindowAppend/escapes-120B
-BenchmarkWindowAppend/4KB
-BenchmarkWindowAppend/1MiB
-BenchmarkHostToWindow/windows=1/plain-120B
-BenchmarkHostToWindow/windows=1/json-167B
-BenchmarkHostToWindow/windows=1/escapes-120B
-BenchmarkHostToWindow/windows=1/4KB
-BenchmarkHostToWindow/windows=1/1MiB
-BenchmarkHostToWindow/windows=3/plain-120B
-BenchmarkHostToWindow/windows=3/json-167B
-BenchmarkHostToWindow/windows=3/escapes-120B
-BenchmarkHostToWindow/windows=3/4KB
-BenchmarkHostToWindow/windows=3/1MiB
-BenchmarkThroughput/plain-120B
-BenchmarkThroughput/json-167B
-BenchmarkThroughput/escapes-120B
-BenchmarkThroughput/4KB
-BenchmarkThroughput/1MiB
-BenchmarkHeadlessRead/tail=200
-BenchmarkHeadlessRead/tail=5000
-CASES
 
 bench_package "$host" "$baseline_host" github.com/omniviewdev/omniview backend/pkg/plugin/metric <<'CASES'
 BenchmarkLegacyQuery/points=1/controller
@@ -839,48 +790,9 @@ CASES
 
 The proto rows of the two 3-decimal series are left out: proto stores a number as 8 bytes, so they differ from the full-precision rows in nothing but noise. The rows with a spread over 15% in the run above (`FrameProto/series-10000-grid/marshal`, `FrameProto/events-10000/unmarshal`, `FrameWindowJSON/series-10000-grid/decode`, `FrameWindowJSON/series-10000-irregular/encode`, `FrameWindowJSON/series-10000-irregular/decode`, `FrameWindowJSON/events-10000/encode`) are the first candidates for false alarms.
 
-After a plugin-sdk release that carries `pkg/v2/logs` and `pkg/v1/metric` benchmarks is the version the host pins:
+After a plugin-sdk release that carries `pkg/v1/metric` benchmarks is the version the host pins:
 
 ```bash
-bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/v2/logs <<'CASES'
-BenchmarkFollow/sources=1/read=1-line
-BenchmarkFollow/sources=1/read=100-line
-BenchmarkFollow/sources=20/read=1-line
-BenchmarkFollow/sources=20/read=100-line
-BenchmarkFollow/sources=100/read=1-line
-BenchmarkFollow/sources=100/read=100-line
-BenchmarkScanLines/plain-120B
-BenchmarkScanLines/json-167B
-BenchmarkScanLines/escapes-120B
-BenchmarkScanLines/4KB
-BenchmarkScanLines/1MiB
-BenchmarkSplitTimestamp/utc
-BenchmarkSplitTimestamp/micros
-BenchmarkSplitTimestamp/nanos
-BenchmarkSplitTimestamp/offset
-BenchmarkSplitTimestamp/none
-BenchmarkWire/convert/plain-120B
-BenchmarkWire/convert/json-167B
-BenchmarkWire/convert/escapes-120B
-BenchmarkWire/convert/4KB
-BenchmarkWire/convert/1MiB
-BenchmarkWire/marshal/plain-120B
-BenchmarkWire/marshal/json-167B
-BenchmarkWire/marshal/escapes-120B
-BenchmarkWire/marshal/4KB
-BenchmarkWire/marshal/1MiB
-BenchmarkWire/unmarshal/plain-120B
-BenchmarkWire/unmarshal/json-167B
-BenchmarkWire/unmarshal/escapes-120B
-BenchmarkWire/unmarshal/4KB
-BenchmarkWire/unmarshal/1MiB
-BenchmarkWire/convert-back/plain-120B
-BenchmarkWire/convert-back/json-167B
-BenchmarkWire/convert-back/escapes-120B
-BenchmarkWire/convert-back/4KB
-BenchmarkWire/convert-back/1MiB
-CASES
-
 bench_package "$sdk" "$baseline_sdk" github.com/omniviewdev/plugin-sdk pkg/v1/metric <<'CASES'
 BenchmarkSeriesProto/marshal/legacy-aligned-labels=0
 BenchmarkSeriesProto/unmarshal/legacy-aligned-labels=0
@@ -895,11 +807,8 @@ BenchmarkSeriesProto/unmarshal/finite-milli
 CASES
 ```
 
-The `pkg/v1/metric` rows are the plan's proto-size baseline, not logs rows; they are held to +10% only. The logs rows
-of the telemetry tool (`BenchmarkTelemetryTool/logs/...`) and the two logs packages are held to no regression.
-Rows whose spread above is over 30% on this machine are the first to produce false alarms; `BenchmarkThroughput`,
-which depends on goroutine scheduling, is the least stable of the host's logs rows, and is the first to leave the list
-if the gate proves too noisy.
+The `pkg/v1/metric` rows are the plan's proto-size baseline. Rows whose spread above is over 30% on this machine are the
+first to produce false alarms.
 
 The rows of S2, after the host pins a release that carries them (v0.60.0 does). The port's `BenchmarkFollow` is left
 out: lines delivered before its timer starts count toward its operations.
