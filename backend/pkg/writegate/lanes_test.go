@@ -18,8 +18,6 @@ const (
 	gated = "takes a pass"
 	// behind is a function that only hands the call on to, or is only called by, one that is gated.
 	behind = "is behind a gated call"
-	// logs is a session that reads: the contract of a log session has no way to write.
-	logs = "opens a log session, which only reads"
 )
 
 // sends are the methods by which a plugin is asked to change a system, or to open a session in which a person can. A call of one is allowed only from the functions named here. A new caller of one
@@ -41,18 +39,9 @@ var sends = map[string]map[string]string{
 	"CreateSession": {
 		"backend/pkg/plugin/exec/resource_shell.go createProviderSession": gated,
 		"backend/pkg/plugin/exec/adapter_v1.go CreateSession":             behind,
-		"backend/pkg/plugin/logs/adapter_v1.go CreateSession":             logs,
-		"backend/pkg/plugin/logs/controller.go createSessionWithContext":  logs,
-		"backend/pkg/plugin/logs/service_wrapper.go CreateSession":        logs,
-		"backend/pkg/plugin/logsv2/controller.go createSession":           logs,
-		"backend/pkg/plugin/logsv2/headless.go ReadResourceLogs":          logs,
-		"backend/pkg/plugin/logsv2/service_wrapper.go CreateSession":      logs,
 	},
 	"CreateResourceSession": {
-		"backend/pkg/plugin/exec/adapter_v1.go CreateSession":         behind,
-		"backend/pkg/plugin/logs/adapter_v1.go CreateResourceSession": logs,
-		"backend/pkg/plugin/logs/adapter_v1.go CreateSession":         logs,
-		"backend/pkg/plugin/logs/headless.go ReadResourceLogs":        logs,
+		"backend/pkg/plugin/exec/adapter_v1.go CreateSession": behind,
 	},
 	"PlanNativeCommand": {
 		"backend/pkg/plugin/exec/native_session.go planNativeCommand": gated,
@@ -81,15 +70,6 @@ var passes = map[string][]string{
 		"backend/pkg/plugin/connshare.Resources.ResolveSchema",
 		"backend/pkg/plugin/exec.Provider.GetSession",
 		"backend/pkg/plugin/exec.Provider.GetSupportedResources",
-		"backend/pkg/plugin/logs.Provider.GetSession",
-		"backend/pkg/plugin/logs.Provider.GetSupportedResources",
-		"backend/pkg/plugin/logs.Provider.ListSessions",
-		"backend/pkg/plugin/logs.Provider.UpdateSessionOptions",
-		"backend/pkg/plugin/logsv2.Controller.GetSession",
-		"backend/pkg/plugin/logsv2.Controller.ListFacetValues",
-		"backend/pkg/plugin/logsv2.Controller.ListSessions",
-		"backend/pkg/plugin/logsv2.Controller.ListSources",
-		"backend/pkg/plugin/logsv2.Controller.UpdateSelection",
 		"backend/pkg/plugin/metric.Controller.GetResourceMetricsCatalog",
 		"backend/pkg/plugin/metric.Controller.Query",
 		"backend/pkg/plugin/metric.MetricConfigurationController.GetMetricOwnerCatalog",
@@ -160,10 +140,6 @@ var passes = map[string][]string{
 		"pkg/v1/lifecycle.Client.GetProfilingStatus",
 		"pkg/v1/lifecycle.Client.GetSensitiveLiterals",
 		"pkg/v1/lifecycle.Client.HealthCheck",
-		"pkg/v1/logs.Provider.GetSession",
-		"pkg/v1/logs.Provider.GetSupportedResources",
-		"pkg/v1/logs.Provider.ListSessions",
-		"pkg/v1/logs.Provider.UpdateSessionOptions",
 		"pkg/v1/metric.FiniteQueryProvider.GetResourceMetricsCatalog",
 		"pkg/v1/metric.FiniteQueryProvider.QueryResources",
 		"pkg/v1/metric.MetricDiscoveryProvider.DiscoverMetricLabels",
@@ -178,12 +154,6 @@ var passes = map[string][]string{
 		"pkg/v1/networker.PortForwardProvider.GetPortForwardSession",
 		"pkg/v1/networker.PortForwardProvider.GetSupportedPortForwardTargets",
 		"pkg/v1/networker.PortForwardProvider.ListPortForwardSessions",
-		"pkg/v2/logs.Provider.GetSession",
-		"pkg/v2/logs.Provider.GetSupportedResources",
-		"pkg/v2/logs.Provider.ListFacetValues",
-		"pkg/v2/logs.Provider.ListSessions",
-		"pkg/v2/logs.Provider.ListSources",
-		"pkg/v2/logs.Provider.UpdateSelection",
 	},
 	"it says what a write would do, and makes none": {
 		"backend/pkg/actions.preparedActionPreviewer.PreviewActionPrepared",
@@ -194,13 +164,10 @@ var passes = map[string][]string{
 	"it is of a session that passed the gate when it was opened": {
 		"backend/pkg/plugin/exec.Provider.AttachSession",
 		"backend/pkg/plugin/exec.Provider.Stream",
-		"backend/pkg/plugin/logs.Provider.Stream",
 		"pkg/v1/exec.Provider.AttachSession",
 		"pkg/v1/exec.Provider.DetachSession",
 		"pkg/v1/exec.Provider.ResizeSession",
 		"pkg/v1/exec.Provider.Stream",
-		"pkg/v1/logs.Provider.Stream",
-		"pkg/v2/logs.Provider.Stream",
 	},
 	"it ends something": {
 		"backend/pkg/plugin/networker.Provider.ClosePortForwardSession",
@@ -210,9 +177,7 @@ var passes = map[string][]string{
 		"pkg/signals.Session.Close",
 		"pkg/signals/plugin.Client.Close",
 		"pkg/v1/exec.Provider.CloseSession",
-		"pkg/v1/logs.Provider.CloseSession",
 		"pkg/v1/networker.PortForwardProvider.ClosePortForwardSession",
-		"pkg/v2/logs.Provider.CloseSession",
 	},
 	"it signs in to a connection and changes none": {
 		"backend/pkg/plugin/resource.Service.StartConnection",

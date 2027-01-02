@@ -448,31 +448,6 @@
             "outcome": {
               "$ref": "#/$defs/outcome"
             },
-            "plugin_id": {
-              "$ref": "#/$defs/plugin_id"
-            }
-          },
-          "type": "object"
-        },
-        "name": {
-          "const": "frontend.logs.session"
-        }
-      }
-    },
-    {
-      "properties": {
-        "attributes": {
-          "additionalProperties": false,
-          "properties": {
-            "error_class": {
-              "$ref": "#/$defs/error_class"
-            },
-            "operation": {
-              "$ref": "#/$defs/operation"
-            },
-            "outcome": {
-              "$ref": "#/$defs/outcome"
-            },
             "parse_failures": {
               "$ref": "#/$defs/parse_failures"
             },
@@ -842,7 +817,6 @@
         "frontend.event.anomaly",
         "frontend.exec.open",
         "frontend.interaction",
-        "frontend.logs.session",
         "frontend.metric_stream",
         "frontend.navigation",
         "frontend.plugin.activate",

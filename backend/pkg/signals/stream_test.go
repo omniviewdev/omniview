@@ -178,6 +178,29 @@ func endedBy(cause signals.EndCause) signals.SessionEvent {
 	return signals.SessionEvent{Kind: signals.SessionEnded, Cause: cause, Message: "the provider's words"}
 }
 
+func TestTheOpenLogsAreThoseOfWindowsThatHaveNotEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLive(t)
+		require.Empty(t, l.hub.OpenLogs())
+		closed, _, _ := l.open(t, window(), connection)
+		_, _, ended := l.open(t, window(), connection)
+		_, err := l.hub.Open(t.Context(), window(), liveLogs(connection), &recorder{})
+		require.NoError(t, err)
+		// Events, and a log that the host itself reads, are nobody's view.
+		events := liveLogs(connection)
+		events.Signal = eventsSignal
+		_, err = l.hub.Open(t.Context(), window(), events, &recorder{})
+		require.NoError(t, err)
+		_, err = l.hub.Open(t.Context(), invocation.NewScope(invocation.KindHost).Principal(), liveLogs(connection), &recorder{})
+		require.NoError(t, err)
+		require.Equal(t, []string{"a", "a", "a"}, l.hub.OpenLogs())
+
+		closed.Close()
+		require.NoError(t, report(t, ended, endedBy(signals.EndCompleted)))
+		require.Equal(t, []string{"a"}, l.hub.OpenLogs())
+	})
+}
+
 func TestALiveSessionPassesFramesAndReportsInOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := newLive(t)

@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
@@ -48,21 +47,6 @@ func TestCanonicalUtilityRequestsRetainScalarKinds(t *testing.T) {
 			t.Fatalf("scalar intent changed: %#v", values)
 		}
 	}
-	t.Run("logs", func(t *testing.T) {
-		request := logs.CreateSessionOptions{ResourceKey: "pods", ResourceID: "pod", ResourceData: body, Reference: reference, Route: route}
-		data, err := json.Marshal(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var decoded logs.CreateSessionOptions
-		if err := Decode(string(data), &decoded, "test", "connection"); err != nil {
-			t.Fatal(err)
-		}
-		assertBody(t, decoded.ResourceData)
-		if decoded.Reference == nil || decoded.Reference.Address.ID != "pod" || decoded.Route == nil || decoded.Route.Connection != "connection" {
-			t.Fatal("canonical routing missing")
-		}
-	})
 	t.Run("metrics", func(t *testing.T) {
 		request := metric.QueryRequest{ResourceKey: "pods", ResourceID: "pod", ResourceData: body, Reference: reference, Route: route}
 		data, err := json.Marshal(request)

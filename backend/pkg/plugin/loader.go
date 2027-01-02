@@ -1321,7 +1321,7 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 
 	// Detect capabilities via the backend.
 	var detectedCaps []capability.Capability
-	record.UndeclaredCapabilities = nil
+	record.UndeclaredCapabilities, record.UnservedCapabilities = nil, nil
 	if detector, ok := backend.(plugintypes.CapabilityDetector); ok {
 		capStrings, err := detector.DetectCapabilities()
 		if err != nil {
@@ -1336,12 +1336,16 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 		if err != nil {
 			return fmt.Errorf("detect plugin capabilities: %w", err)
 		}
-		var undeclared []capability.Capability
-		detectedCaps, undeclared = activeCapabilities(record.Metadata, reported)
-		record.UndeclaredCapabilities = undeclared
+		var undeclared, unserved []capability.Capability
+		detectedCaps, undeclared, unserved = activeCapabilities(record.Metadata, reported)
+		record.UndeclaredCapabilities, record.UnservedCapabilities = undeclared, unserved
 		if len(undeclared) != 0 {
 			pm.logger.Warnw(ctx, "plugin reports capabilities its manifest does not declare; they are not active",
 				"pluginID", pluginID, "capabilities", undeclared)
+		}
+		if len(unserved) != 0 {
+			pm.logger.Warnw(ctx, "plugin declares capabilities that this host does not serve; they are not active",
+				"pluginID", pluginID, "capabilities", unserved)
 		}
 	}
 
@@ -1401,19 +1405,23 @@ func (pm *pluginManager) startPlugin(record *plugintypes.PluginRecord, backend p
 // manifest declares it, so a reported settings is active. Credential has no controller: its own path binds it from
 // the manifest (declaresCredential), and it is listed here only when declared. What a process reports that the
 // manifest does not declare is returned apart, in the order reported; a name in it is on the host's list. A declared
-// capability that the host serves nothing for (plugintypes.HostServes) is in neither list: it is not active, and it is no mismatch.
-func activeCapabilities(meta config.PluginMeta, reported []capability.Capability) ([]capability.Capability, []capability.Capability) {
-	var active, undeclared []capability.Capability
+// capability that the host serves nothing for (plugintypes.HostServes) is the third list: it is not active, and it is no mismatch.
+func activeCapabilities(
+	meta config.PluginMeta, reported []capability.Capability,
+) ([]capability.Capability, []capability.Capability, []capability.Capability) {
+	var active, undeclared, unserved []capability.Capability
 	for _, c := range reported {
 		if c == capability.Settings || slices.Contains(meta.Capabilities, string(c)) {
 			if plugintypes.HostServes(c) {
 				active = append(active, c)
+			} else {
+				unserved = append(unserved, c)
 			}
 			continue
 		}
 		undeclared = append(undeclared, c)
 	}
-	return active, undeclared
+	return active, undeclared, unserved
 }
 
 // retiredToolsCapability is the capability of hosts up to v0.36 that this one does not have: a process that reports it was built for such a host.

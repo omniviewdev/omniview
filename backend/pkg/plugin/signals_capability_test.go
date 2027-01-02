@@ -82,7 +82,7 @@ func TestTheManagerGivesTheSignalsControllerTheCapabilityItServes(t *testing.T) 
 	require.NoError(t, err)
 	signals := &trackingController{}
 
-	manager := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, nil, nil, signals, nil, nil, nil, nil, nil, catalog)
+	manager := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, signals, nil, nil, nil, nil, nil, catalog)
 
 	pm, ok := manager.(*pluginManager)
 	require.True(t, ok)
@@ -192,7 +192,7 @@ func signalsManager(t *testing.T) (*pluginManager, *signalsprovider.Controller) 
 	catalog, err := NewCatalog(nil)
 	require.NoError(t, err)
 	controller := signalsprovider.NewController(testLogger(t))
-	pm, ok := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, nil, nil, controller,
+	pm, ok := NewManager(testLogger(t), roots.RootDir(), roots.Plugins(), nil, nil, nil, nil, nil, controller,
 		nil, nil, nil, nil, nil, catalog).(*pluginManager)
 	require.True(t, ok)
 	ctx, cancel := context.WithCancel(t.Context())

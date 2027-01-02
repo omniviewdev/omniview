@@ -6,7 +6,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
-	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	networkersdk "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
@@ -26,7 +25,7 @@ const (
 // onlyRunning is that of EndsWith: a restart is a quit, and asks of the same terminals.
 func ActiveWorkLister(
 	execController exec.Controller,
-	logsController pluginlogs.Controller,
+	logs interface{ OpenLogs() []string },
 	networkerController networker.Controller,
 	activityService *activity.Service,
 	endings *actions.Endings,
@@ -35,7 +34,7 @@ func ActiveWorkLister(
 	return func() []ActiveWork {
 		work := []ActiveWork{}
 		work = append(work, activeTerminals(execController, onlyRunning)...)
-		work = append(work, activeLogStreams(logsController)...)
+		work = append(work, activeLogStreams(logs.OpenLogs())...)
 		work = append(work, activePortForwards(networkerController)...)
 		return append(work, activeTasks(activityService, endings)...)
 	}
@@ -57,14 +56,10 @@ func activeTerminals(controller interface{ RunningTerminals() []terminal.Named }
 	return work
 }
 
-func activeLogStreams(controller pluginlogs.Controller) []ActiveWork {
-	sessions, err := controller.ListSessions()
-	if err != nil {
-		return unconfirmedWork("log streams", err)
-	}
-	work := make([]ActiveWork, 0, len(sessions))
-	for _, session := range sessions {
-		work = append(work, ActiveWork{Kind: activeWorkLogStream, Description: "Log stream: " + session.ResourceID})
+func activeLogStreams(open []string) []ActiveWork {
+	work := make([]ActiveWork, 0, len(open))
+	for _, name := range open {
+		work = append(work, ActiveWork{Kind: activeWorkLogStream, Description: "Log stream: " + name, id: ""})
 	}
 	return work
 }

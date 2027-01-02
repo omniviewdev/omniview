@@ -441,7 +441,7 @@ test('runtime hook spans are mapped onto the contract; the host plugin id wins o
     false,
   );
   current = undefined;
-  adapt('frontend.logs.session', { outcome: 'canceled', plugin_id: 'x' }, 1, 2, false);
+  adapt('frontend.exec.open', { outcome: 'canceled', plugin_id: 'x' }, 1, 2, false);
   assert.deepEqual(rec.spans[0].attrs, {
     'omniview.frontend.operation': 'get',
     [ATTR.OUTCOME]: 'error',

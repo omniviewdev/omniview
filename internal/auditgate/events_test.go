@@ -41,10 +41,6 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"activity/observation-error",
 		"core/networker/portforward/created",
 		// Logs are allowed by decision: the remote browser can read them.
-		"core/logs/lines/session-1",
-		"core/logs/event/session-1",
-		"core/logs2/lines/session-1",
-		"core/logs2/event/session-1",
 		"signals/00000000-0000-4000-8000-000000000001",
 		"core/metrics/data/sub-1",
 		"core/metrics/error/sub-1",
@@ -235,10 +231,10 @@ func TestFilterEventMessageClassifiesOnTheEnvelopeName(t *testing.T) {
 
 func TestClassifyEvent(t *testing.T) {
 	policy := defaultPolicy(t)
-	decision, rule, matched := policy.ClassifyEvent("core/logs/lines/s")
+	decision, rule, matched := policy.ClassifyEvent("signals/s")
 	require.Equal(t, Allow, decision)
 	require.True(t, matched)
-	require.Equal(t, EventRule{Match: MatchPrefix, Name: "core/logs/", Decision: Allow, Reason: rule.Reason}, rule)
+	require.Equal(t, EventRule{Match: MatchPrefix, Name: "signals/", Decision: Allow, Reason: rule.Reason}, rule)
 
 	decision, rule, matched = policy.ClassifyEvent("nothing/matches")
 	require.Equal(t, Deny, decision)
@@ -281,7 +277,7 @@ func FuzzFilterEventMessage(f *testing.F) {
 		`{"name":"plugin/state_change","Name":"mcp/status"}`,
 		`{"Name":"plugin/state_change"}`,
 		`{"name":"plugin/state_change","data":1,"sender":"main"}`,
-		`{"data":[1,2],"name":"core/logs/lines/s"}`,
+		`{"data":[1,2],"name":"signals/s"}`,
 		`{"name":"action/stream/a","data":"x"}`,
 		`{"name":"a\u0000b"}`,
 		`{}`,

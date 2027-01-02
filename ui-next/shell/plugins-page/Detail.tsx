@@ -45,7 +45,11 @@ import {
 } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { SHARED_REGISTRY_ID } from '../registryDirectory';
-import { RUNNING, undeclaredCapabilitiesSentence } from './core/words';
+import {
+  RUNNING,
+  undeclaredCapabilitiesSentence,
+  unservedCapabilitiesSentence,
+} from './core/words';
 import styles from './Detail.module.css';
 import { Changelog } from './Changelog';
 import { DetailsCard } from './DetailsCard';
@@ -574,6 +578,11 @@ function DetailPane({
             {health.plugin.undeclaredCapabilities.length === 0 ? null : (
               <Text data-pl-part="undeclared-capabilities">
                 {undeclaredCapabilitiesSentence(health.plugin.undeclaredCapabilities)}
+              </Text>
+            )}
+            {health.plugin.unservedCapabilities.length === 0 ? null : (
+              <Text data-pl-part="unserved-capabilities">
+                {unservedCapabilitiesSentence(health.plugin.unservedCapabilities)}
               </Text>
             )}
             {development === undefined || !health.plugin.devMode ? null : (

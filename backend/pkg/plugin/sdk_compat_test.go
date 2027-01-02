@@ -4,6 +4,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ import (
 
 // What the host does with what a plugin built on another release of the SDK brings: the manifests of the published
 // plugins, the manifest keys the SDK retired, the capability of the tools lane that the SDK deleted, and the capabilities
-// the host knows and serves nothing for yet.
+// the host knows and serves nothing for.
 
 // firstPartyArchive is the archive of a published plugin: its real manifest, with addition appended, a binary, a UI entry
 // and a stand-in for each file the manifest names (a visual pack of one rule, an icon). Only the manifest is the published one.
@@ -78,7 +79,7 @@ func reporting(pm *pluginManager, reported []capability.Capability) {
 }
 
 // The published plugins, built on SDK v0.58.0, install through the archive path and run on this host with every
-// capability their manifest declares and their process reports. A manifest that an SDK up to v0.58.0 wrote back carries
+// capability their manifest declares, their process reports and this host serves. A manifest that an SDK up to v0.58.0 wrote back carries
 // the retired keys empty (`dependencies: []`, `components: {resource: []}`): it loads all the same.
 func TestPublishedPluginsInstallAndRunOnThisHost(t *testing.T) {
 	// The published manifests in testdata/firstparty, each copied unchanged with the commit it came from.
@@ -99,7 +100,8 @@ func TestPublishedPluginsInstallAndRunOnThisHost(t *testing.T) {
 				info, err := pm.GetPlugin(meta.ID)
 				require.NoError(t, err)
 				require.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
-				assert.ElementsMatch(t, reported, info.Capabilities, "every capability the manifest declares and the process reports is active")
+				served := slices.DeleteFunc(slices.Clone(reported), func(c capability.Capability) bool { return !plugintypes.HostServes(c) })
+				assert.ElementsMatch(t, served, info.Capabilities, "every capability the manifest declares and the process reports is active")
 				assert.Empty(t, info.UndeclaredCapabilities)
 			})
 		}
@@ -201,15 +203,21 @@ func TestAProcessThatAnnouncesToolsFailsItsStart(t *testing.T) {
 	assert.Empty(t, resources.startCalls, "no controller starts for a plugin that is refused")
 }
 
-// A capability the host knows and serves nothing for yet (`agent`, whose content AC7 reads) fails no start, starts no
-// controller, and is not listed as active: the plugin runs with the rest.
+// A capability the host knows and serves nothing for (`agent`, whose content AC7 reads, and the two log contracts that
+// signals replaced) fails no start, starts no controller, and is not listed as active: the plugin runs with the rest, and
+// the window names it.
 func TestAKnownCapabilityThatTheHostDoesNotServeIsNeitherAFailureNorActive(t *testing.T) {
-	record, spies := startedWith(t, []string{"resource", "agent"}, []string{"resource", "agent"})
+	for _, unserved := range []capability.Capability{capability.Agent, capability.Log, capability.LogV2} {
+		t.Run(unserved.String(), func(t *testing.T) {
+			record, spies := startedWith(t, []string{"resource", unserved.String()}, []string{"resource", unserved.String()})
 
-	assert.Equal(t, []capability.Capability{capability.Resource}, record.Capabilities, "only what the host serves is active")
-	assert.Empty(t, record.UndeclaredCapabilities, "it is declared: the window has no mismatch to name")
-	assert.Equal(t, 1, capabilityStartsOf(spies, capability.Resource))
-	assert.Zero(t, capabilityStartsOf(spies, capability.Agent), "nothing is served for it")
+			assert.Equal(t, []capability.Capability{capability.Resource}, record.Capabilities, "only what the host serves is active")
+			assert.Empty(t, record.UndeclaredCapabilities, "it is declared: the window has no mismatch to name")
+			assert.Equal(t, []capability.Capability{unserved}, record.ToInfo().UnservedCapabilities)
+			assert.Equal(t, 1, capabilityStartsOf(spies, capability.Resource))
+			assert.Zero(t, capabilityStartsOf(spies, unserved), "nothing is served for it")
+		})
+	}
 }
 
 // The host ignores agent content until it reads it (AC7): a plugin that ships only agent guidance installs through the

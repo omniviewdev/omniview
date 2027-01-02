@@ -9,11 +9,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
-	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	"github.com/omniviewdev/omniview/internal/appstate"
-	logssdk "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	networkersdk "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 )
 
@@ -25,9 +23,9 @@ type runningShells struct {
 
 func (s *runningShells) RunningTerminals() []terminal.Named { return s.running }
 
-type noLogStreams struct{ pluginlogs.Controller }
+type openLogs []string
 
-func (noLogStreams) ListSessions() ([]*logssdk.LogSession, error) { return nil, nil }
+func (o openLogs) OpenLogs() []string { return o }
 
 type noForwards struct{ networker.Controller }
 
@@ -35,15 +33,15 @@ func (noForwards) RunningPortForwardSessions() ([]*networkersdk.PortForwardSessi
 	return nil, nil
 }
 
-// A restart names every running terminal before it ends it. One that was opened in the place of a listed one was named to nobody, so the yes
+// A restart names every running terminal and open log before it ends it. One that was opened in the place of a listed one was named to nobody, so the yes
 // does not cover it, though there are no more of them than before.
-func TestARestartNamesTheRunningTerminalsAndAsksAgainForAnotherOne(t *testing.T) {
+func TestARestartNamesTheRunningTerminalsAndOpenLogsAndAsksAgainForAnotherTerminal(t *testing.T) {
 	operations, err := activity.NewService(appstate.NewTestService(t).RootDir(), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, operations.Shutdown()) })
 	s, _, _ := newCachedTestService(t)
 	shells := &runningShells{Controller: nil, running: []terminal.Named{{ID: "a", Name: "zsh"}}}
-	s.listActiveWork = ActiveWorkLister(shells, noLogStreams{Controller: nil}, noForwards{Controller: nil}, operations,
+	s.listActiveWork = ActiveWorkLister(shells, openLogs{"web-1"}, noForwards{Controller: nil}, operations,
 		actions.NewEndings(actions.New(nil, nil), nil), false)
 	s.restartApp = func(context.Context) error { require.Fail(t, "the app restarted"); return nil }
 
@@ -51,7 +49,7 @@ func TestARestartNamesTheRunningTerminalsAndAsksAgainForAnotherOne(t *testing.T)
 	for _, work := range s.ActiveWork() {
 		named = append(named, work.Description)
 	}
-	require.Equal(t, []string{"Terminal: zsh"}, named)
+	require.Equal(t, []string{"Terminal: zsh", "Log stream: web-1"}, named)
 
 	shells.running = []terminal.Named{{ID: "b", Name: "zsh"}}
 	require.ErrorIs(t, s.Restart(true), errActiveWorkBlocksRestart)
@@ -71,7 +69,7 @@ func TestARestartAsksOfAShellAtItsPromptOnlyWhereAQuitDoes(t *testing.T) {
 		false: {"Terminal: zsh", "Terminal: zsh (running top)"},
 	} {
 		var named []string
-		for _, work := range ActiveWorkLister(shells, noLogStreams{Controller: nil}, noForwards{Controller: nil}, operations,
+		for _, work := range ActiveWorkLister(shells, openLogs(nil), noForwards{Controller: nil}, operations,
 			actions.NewEndings(actions.New(nil, nil), nil), onlyRunning)() {
 			named = append(named, work.Description)
 		}

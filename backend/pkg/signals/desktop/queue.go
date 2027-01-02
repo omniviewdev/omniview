@@ -11,7 +11,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// The bounds of what a queue holds for a window that does not keep up. They are those of logs v2 where it has one. Every bound on bytes counts the JSON that is sent, or more.
+// The bounds of what a queue holds for a window that does not keep up. Every bound on bytes counts the JSON that is sent, or more.
 const (
 	// batchRows and batchBytes are what a payload of lines may reach before it goes without waiting, and flushAfter is the longest that a line waits for company.
 	batchRows  = 100

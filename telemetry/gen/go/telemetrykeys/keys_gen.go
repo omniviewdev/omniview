@@ -1070,7 +1070,6 @@ const (
 	SpanFrontendEventAnomaly                                         = "frontend.event.anomaly"
 	SpanFrontendExecOpen                                             = "frontend.exec.open"
 	SpanFrontendInteraction                                          = "frontend.interaction"
-	SpanFrontendLogsSession                                          = "frontend.logs.session"
 	SpanFrontendMetricStream                                         = "frontend.metric_stream"
 	SpanFrontendNavigation                                           = "frontend.navigation"
 	SpanFrontendPluginActivate                                       = "frontend.plugin.activate"
@@ -1119,34 +1118,6 @@ const (
 	SpanKubernetesConnectionRequest                                  = "kubernetes.connection.request"
 	SpanKubernetesConnectionResponse                                 = "kubernetes.connection.response"
 	SpanKubernetesConnectionRetry                                    = "kubernetes.connection.retry"
-	SpanLogsCloseSession                                             = "logs.close_session"
-	SpanLogsCreateSession                                            = "logs.create_session"
-	SpanLogsGetSession                                               = "logs.get_session"
-	SpanLogsGetSupportedResources                                    = "logs.get_supported_resources"
-	SpanLogsHasPlugin                                                = "logs.has_plugin"
-	SpanLogsListPlugins                                              = "logs.list_plugins"
-	SpanLogsListSessions                                             = "logs.list_sessions"
-	SpanLogsOnPluginDestroy                                          = "logs.on_plugin_destroy"
-	SpanLogsOnPluginInit                                             = "logs.on_plugin_init"
-	SpanLogsOnPluginStart                                            = "logs.on_plugin_start"
-	SpanLogsOnPluginStop                                             = "logs.on_plugin_stop"
-	SpanLogsReadResourceLogs                                         = "logs.read_resource_logs"
-	SpanLogsSendCommand                                              = "logs.send_command"
-	SpanLogsStreamOpen                                               = "logs.stream_open"
-	SpanLogsUpdateSessionOptions                                     = "logs.update_session_options"
-	SpanLogsV2CloseSession                                           = "logs.v2.close_session"
-	SpanLogsV2CreateSession                                          = "logs.v2.create_session"
-	SpanLogsV2GetSession                                             = "logs.v2.get_session"
-	SpanLogsV2ListFacetValues                                        = "logs.v2.list_facet_values"
-	SpanLogsV2ListSessions                                           = "logs.v2.list_sessions"
-	SpanLogsV2ListSources                                            = "logs.v2.list_sources"
-	SpanLogsV2OnPluginDestroy                                        = "logs.v2.on_plugin_destroy"
-	SpanLogsV2OnPluginInit                                           = "logs.v2.on_plugin_init"
-	SpanLogsV2OnPluginStart                                          = "logs.v2.on_plugin_start"
-	SpanLogsV2OnPluginStop                                           = "logs.v2.on_plugin_stop"
-	SpanLogsV2ReadResourceLogs                                       = "logs.v2.read_resource_logs"
-	SpanLogsV2RetireWindow                                           = "logs.v2.retire_window"
-	SpanLogsV2UpdateSelection                                        = "logs.v2.update_selection"
 	SpanMcpRelayCompletionComplete                                   = "mcp.relay.completion.complete"
 	SpanMcpRelayInitialize                                           = "mcp.relay.initialize"
 	SpanMcpRelayLoggingSetLevel                                      = "mcp.relay.logging.set_level"
@@ -1267,21 +1238,6 @@ const (
 	SpanSdkLifecycleV1PluginLifecycleGetInfo                         = "omniview.sdk.lifecycle.v1.plugin_lifecycle.get_info"
 	SpanSdkLifecycleV1PluginLifecycleGetProfilingStatus              = "omniview.sdk.lifecycle.v1.plugin_lifecycle.get_profiling_status"
 	SpanSdkLifecycleV1PluginLifecycleHealthCheck                     = "omniview.sdk.lifecycle.v1.plugin_lifecycle.health_check"
-	SpanSdkLogsV1LogPluginCloseSession                               = "omniview.sdk.logs.v1.log_plugin.close_session"
-	SpanSdkLogsV1LogPluginCreateResourceSession                      = "omniview.sdk.logs.v1.log_plugin.create_resource_session"
-	SpanSdkLogsV1LogPluginCreateSession                              = "omniview.sdk.logs.v1.log_plugin.create_session"
-	SpanSdkLogsV1LogPluginGetSession                                 = "omniview.sdk.logs.v1.log_plugin.get_session"
-	SpanSdkLogsV1LogPluginGetSupportedResources                      = "omniview.sdk.logs.v1.log_plugin.get_supported_resources"
-	SpanSdkLogsV1LogPluginListSessions                               = "omniview.sdk.logs.v1.log_plugin.list_sessions"
-	SpanSdkLogsV1LogPluginUpdateSessionOptions                       = "omniview.sdk.logs.v1.log_plugin.update_session_options"
-	SpanSdkLogsV2LogPluginCloseSession                               = "omniview.sdk.logs.v2.log_plugin.close_session"
-	SpanSdkLogsV2LogPluginCreateSession                              = "omniview.sdk.logs.v2.log_plugin.create_session"
-	SpanSdkLogsV2LogPluginGetSession                                 = "omniview.sdk.logs.v2.log_plugin.get_session"
-	SpanSdkLogsV2LogPluginGetSupportedResources                      = "omniview.sdk.logs.v2.log_plugin.get_supported_resources"
-	SpanSdkLogsV2LogPluginListFacetValues                            = "omniview.sdk.logs.v2.log_plugin.list_facet_values"
-	SpanSdkLogsV2LogPluginListSessions                               = "omniview.sdk.logs.v2.log_plugin.list_sessions"
-	SpanSdkLogsV2LogPluginListSources                                = "omniview.sdk.logs.v2.log_plugin.list_sources"
-	SpanSdkLogsV2LogPluginUpdateSelection                            = "omniview.sdk.logs.v2.log_plugin.update_selection"
 	SpanSdkMetricV1MetricPluginGetFiniteCapabilities                 = "omniview.sdk.metric.v1.metric_plugin.get_finite_capabilities"
 	SpanSdkMetricV1MetricPluginGetMetricOwnerCatalog                 = "omniview.sdk.metric.v1.metric_plugin.get_metric_owner_catalog"
 	SpanSdkMetricV1MetricPluginGetResourceMetricsCatalog             = "omniview.sdk.metric.v1.metric_plugin.get_resource_metrics_catalog"
@@ -1485,7 +1441,6 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanFrontendEventAnomaly:                                         {AttrFamily, AttrKind},
 	SpanFrontendExecOpen:                                             {AttrErrorClassSnake, AttrMode, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanFrontendInteraction:                                          {},
-	SpanFrontendLogsSession:                                          {AttrErrorClassSnake, AttrOperation, AttrOutcomeLegacy, AttrPluginIDSnake},
 	SpanFrontendMetricStream:                                         {AttrErrorClassSnake, AttrOperation, AttrOutcomeLegacy, AttrParseFailures, AttrPluginIDSnake},
 	SpanFrontendNavigation:                                           {AttrErrorClassSnake, AttrOutcomeLegacy, AttrRouteCategory, AttrWindowKind},
 	SpanFrontendPluginActivate:                                       {AttrErrorClassSnake, AttrOutcomeLegacy, AttrPluginIDSnake},
@@ -1534,34 +1489,6 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanKubernetesConnectionRequest:                                  {},
 	SpanKubernetesConnectionResponse:                                 {},
 	SpanKubernetesConnectionRetry:                                    {},
-	SpanLogsCloseSession:                                             {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsCreateSession:                                            {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsGetSession:                                               {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsGetSupportedResources:                                    {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsHasPlugin:                                                {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsListPlugins:                                              {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
-	SpanLogsListSessions:                                             {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessions},
-	SpanLogsOnPluginDestroy:                                          {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsOnPluginInit:                                             {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsOnPluginStart:                                            {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsOnPluginStop:                                             {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsReadResourceLogs:                                         {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsSendCommand:                                              {AttrCommand, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsStreamOpen:                                               {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsUpdateSessionOptions:                                     {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsV2CloseSession:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsV2CreateSession:                                          {AttrErrorType, AttrErrorClassSnake, AttrConnectionPresent, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsV2GetSession:                                             {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsV2ListFacetValues:                                        {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsV2ListSessions:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsV2ListSources:                                            {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsV2OnPluginDestroy:                                        {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsV2OnPluginInit:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsV2OnPluginStart:                                          {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsV2OnPluginStop:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID},
-	SpanLogsV2ReadResourceLogs:                                       {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPluginIDSnake, AttrPyroscopeProfileID, AttrSessionID},
-	SpanLogsV2RetireWindow:                                           {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID},
-	SpanLogsV2UpdateSelection:                                        {AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrSessionID},
 	SpanMcpRelayCompletionComplete:                                   {AttrDurationMs, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrTool},
 	SpanMcpRelayInitialize:                                           {AttrDurationMs, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrTool},
 	SpanMcpRelayLoggingSetLevel:                                      {AttrDurationMs, AttrErrorType, AttrErrorClassSnake, AttrErrorGoType, AttrOutcome, AttrOutcomeLegacy, AttrPyroscopeProfileID, AttrTool},
@@ -1682,21 +1609,6 @@ var SpanAttributes = map[string][]attribute.Key{
 	SpanSdkLifecycleV1PluginLifecycleGetInfo:                         {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
 	SpanSdkLifecycleV1PluginLifecycleGetProfilingStatus:              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
 	SpanSdkLifecycleV1PluginLifecycleHealthCheck:                     {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV1LogPluginCloseSession:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV1LogPluginCreateResourceSession:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV1LogPluginCreateSession:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV1LogPluginGetSession:                                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV1LogPluginGetSupportedResources:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV1LogPluginListSessions:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV1LogPluginUpdateSessionOptions:                       {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV2LogPluginCloseSession:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV2LogPluginCreateSession:                              {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV2LogPluginGetSession:                                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV2LogPluginGetSupportedResources:                      {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV2LogPluginListFacetValues:                            {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV2LogPluginListSessions:                               {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV2LogPluginListSources:                                {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
-	SpanSdkLogsV2LogPluginUpdateSelection:                            {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
 	SpanSdkMetricV1MetricPluginGetFiniteCapabilities:                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
 	SpanSdkMetricV1MetricPluginGetMetricOwnerCatalog:                 {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},
 	SpanSdkMetricV1MetricPluginGetResourceMetricsCatalog:             {AttrRPCMethod, AttrRPCResponseStatusCode, AttrRPCSystemName, AttrServerAddress, AttrServerPort},

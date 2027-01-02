@@ -170,6 +170,7 @@ func (pm *pluginManager) StopDevPlugin(id string) error {
 	stopped.Backend = nil
 	stopped.Capabilities = nil
 	stopped.UndeclaredCapabilities = nil
+	stopped.UnservedCapabilities = nil
 	stopped.ProtocolVersion = 0
 	stopped.Phase = lifecycle.PhaseStopped
 	stopped.LastError = ""

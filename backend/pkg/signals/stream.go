@@ -3,6 +3,7 @@ package signals
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -92,7 +93,9 @@ type Live struct {
 	caller invocation.Principal
 	// origin is the connection of the subject and source the connection of the provider, which are the same for a native source. Both are asked about.
 	origin, source access.Key
-	sink           LiveSink
+	// log names what a session of logs is of, for [Hub.OpenLogs]. It is empty for one of events.
+	log  string
+	sink LiveSink
 	// cancel ends the context that the provider's Open was given, which is the context of the session.
 	cancel context.CancelCauseFunc
 	// admission belongs to whoever has the turn to deliver.
@@ -170,9 +173,15 @@ func (h *Hub) open(ctx context.Context, caller invocation.Principal, request Liv
 	ask.Connection, ask.Origin.Subject.Route.Connection = source.Connection, source.Connection
 	sessionCtx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	l := &Live{
-		hub: h, caller: caller, origin: origin, source: source, sink: sink, cancel: cancel, wake: make(chan struct{}),
+		hub: h, caller: caller, origin: origin, source: source, log: "", sink: sink, cancel: cancel, wake: make(chan struct{}),
 		admission: newStreamAdmission(chosen.desc, request.Origin.PluginID, origin, source),
 		session:   nil, openErr: nil, answered: false, cause: "", overtaken: "", opened: false, busy: false, owesEnd: false, unbind: nil, untold: nil,
+	}
+	if chosen.desc.Kind == signals.KindLogs {
+		l.log = origin.Connection
+		if reference := request.Origin.Subject.Reference; reference != nil {
+			l.log = reference.Address.ID
+		}
 	}
 	// Registered while the reader still is: a retirement since the source was chosen has aborted the reader, and one from here on finds the session.
 	if err = h.register(ctx, r, l); err != nil {
@@ -219,6 +228,20 @@ func (h *Hub) register(ctx context.Context, r *reader, l *Live) error {
 	h.liveWork.Add(1)
 	l.unbind = context.AfterFunc(ctx, l.abandon) // It runs in its own goroutine, which waits for the lock.
 	return nil
+}
+
+// OpenLogs names, for each log that a window has open and that has not ended, what it is the log of.
+func (h *Hub) OpenLogs() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var open []string
+	for l := range h.live {
+		if l.log != "" && l.opened && l.cause == "" && l.caller.Kind() == invocation.KindWindow {
+			open = append(open, l.log)
+		}
+	}
+	slices.Sort(open)
+	return open
 }
 
 // abandon ends a session whose holder's context ended. The holder is told nothing, as after Close, but an end that a delivery already owes the sink stays owed.

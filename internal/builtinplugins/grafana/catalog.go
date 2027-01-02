@@ -58,7 +58,7 @@ func CatalogEntry(openState func() (*os.Root, error)) plugin.CatalogEntry {
 				return backend != nil && backend.Healthy()
 			})
 			backend, err = plugintypes.ComposeNativeBackend(plugintypes.NativeProviders{
-				Resource: nil, Exec: nil, Logs: nil, Metric: nil, Signals: served.client, Networker: nil, Settings: nil,
+				Resource: nil, Exec: nil, Metric: nil, Signals: served.client, Networker: nil, Settings: nil,
 				Lifecycle: lifecycle, HealthCheck: nil, Shutdown: served.close,
 			})
 			if err != nil {

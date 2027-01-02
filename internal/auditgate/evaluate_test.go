@@ -16,7 +16,7 @@ const (
 	pluginPkg = "github.com/omniviewdev/omniview/backend/pkg/plugin"
 
 	fqnAllowed        = "github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.GetSharing"
-	fqnAllowedLogs    = pluginPkg + "/logs.ServiceWrapper.CreateSession"
+	fqnAllowedLogs    = "github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.Open"
 	fqnDeniedTerminal = pluginPkg + "/exec.ServiceWrapper.CreateTerminal"
 
 	noArgs = `"args":[]`

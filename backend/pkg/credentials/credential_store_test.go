@@ -527,7 +527,7 @@ func hostOver(t *testing.T, profile instance.Profile) (plugin.Manager, *appstate
 	service, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot), appstate.WithFlock(false))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = service.Close() })
-	manager := plugin.NewManager(logger, service.RootDir(), service.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	manager := plugin.NewManager(logger, service.RootDir(), service.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	manager.SetPluginStateReleaser(service.ReleasePluginRoots)
 	return manager, service, Wire(context.Background(), manager, profile.Descriptor, service.RootDir(), logger)
 }
@@ -646,7 +646,7 @@ func TestTheStartDoesNotAskAKeystoreAgainThatDidNotAnswerIt(t *testing.T) {
 	service, err := appstate.New(appstate.WithRoot(profile.Descriptor.StateRoot), appstate.WithFlock(false))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = service.Close() })
-	manager := plugin.NewManager(logger, service.RootDir(), service.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	manager := plugin.NewManager(logger, service.RootDir(), service.Plugins(), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	manager.SetPluginStateReleaser(service.ReleasePluginRoots)
 	plantRecords(t, profile.Descriptor, service.RootDir(), "flux")
 	selected, refused := credentialCustody(profile.Descriptor, service.RootDir())

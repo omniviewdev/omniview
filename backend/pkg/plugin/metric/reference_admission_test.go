@@ -9,14 +9,12 @@ import (
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	hostnetworker "github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
 	hostresource "github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	sdknetworker "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	"github.com/stretchr/testify/require"
@@ -30,12 +28,6 @@ func TestReferenceUtilitiesFailBeforeConnectionWorkWithoutAdmission(t *testing.T
 		operation string
 		run       func(hostresource.ReferenceAdmitter) error
 	}{
-		{"logs.CreateSession", func(admit hostresource.ReferenceAdmitter) error {
-			ctrl := hostlogs.NewController(logging.NewNop(), nil, nil)
-			ctrl.SetUIReferenceAdmitter(admit)
-			_, err := ctrl.CreateSession(context.Background(), "test", "connection", sdklogs.CreateSessionOptions{Reference: reference, Route: route})
-			return err
-		}},
 		{"networker.StartResourcePortForwardingSession", func(admit hostresource.ReferenceAdmitter) error {
 			ctrl := hostnetworker.NewController(logging.NewNop(), nil, nil)
 			ctrl.SetReferenceAdmitter(admit, func(context.Context) error { return nil })

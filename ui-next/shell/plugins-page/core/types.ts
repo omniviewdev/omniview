@@ -47,6 +47,8 @@ export type InventoryEntry = {
   readonly capabilities?: readonly string[] | null | undefined;
   /** The capabilities the running process reports and its manifest does not declare (`PluginInfo.undeclaredCapabilities`): names from the host's own list, which the host does not activate. Absent when there are none. */
   readonly undeclaredCapabilities?: readonly string[] | null | undefined;
+  /** The capabilities the plugin declares and its process reports, and the host serves nothing for (`PluginInfo.unservedCapabilities`). Absent when there are none. */
+  readonly unservedCapabilities?: readonly string[] | null | undefined;
   /** What each connection requirement gives (`PluginInfo.connectionAccess`), made by the host's grant. */
   readonly connectionAccess?:
     | ReadonlyArray<{
@@ -134,6 +136,8 @@ export type Installed = {
   readonly declarationsKnown: boolean;
   /** The capabilities the process reports and the manifest does not declare, which the host does not activate; empty for a plugin whose process and manifest agree. */
   readonly undeclaredCapabilities: readonly string[];
+  /** The capabilities it provides that the host serves nothing for. */
+  readonly unservedCapabilities: readonly string[];
   /** The rule the host says the plugin's id breaks, when it refused the plugin for its id: the host's sentence of the rule, bounded. The page words the refusal from it and offers no Retry. */
   readonly idRefusal?: string | undefined;
   /** Why the host refused it for another version of Omniview (`readIncompatibility`). */

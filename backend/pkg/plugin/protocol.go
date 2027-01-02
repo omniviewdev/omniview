@@ -18,11 +18,9 @@ import (
 	signalsplugin "github.com/omniviewdev/plugin-sdk/pkg/signals/plugin"
 	ep "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
-	lp "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	mp "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	np "github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	sp "github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
-	lpv2 "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
 // Which plugin protocols the host runs, and what it does with a plugin that speaks another (S4).
@@ -51,13 +49,9 @@ func capabilityClients() goplugin.PluginSet {
 		"resource":  new(resourceClientPlugin),
 		"exec":      &ep.Plugin{Plugin: nil, Impl: nil},
 		"networker": &np.Plugin{Plugin: nil, Impl: nil},
-		"log":       &lp.Plugin{Plugin: nil, Impl: nil},
 		"metric":    &mp.Plugin{Plugin: nil, Impl: nil},
 		"settings":  &sp.SettingsPlugin{Plugin: nil, Impl: nil},
 		"lifecycle": &lc.Plugin{Plugin: nil, Impl: nil},
-
-		// Contract v2 of the logs, logs for a set of sources, is a capability of its own with a controller of its own: a plugin serves it beside "log", or instead of it.
-		lpv2.PluginID: &lpv2.Plugin{NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil},
 
 		// Metrics, logs and events as frames. Dispensing the client sends the plugin nothing.
 		signalsplugin.PluginID: &signalsplugin.Plugin{NetRPCUnsupportedPlugin: goplugin.NetRPCUnsupportedPlugin{}, Impl: nil},

@@ -187,7 +187,8 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.shares === b.shares &&
     a.sharesTypes === b.sharesTypes &&
     sameWords(a.capabilities, b.capabilities) &&
-    sameWords(a.undeclaredCapabilities, b.undeclaredCapabilities)
+    sameWords(a.undeclaredCapabilities, b.undeclaredCapabilities) &&
+    sameWords(a.unservedCapabilities, b.unservedCapabilities)
   );
 }
 
@@ -747,6 +748,7 @@ function emptyInstalled(id: string): Installed {
     capabilities: [],
     declarationsKnown: false,
     undeclaredCapabilities: [],
+    unservedCapabilities: [],
     iconUrl: '',
     hasSettings: false,
     builtin: false,
