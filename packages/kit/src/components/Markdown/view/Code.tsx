@@ -1,6 +1,5 @@
 import { memo, startTransition, useEffect, useState, type ReactNode } from 'react';
-import hidden from '../../../shared/visuallyHidden.module.css';
-import { IconButton } from '../../IconButton';
+import { CopyButton } from '../../../shared/CopyButton';
 import type * as Highlighter from '../highlight/scan';
 import { MOST_IN_BLOCK, MOST_ON_LINE } from '../engine/limits';
 import { isEndless } from '../engine/text';
@@ -102,47 +101,6 @@ function Highlighted({ language, text }: { readonly language: string; readonly t
   );
 }
 
-type Copying = { readonly of: string; readonly state: 'copying' | 'copied' | 'failed' };
-
-function CopyCode({ text }: { readonly text: string }) {
-  const [last, setLast] = useState<Copying>();
-  // What was said about a copy is not true of other code.
-  const state = last?.of === text ? last.state : undefined;
-  const copy = async () => {
-    if (last?.state === 'copying') {
-      return;
-    }
-
-    setLast({ of: text, state: 'copying' });
-    try {
-      await navigator.clipboard.writeText(text);
-      setLast({ of: text, state: 'copied' });
-    } catch {
-      setLast({ of: text, state: 'failed' });
-    }
-  };
-
-  return (
-    <>
-      <span role="status" className={state === 'failed' ? undefined : hidden.root}>
-        {state === 'copied'
-          ? 'Code copied'
-          : state === 'failed'
-            ? 'Could not copy code. Select the code to copy it manually.'
-            : null}
-      </span>
-      <IconButton
-        icon={state === 'copied' ? 'check' : 'copy'}
-        label="Copy code"
-        variant="ghost"
-        size="row"
-        busy={state === 'copying'}
-        onClick={copy}
-      />
-    </>
-  );
-}
-
 export function CodeBlock({ code: { language, text } }: { readonly code: MarkdownCode }) {
   return (
     <div className={styles.codeBlock}>
@@ -156,7 +114,12 @@ export function CodeBlock({ code: { language, text } }: { readonly code: Markdow
         {language === '' || language.length > LONGEST_LANGUAGE ? null : (
           <span className={styles.language} data-ov-language={language} />
         )}
-        <CopyCode text={text} />
+        <CopyButton
+          text={text}
+          label="Copy code"
+          copied="Code copied"
+          failed="Could not copy code. Select the code to copy it manually."
+        />
       </div>
     </div>
   );
