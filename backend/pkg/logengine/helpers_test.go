@@ -118,10 +118,12 @@ func replayed(source string, ms int64) ln {
 
 // session makes the frames and the reports of one session, as the hub gives them to a log.
 type session struct {
-	t     testing.TB
-	log   *logengine.Log
-	clock *clock
-	seq   uint64
+	t testing.TB
+	// engine is that of a session that [open] made.
+	engine *logengine.Engine
+	log    *logengine.Log
+	clock  *clock
+	seq    uint64
 	// numbers are those of the sources in the session's table, and next the next one.
 	numbers map[string]uint32
 	next    uint32
@@ -134,7 +136,10 @@ func newSession(t testing.TB, log *logengine.Log, c *clock) *session {
 // open is the session of a log of an engine of its own.
 func open(t testing.TB) *session {
 	c := newClock()
-	return newSession(t, logengine.New(logengine.DefaultBudget, c.clock()).Open(), c)
+	engine := logengine.New(logengine.DefaultBudget, c.clock())
+	s := newSession(t, engine.Open(), c)
+	s.engine = engine
+	return s
 }
 
 // know gives the log the entries of sources that have no line yet.

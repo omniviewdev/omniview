@@ -34,7 +34,14 @@ type State struct {
 	Status Status
 	// Cause is why the session ended, and empty until it did.
 	Cause hub.EndCause
+	// Opening is how far the first lines are, and zero when they wait for no source.
+	Opening Opening
+	// Sources rises with every change to the sources: it is the largest [Source.Changed] that there ever was.
+	Sources uint64
 }
+
+// Opening says of the sources that the first lines of a log wait for how many there are, and how many of them have sent what they already held.
+type Opening struct{ Ready, Of int }
 
 // The places of the columns of a logs frame.
 const (
@@ -64,9 +71,9 @@ type Log struct {
 	byEntry  map[uint32]*source // By the number in the session's source table.
 	numbered uint32             // The number of the newest source.
 
-	// ordered is true once the log has had two sources: before that its lines wait for nothing.
-	ordered bool
-	order   order
+	// followed counts the sources that are more than known. Before there are two the lines wait for nothing.
+	followed int
+	order    order
 	// waits is true while the first lines wait for the sources that replay, and waitFrom is when the first of those was heard of.
 	waits    bool
 	waitFrom time.Time
@@ -82,9 +89,9 @@ var _ hub.LiveSink = (*Log)(nil)
 
 func newLog(e *Engine) *Log {
 	l := &Log{
-		engine: e, mu: sync.Mutex{}, refused: nil, state: State{Status: StatusStarting, Cause: ""}, shown: false, blocks: []*block{newBlock(1)}, sealed: 0, size: 0,
+		engine: e, mu: sync.Mutex{}, refused: nil, state: State{Status: StatusStarting, Cause: "", Opening: Opening{Ready: 0, Of: 0}, Sources: 0}, shown: false, blocks: []*block{newBlock(1)}, sealed: 0, size: 0,
 		sources: nil, byID: make(map[string]*source), byEntry: make(map[uint32]*source), numbered: 0,
-		ordered: false, order: newOrder(nil), waits: false, waitFrom: time.Time{}, timer: nil, wakes: time.Time{}, armed: 0, watchers: nil,
+		followed: 0, order: newOrder(nil), waits: false, waitFrom: time.Time{}, timer: nil, wakes: time.Time{}, armed: 0, watchers: nil,
 	}
 	l.order = newOrder(l.numberLocked)
 	return l
@@ -97,8 +104,12 @@ func (l *Log) Frame(frame signals.Frame) {
 		for i := range frame.Meta.Sources {
 			given := &frame.Meta.Sources[i]
 			s := l.sourceLocked(given.ID, given.Labels)
+			l.followLocked(s)
 			s.entries++
-			s.Retired = false
+			if s.Retired {
+				s.Retired = false
+				l.changedLocked(s)
+			}
 			l.byEntry[given.N] = s
 		}
 		for i := range lines {
@@ -120,9 +131,9 @@ func (l *Log) takeLocked(line *scanned, s *source, now time.Time) {
 		s.stated = true
 	}
 	if e.flags&FlagReplay != 0 {
-		s.Replay = ReplayRunning
+		l.replayLocked(s, ReplayRunning)
 	} else if !s.spoke && s.Replay == ReplayRunning {
-		s.Replay = ReplayUnknown
+		l.replayLocked(s, ReplayUnknown)
 	}
 	if !s.spoke {
 		s.spoke, s.late = true, l.begunLocked()
@@ -130,7 +141,7 @@ func (l *Log) takeLocked(line *scanned, s *source, now time.Time) {
 	if l.state.Status == StatusStarting {
 		l.state.Status = StatusStreaming
 	}
-	if l.ordered {
+	if l.orderedLocked() {
 		l.order.add(e, now)
 	} else {
 		l.numberLocked(e)
@@ -145,7 +156,7 @@ func (l *Log) Report(event signals.SessionEvent) {
 			l.hearLocked(event.Source)
 			l.forgetSourcesLocked()
 		case signals.SessionCaughtUp:
-			l.sourceLocked(event.SourceID, nil).Replay = ReplayOver
+			l.replayLocked(l.sourceLocked(event.SourceID, nil), ReplayOver)
 		case signals.SessionReady:
 			if l.state.Status == StatusStarting {
 				l.state.Status = StatusStreaming
@@ -165,10 +176,11 @@ func (l *Log) End(cause hub.EndCause) {
 		return
 	}
 	l.change(func(time.Time) {
-		l.state = State{Status: StatusEnded, Cause: cause}
+		l.state.Status, l.state.Cause = StatusEnded, cause
 		for _, s := range l.sources {
 			if s.State.HoldsSlot() {
 				s.State = signals.StateEnded
+				l.changedLocked(s)
 			}
 		}
 		l.order.flush()
@@ -190,7 +202,7 @@ func (l *Log) drop(why error, cause hub.EndCause) {
 	if errors.Is(l.refused, ErrClosed) {
 		return
 	}
-	l.refused, l.state = why, State{Status: StatusEnded, Cause: cause}
+	l.refused, l.state.Status, l.state.Cause, l.state.Opening = why, StatusEnded, cause, Opening{Ready: 0, Of: 0}
 	l.blocks, l.sealed, l.sources, l.byID, l.byEntry, l.order = nil, 0, nil, nil, nil, newOrder(nil)
 	l.engine.used.Add(-l.size)
 	l.size = 0
@@ -269,11 +281,15 @@ func (l *Log) change(do func(now time.Time)) {
 // as they come, the first screen would fill in above and below itself.
 func (l *Log) releaseLocked(now time.Time) {
 	waited := l.waits
-	l.waits = !l.begunLocked() && slices.ContainsFunc(l.sources, (*source).waitedFor)
+	l.state.Opening = l.openingLocked()
+	l.waits = l.state.Opening.Of > 0
 	if l.waits && l.waitFrom.IsZero() {
 		l.waitFrom = now
 	}
 	l.waits = l.waits && !l.order.full() && now.Sub(l.waitFrom) < longestWait
+	if !l.waits {
+		l.state.Opening = Opening{Ready: 0, Of: 0}
+	}
 	switch {
 	case l.waits:
 	case waited:
@@ -281,6 +297,26 @@ func (l *Log) releaseLocked(now time.Time) {
 	default:
 		l.order.release(now)
 	}
+}
+
+// openingLocked counts the sources that the first lines wait for, and those that they waited for before. It is zero once the log has a line, and when it waits for none.
+func (l *Log) openingLocked() Opening {
+	if l.begunLocked() || !l.orderedLocked() {
+		return Opening{Ready: 0, Of: 0}
+	}
+	waiting, of := 0, 0
+	for _, s := range l.sources {
+		if s.waitedFor() {
+			waiting, s.awaited = waiting+1, true
+		}
+		if s.awaited {
+			of++
+		}
+	}
+	if waiting == 0 {
+		return Opening{Ready: 0, Of: 0}
+	}
+	return Opening{Ready: of - waiting, Of: of}
 }
 
 // armLocked sets the timer for the next line whose turn comes though the session sends nothing. One that fires too early sets the next.
@@ -317,6 +353,9 @@ func (l *Log) wake(number uint64) {
 		}
 	})
 }
+
+// orderedLocked says whether the log has had two sources, whose lines are put in one order.
+func (l *Log) orderedLocked() bool { return l.followed > 1 }
 
 // begunLocked says whether the log has had a line.
 func (l *Log) begunLocked() bool { return l.blocks[len(l.blocks)-1].next() > 1 }

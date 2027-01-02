@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/logengine"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
+	"github.com/omniviewdev/plugin-sdk/pkg/text/scan"
 )
 
 const benchRows = 100
@@ -110,9 +111,7 @@ func BenchmarkRead(b *testing.B) {
 	b.Run("with spans", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			for _, line := range read(b, s.log.Read).Lines {
-				engine.Spans(line.Text)
-			}
+			engine.Spans(read(b, s.log.Read).Lines, func(*logengine.Line, []scan.Span, []scan.Style) {})
 		}
 	})
 }

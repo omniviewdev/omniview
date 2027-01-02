@@ -289,6 +289,34 @@ func TestTheFirstLinesWaitForEverySourceThatReplays(t *testing.T) {
 	assert.Len(t, s.shown(), 3, "what comes later waits for its place as usual")
 }
 
+func TestTheStateSaysHowManyOfTheSourcesThatTheFirstLinesWaitForAreReady(t *testing.T) {
+	s := open(t)
+	s.report("a", signals.StateStreaming)
+	assert.Zero(t, s.log.State().Opening, "the lines of one source wait for nothing")
+	s.report("b", signals.StateStreaming)
+	s.report("c", signals.StateConnecting)
+	assert.Equal(t, logengine.Opening{Ready: 0, Of: 3}, s.log.State().Opening)
+	s.caughtUp("a")
+	s.report("c", signals.StateFailed)
+	assert.Equal(t, logengine.Opening{Ready: 2, Of: 3}, s.log.State().Opening)
+	s.caughtUp("b")
+	assert.Zero(t, s.log.State().Opening)
+}
+
+func TestASourceThatIsOnlyKnownDelaysNoLine(t *testing.T) {
+	s := open(t)
+	s.report("a", signals.StateStreaming)
+	s.report("b", signals.StateAvailable)
+	s.send(at("a", 100))
+	assert.Equal(t, []string{"a@100"}, s.shown())
+	s.report("b", signals.StateStreaming)
+	s.caughtUp("b")
+	s.send(at("a", 200))
+	assert.Equal(t, []string{"a@100"}, s.shown(), "a second source is followed from now on")
+	s.clock.advance(logengine.HoldTime)
+	assert.Equal(t, []string{"a@100", "a@200"}, s.shown())
+}
+
 func TestTheFirstLinesWaitNoLongerThan3s(t *testing.T) {
 	s := open(t)
 	s.report("a", signals.StateStreaming)

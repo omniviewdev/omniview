@@ -1,8 +1,6 @@
 package logengine
 
 import (
-	"slices"
-
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	"github.com/omniviewdev/plugin-sdk/pkg/text/scan"
 )
@@ -77,12 +75,18 @@ func (e *Engine) scanFrame(frame *signals.Frame) []scanned {
 	return lines
 }
 
-// Spans returns the places of a line that stand out and the styles that they name, for a reader that draws it.
-func (e *Engine) Spans(text []byte) ([]scan.Span, []scan.Style) {
+// Spans reads lines again for a reader that draws them, and gives each of them in turn with the places that stand out and the styles that these name, which are its own only
+// until it returns. A marker has none.
+func (e *Engine) Spans(lines []Line, each func(line *Line, spans []scan.Span, styles []scan.Style)) {
 	s := e.scanner()
 	defer e.release(s)
-	s.Scan(text, &s.record)
-	return slices.Clone(s.record.Spans), slices.Clone(s.record.Styles)
+	for i := range lines {
+		s.record.Spans, s.record.Styles = s.record.Spans[:0], s.record.Styles[:0]
+		if lines[i].Flags&FlagJoined == 0 {
+			s.Scan(lines[i].Text, &s.record)
+		}
+		each(&lines[i], s.record.Spans, s.record.Styles)
+	}
 }
 
 // Detail is a line with what can be read from its text.

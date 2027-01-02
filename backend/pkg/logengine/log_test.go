@@ -146,13 +146,37 @@ func TestTheStateOfALog(t *testing.T) {
 	s.send(at("a", 100))
 	assert.Equal(t, logengine.StatusStreaming, s.log.State().Status)
 	s.log.End(hub.EndRestarted)
-	assert.Equal(t, logengine.State{Status: logengine.StatusEnded, Cause: hub.EndRestarted}, s.log.State())
+	assert.Equal(t, logengine.StatusEnded, s.log.State().Status)
+	assert.Equal(t, hub.EndRestarted, s.log.State().Cause)
 	assert.Equal(t, signals.StateEnded, s.sources()["a"].State)
 	assert.Equal(t, []string{"a@100"}, s.shown(), "the lines stay")
 
 	silent := open(t)
 	silent.log.Report(signals.SessionEvent{Kind: signals.SessionReady})
 	assert.Equal(t, logengine.StatusStreaming, silent.log.State().Status)
+}
+
+// A reader keeps the number that it read the sources at, and asks again for those that changed since.
+func TestTheNumberOfTheSourcesRisesWithEachChangeAndSaysWhichChanged(t *testing.T) {
+	s := open(t)
+	s.report("a", signals.StateStreaming)
+	s.report("b", signals.StateStreaming)
+	read := s.log.State().Sources
+	require.NotZero(t, read)
+
+	s.caughtUp("a")
+
+	assert.Greater(t, s.log.State().Sources, read)
+	assert.Greater(t, s.sources()["a"].Changed, read)
+	assert.LessOrEqual(t, s.sources()["b"].Changed, read)
+	read = s.log.State().Sources
+	s.caughtUp("a")
+	assert.Equal(t, read, s.log.State().Sources, "what was said before is no change")
+
+	s.know("a")
+	s.retire("a")
+	assert.NotContains(t, s.sources(), "a")
+	assert.Greater(t, s.log.State().Sources, read, "a source that is no longer listed is a change")
 }
 
 func TestALogThatIsClosedOrRevokedHoldsNothingAndRefusesEverything(t *testing.T) {
@@ -193,7 +217,8 @@ func TestALogThatIsClosedOrRevokedHoldsNothingAndRefusesEverything(t *testing.T)
 			require.ErrorIs(t, err, test.want)
 			_, err = s.log.Sources()
 			require.ErrorIs(t, err, test.want)
-			assert.Equal(t, logengine.State{Status: logengine.StatusEnded, Cause: test.cause}, s.log.State())
+			assert.Equal(t, logengine.StatusEnded, s.log.State().Status)
+			assert.Equal(t, test.cause, s.log.State().Cause)
 
 			// What was on its way comes to nothing.
 			s.send(at("a", 200))

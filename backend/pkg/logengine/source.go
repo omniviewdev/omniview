@@ -28,6 +28,8 @@ type Source struct {
 	Replay Replay
 	// Retired is a source that left the session. It is listed for as long as the log holds a line of it, and so is one in the state [signals.StateRemoved].
 	Retired bool
+	// Changed is the [State.Sources] that the last change to the source made.
+	Changed uint64
 }
 
 type source struct {
@@ -38,6 +40,10 @@ type source struct {
 	entries int
 	// spoke is true once the source has sent a line, and stated once it has sent one with a time of its own.
 	spoke, stated bool
+	// followed is a source that is in the session and not only in its catalog: a line named it, or it is reported as more than available.
+	followed bool
+	// awaited is a source that the first lines of the log waited for.
+	awaited bool
 	// newestLine is the number of its newest entry in the blocks.
 	newestLine uint64
 }
@@ -61,14 +67,34 @@ func (l *Log) sourceLocked(id string, labels []signals.Label) *source {
 	info.ID, info.Label, info.Labels, info.State, info.Selected = id, id, labels, signals.StateStreaming, true
 	l.numbered++
 	s := &source{
-		Source:  Source{SourceInfo: info, Number: l.numbered, Replay: ReplayUnknown, Retired: false},
+		Source:  Source{SourceInfo: info, Number: l.numbered, Replay: ReplayUnknown, Retired: false, Changed: 0},
 		queue:   queue{held: nil, newest: noKey, late: false, collecting: false, replay: 0, since: time.Time{}},
-		entries: 0, spoke: false, stated: false, newestLine: 0,
+		entries: 0, spoke: false, stated: false, followed: false, awaited: false, newestLine: 0,
 	}
+	l.changedLocked(s)
 	l.byID[id] = s
 	l.sources = append(l.sources, s)
-	l.ordered = l.ordered || len(l.sources) > 1
 	return s
+}
+
+func (l *Log) followLocked(s *source) {
+	if !s.followed {
+		s.followed = true
+		l.followed++
+	}
+}
+
+// changedLocked notes that a reader is to be told of the source again.
+func (l *Log) changedLocked(s *source) {
+	l.state.Sources++
+	s.Changed = l.state.Sources
+}
+
+func (l *Log) replayLocked(s *source, replay Replay) {
+	if s.Replay != replay {
+		s.Replay = replay
+		l.changedLocked(s)
+	}
 }
 
 // hearLocked takes what a report says of a source.
@@ -77,6 +103,10 @@ func (l *Log) hearLocked(info signals.SourceInfo) {
 	opening := info.State.HoldsSlot() && (s == nil || !s.State.HoldsSlot())
 	s = l.sourceLocked(info.ID, info.Labels)
 	s.SourceInfo, s.Retired = info, false
+	l.changedLocked(s)
+	if info.State != signals.StateAvailable {
+		l.followLocked(s)
+	}
 	// A source that opens may be about to send what it held, and is taken to until it says that it has caught up or its first line is none of that.
 	if opening && !s.spoke && s.Replay != ReplayOver {
 		s.Replay = ReplayRunning
@@ -90,6 +120,7 @@ func (l *Log) retireLocked(numbers []uint32) {
 			delete(l.byEntry, n)
 			s.entries--
 			s.Retired = s.entries == 0
+			l.changedLocked(s)
 		}
 	}
 }
@@ -102,6 +133,7 @@ func (l *Log) forgetSourcesLocked() {
 			return false
 		}
 		delete(l.byID, s.ID)
+		l.state.Sources++
 		return true
 	})
 }

@@ -137,23 +137,36 @@ func TestTheFieldsOfALineAreFoundHoweverManyNamesWereMet(t *testing.T) {
 	}
 }
 
-func TestTheSpansOfALine(t *testing.T) {
-	c := newClock()
-	engine := logengine.New(logengine.DefaultBudget, c.clock())
-	text := []byte("\x1b[31mred\x1b[0m GET https://example.com 200")
-	spans, styles := engine.Spans(text)
-	require.Len(t, styles, 1)
-	assert.Equal(t, scan.PaletteColor|1, styles[0].Text)
-	var urls []string
-	for _, each := range spans {
-		if each.Kind == scan.KindURL {
-			urls = append(urls, string(text[each.Start:each.End]))
+func TestTheSpansOfLines(t *testing.T) {
+	s := open(t)
+	colored := "\x1b[31mred\x1b[0m GET https://example.com 200"
+	s.send(at("a", 1))
+	s.send(ln{source: "b", ms: 2, text: colored, replay: true}) // It comes behind a marker.
+	s.caughtUp("b")
+	s.clock.advance(logengine.HoldTime)
+	page, err := s.log.Read(1, 10, 1000)
+	require.NoError(t, err)
+	require.Len(t, page.Lines, 3)
+
+	var read []string
+	s.engine.Spans(page.Lines, func(line *logengine.Line, spans []scan.Span, styles []scan.Style) {
+		said := []string{string(line.Text)}
+		if line.Flags&logengine.FlagJoined != 0 {
+			said[0] = "marker"
+			assert.Empty(t, spans)
 		}
-	}
-	assert.Equal(t, []string{"https://example.com"}, urls)
-	again, _ := engine.Spans([]byte("plain"))
-	assert.NotEqual(t, spans, again)
-	assert.NotEmpty(t, spans, "they are the caller's own")
+		for _, each := range spans {
+			if each.Kind == scan.KindURL {
+				said = append(said, string(line.Text[each.Start:each.End]))
+			}
+		}
+		if len(styles) > 0 {
+			assert.Equal(t, scan.PaletteColor|1, styles[0].Text)
+			said = append(said, "red")
+		}
+		read = append(read, strings.Join(said, " "))
+	})
+	assert.Equal(t, []string{"a@1", "marker", colored + " https://example.com red"}, read)
 }
 
 func TestAHistogramCountsTheLinesOfEachStepByTheirLevel(t *testing.T) {
