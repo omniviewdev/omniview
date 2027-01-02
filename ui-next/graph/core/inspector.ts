@@ -1,5 +1,6 @@
 import type { LinkedResource, VisualRef } from '@omniviewdev/kit';
 import {
+  calledOf,
   recordedOfVersion,
   versionAt,
   visualOf,
@@ -8,6 +9,7 @@ import {
   type Scene,
   type SceneEdge,
   type SceneNode,
+  type SceneMissing,
   type SceneStub,
 } from '@omniviewdev/runtime/api';
 import type {
@@ -119,7 +121,7 @@ function otherOf(node: SceneNode<GraphResource>): Other {
       : undefined;
   return {
     id: node.id,
-    name: address.id,
+    name: calledOf(node).name,
     type: address.type,
     state: node.state,
     visual: visualOf(node.resource),
@@ -167,6 +169,27 @@ export const linkedResourceOf = (
 export function inspectStub(scene: Scene<GraphResource>, id: string): StubInspector | undefined {
   const stub = scene.stubs.get(id);
   return stub === undefined ? undefined : { kind: 'stub', stub, visual: visualOfStub(scene, stub) };
+}
+
+/** What the inspector says of something that a resource leads to and the connection does not have: its name, its kind in the plugin's words, and that it is not found. */
+export type MissingInspector = {
+  readonly kind: 'missing';
+  readonly missing: SceneMissing;
+  readonly visual: VisualRef;
+};
+
+export function inspectMissing(
+  scene: Scene<GraphResource>,
+  id: string,
+): MissingInspector | undefined {
+  const missing = scene.missing.get(id);
+  return missing === undefined
+    ? undefined
+    : {
+        kind: 'missing',
+        missing,
+        visual: scene.nodes.find((node) => node.id === id)?.visual ?? { fallback: 'box' },
+      };
 }
 
 /** The node the canvas has selected, with the relationships it has in the scene. A node the scene does not hold is no selection. */

@@ -18,6 +18,8 @@ import type {
 /** The words in force for one graph. Counts come in as numbers so that a word can take its plural. */
 export type Words = {
   readonly tools: string;
+  /** The list of the tones of the lines, with what they mean. */
+  readonly lines: string;
   readonly layout: string;
   readonly layoutRings: string;
   /** The structured layout (`flow`): ranks, lanes and frames from a lens. */
@@ -153,6 +155,7 @@ export const WORDS: Omit<
   'more' | 'cycles' | 'listResource' | 'listConnections' | 'listSummary'
 > = {
   tools: 'Graph tools',
+  lines: 'Lines',
   layout: 'Layout',
   layoutRings: 'Rings',
   layoutStructure: 'Structure',

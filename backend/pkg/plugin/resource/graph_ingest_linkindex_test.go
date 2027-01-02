@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -91,7 +92,7 @@ func TestLinkIndexIsEmptyAndStopsReadingWhileHistoryIsOff(t *testing.T) {
 		assert.Empty(t, index.States(nil), "the switch forgets every cell before it returns")
 		index.Begin(old, "")
 		assert.Empty(t, index.States(nil), "an in-flight frame cannot repopulate the index")
-		assert.Equal(t, GraphRefreshNone, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+		assert.Equal(t, GraphRefreshNone, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
 		synctest.Wait()
 		assert.Empty(t, held.running())
 		assert.Empty(t, groupHits(index, groupA))
@@ -144,7 +145,7 @@ func TestPolledLinkIndexSweepsUnmentionedMemberScopesOnlyAfterAWholeList(t *test
 		}
 		refresh := func() {
 			rig.clock.move(links.RefreshInterval)
-			require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+			require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
 		}
 		list(resourcev2.EnumerationExhausted, groupA, groupB)
 		require.Len(t, groupHits(index, groupA), 1)
@@ -244,13 +245,187 @@ func TestPolledLinkFailuresBackOffUntilSuccess(t *testing.T) {
 	assert.Len(t, source.relist, 1)
 }
 
-func TestPolledLinkRefreshJoinsAcrossTheChannelHandOff(t *testing.T) {
+func TestARefreshOfSomeTypesListsThoseAndNoOther(t *testing.T) {
 	rig, _ := newLinksRig(t)
-	s := idleLinkSource(t, rig.ingest)
-	require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
-	<-s.relist
-	assert.Equal(t, GraphRefreshJoined, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
-	assert.Empty(t, s.relist, "a join does not schedule another list")
+	gadgets := idleLinkSource(t, rig.ingest)
+	typ := gadgets.typ
+	typ.typ = "widgets"
+	widgets := newIngestSource(gadgets.conn, typ, "", "r1", nil)
+	widgets.listing.Store(false)
+	gadgets.conn.sources[typ.typ] = widgets
+	widgets.followFeed()
+
+	assert.Equal(t, GraphRefreshNone, rig.ingest.RefreshLinks("p1", "conn-1", []string{"pods"}, false).Outcome, "no type of these is polled")
+	assert.Empty(t, gadgets.relist)
+	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", []string{"pods", "widgets"}, false).Outcome, "a request for nothing takes no interval")
+	assert.Empty(t, gadgets.relist)
+	assert.Len(t, widgets.relist, 1)
+
+	rig.clock.move(links.RefreshInterval)
+	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
+	assert.Len(t, gadgets.relist, 1, "a request that names no type is for all of them")
+}
+
+// idleKeyed adds to the connection of an idle source another polled source, which holds or refers to the keys given.
+func idleKeyed(source *ingestSource, name string, polled bool, fields ...link.KeyField) *ingestSource {
+	typ := source.typ
+	typ.typ, typ.polled, typ.keys.fields = name, polled, fields
+	added := newIngestSource(source.conn, typ, "", "r1", nil)
+	added.listing.Store(false)
+	source.conn.sources[name] = added
+	added.followFeed()
+	return added
+}
+
+// began takes the request that a source holds, as the list that answers it begins and ends.
+func began(t *testing.T, source *ingestSource) {
+	t.Helper()
+	require.Eventually(t, func() bool { return len(source.relist) == 1 }, 10*time.Second, time.Millisecond)
+	<-source.relist
+	source.listing.Store(false)
+}
+
+func TestARequestInsideTheIntervalIsKeptAndRunsOnceWhenItEnds(t *testing.T) {
+	rig, _ := newLinksRig(t)
+	gadgets := idleLinkSource(t, rig.ingest)
+	widgets := idleKeyed(gadgets, "widgets", true, gadgets.typ.keys.fields...)
+	others := idleKeyed(gadgets, "others", true, gadgets.typ.keys.fields...)
+	require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", []string{"gadgets"}, false).Outcome)
+	began(t, gadgets)
+	due := graphquery.Instant(graphhistory.InstantOf(rig.clock.Now().Add(links.RefreshInterval)))
+
+	rig.clock.move(10 * time.Second)
+	for _, types := range [][]string{{"widgets"}, {"gadgets", "widgets"}, {"widgets"}} {
+		kept := rig.ingest.RefreshLinks("p1", "conn-1", types, false)
+		assert.Equal(t, GraphRefreshScheduled, kept.Outcome)
+		assert.Equal(t, due, kept.RetryAt, "it runs when the interval ends")
+	}
+	assert.Equal(t, 1, rig.clock.waiting(), "the requests are one")
+	assert.Empty(t, gadgets.relist)
+	assert.Empty(t, widgets.relist)
+
+	rig.clock.move(20 * time.Second)
+	rig.clock.fire()
+	began(t, gadgets)
+	began(t, widgets)
+	rig.ingest.work.Wait()
+	assert.Empty(t, others.relist, "a type that nobody asked for is not listed")
+	assert.Zero(t, rig.clock.waiting(), "and nothing comes after it")
+	assert.Equal(t, GraphRefreshScheduled, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome, "the list that was kept took the interval")
+}
+
+func TestARequestWhileAListIsUnderWayIsKeptForOneAfterIt(t *testing.T) {
+	rig, _ := newLinksRig(t)
+	source := idleLinkSource(t, rig.ingest)
+	require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
+	assert.Equal(t, GraphRefreshJoined, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome, "a list that has not begun answers it too")
+	<-source.relist
+	assert.Equal(t, GraphRefreshScheduled, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome, "one that began before may not hold what changed since")
+	source.listing.Store(false)
+	rig.clock.move(links.RefreshInterval)
+	rig.clock.fire()
+	began(t, source)
+}
+
+func TestAKeptRequestEndsWithItsConnectionTheSwitchAndTheIngest(t *testing.T) {
+	for name, end := range map[string]func(t *testing.T, rig *ingestRig){
+		"the connection": func(_ *testing.T, rig *ingestRig) { rig.ingest.connectionStopped("p1", "conn-1") },
+		"the switch": func(_ *testing.T, rig *ingestRig) {
+			rig.settings.inactive.Store(true)
+			rig.ingest.applyLinkSwitch()
+			rig.settings.inactive.Store(false)
+			rig.ingest.applyLinkSwitch()
+		},
+		"the ingest": func(t *testing.T, rig *ingestRig) { require.NoError(t, rig.ingest.Shutdown(t.Context())) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig, _ := newLinksRig(t)
+			source := idleLinkSource(t, rig.ingest)
+			require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
+			began(t, source)
+			require.Equal(t, GraphRefreshScheduled, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
+			end(t, rig)
+			rig.clock.move(links.RefreshInterval)
+			rig.clock.fire()
+			rig.ingest.work.Wait()
+			assert.Empty(t, source.relist)
+		})
+	}
+}
+
+func TestARefreshOfATypeListsThePolledTypesThatHoldWhatItRefersTo(t *testing.T) {
+	rig, _ := newLinksRig(t)
+	const other = link.KindAWSVPCID + "-other"
+	holder := idleLinkSource(t, rig.ingest)
+	unrelated := idleKeyed(holder, "queues", true, link.KeyField{Kind: other, Path: "id"})
+	referring := idleKeyed(holder, "ports", true, link.KeyField{Kind: link.KindAWSVPCID, Path: "spec.group", Relationship: "uses"})
+	idleKeyed(holder, "records", false, link.KeyField{Kind: link.KindAWSVPCID, Path: "spec.group", Relationship: "exposes"}, link.KeyField{Kind: other, Path: "id"})
+
+	require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", []string{"records"}, false).Outcome, "also where the type itself is kept current by updates")
+	assert.Len(t, holder.relist, 1)
+	assert.Empty(t, unrelated.relist, "it holds a kind that the type holds too, and refers to by nothing")
+	assert.Empty(t, referring.relist, "it refers to the same thing and holds none")
+}
+
+func TestWhatAPersonWroteListsTheTypesThatPointAtItToo(t *testing.T) {
+	const name = link.KindAWSVPCID + "-name"
+	world := func(t *testing.T) (*ingestRig, *ingestSource, *ingestSource, *ingestSource, *ingestSource) {
+		rig, _ := newLinksRig(t)
+		zones := idleLinkSource(t, rig.ingest)
+		zones.typ.keys.fields = []link.KeyField{{Kind: name, Path: "name"}}
+		typ := zones.typ
+		typ.typ, typ.keys.fields = "records", []link.KeyField{{Kind: name + "-alias", Path: "alias", Relationship: "exposes"}}
+		typ.reader.Rules = []graphextract.Rule{graphextract.NewRule(ingestDeclared(resourcev2.RelOwns, "gadgets", resourcev2.EdgeIncoming, ingestFieldPath("spec.zone")), nil)}
+		records := newIngestSource(zones.conn, typ, "", "r1", nil)
+		records.listing.Store(false)
+		zones.conn.sources["records"] = records
+		records.followFeed()
+		checks := idleKeyed(zones, "checks", true, link.KeyField{Kind: name, Path: "zone", Relationship: "uses"})
+		others := idleKeyed(zones, "others", true, link.KeyField{Kind: name + "-other", Path: "zone", Relationship: "uses"})
+		return rig, zones, records, checks, others
+	}
+
+	rig, zones, records, checks, others := world(t)
+	require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", []string{"gadgets"}, true).Outcome)
+	assert.Len(t, zones.relist, 1)
+	assert.Len(t, records.relist, 1, "it declares a relationship to the type: a change of a record is an action on its zone")
+	assert.Len(t, checks.relist, 1, "it refers to a value that the type holds")
+	assert.Empty(t, others.relist)
+
+	rig, zones, records, checks, _ = world(t)
+	require.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", []string{"gadgets"}, false).Outcome)
+	assert.Len(t, zones.relist, 1)
+	assert.Empty(t, records.relist, "a refresh of what is drawn asks for no more")
+	assert.Empty(t, checks.relist)
+}
+
+func TestARefreshIsNotWidenedThroughAKindThatNearlyEveryTypeHolds(t *testing.T) {
+	const common = link.KindAWSVPCID + "-arn"
+	for _, holders := range []int{maxWidenedTypes, maxWidenedTypes + 1} {
+		t.Run(strconv.Itoa(holders), func(t *testing.T) {
+			rig, _ := newLinksRig(t)
+			first := idleLinkSource(t, rig.ingest)
+			first.typ.keys.fields = []link.KeyField{{Kind: common, Path: "arn"}}
+			all := []*ingestSource{first}
+			for i := 1; i < holders; i++ {
+				all = append(all, idleKeyed(first, fmt.Sprintf("held-%d", i), true, link.KeyField{Kind: common, Path: "arn"}))
+			}
+			idleKeyed(first, "instances", false, link.KeyField{Kind: common, Path: "role", Relationship: "uses"})
+			pointer := idleKeyed(first, "pointer", true, link.KeyField{Kind: common, Path: "role", Relationship: "uses"})
+			want := GraphRefreshStarted
+			if holders > maxWidenedTypes {
+				want = GraphRefreshNone
+			}
+			assert.Equal(t, want, rig.ingest.RefreshLinks("p1", "conn-1", []string{"instances"}, false).Outcome)
+			for _, source := range all {
+				assert.Len(t, source.relist, map[bool]int{true: 0, false: 1}[holders > maxWidenedTypes])
+			}
+
+			rig.clock.move(links.RefreshInterval)
+			rig.ingest.RefreshLinks("p1", "conn-1", []string{"gadgets"}, true)
+			assert.Len(t, pointer.relist, map[bool]int{true: 0, false: 1}[holders > maxWidenedTypes], "nor to what points at a value of it")
+		})
+	}
 }
 
 type reconnectClock struct {
@@ -274,9 +449,9 @@ func TestLinkRefreshCannotTakeTheIntervalOfAReconnectedGeneration(t *testing.T) 
 		idleLinkSource(t, rig.ingest)
 	}}
 
-	assert.Equal(t, GraphRefreshNone, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+	assert.Equal(t, GraphRefreshNone, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
 	assert.Empty(t, old.relist)
-	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
 }
 
 func TestTheLiveIndexIsFedByASourceOfUpdatesWhetherOrNotItIsRecordedAndLosesWhatTheSourceFedWhenTheSourceEnds(t *testing.T) {
@@ -350,16 +525,16 @@ func TestAPolledTypeIsIndexedByOneListAndRefreshedOnlyWhenAPersonAsksOrReadsPast
 	assert.Equal(t, rig.clock.Now(), state.ListedAt, "the index is as of the time its list was made, by the clock of the host")
 	requireNoOpen(t, rig, "nothing lists the type again on its own")
 
-	// A person's refresh asks for one list, and a second within the interval is refused, with when it may come again.
-	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+	// A person's refresh asks for one list, and a second within the interval is kept, with when it runs.
+	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
 	landed(t, rig, index, rig.open(t, "gadgets"), groupB)
 	assert.Empty(t, groupHits(index, groupA), "a complete list closes what it does not name")
-	refused := rig.ingest.RefreshLinks("p1", "conn-1")
-	assert.Equal(t, GraphRefreshRefused, refused.Outcome)
-	assert.Equal(t, graphquery.Instant(graphhistory.InstantOf(rig.clock.Now().Add(links.RefreshInterval))), refused.RetryAt)
-	requireNoOpen(t, rig, "a refusal asks for nothing")
+	kept := rig.ingest.RefreshLinks("p1", "conn-1", nil, false)
+	assert.Equal(t, GraphRefreshScheduled, kept.Outcome)
+	assert.Equal(t, graphquery.Instant(graphhistory.InstantOf(rig.clock.Now().Add(links.RefreshInterval))), kept.RetryAt)
+	requireNoOpen(t, rig, "nothing is asked for before the interval ends")
 	rig.clock.move(links.RefreshInterval)
-	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+	rig.clock.fire()
 	landed(t, rig, index, rig.open(t, "gadgets"), groupA)
 
 	// A read that is not a person's, and a read of an index that is not older than its bound, ask for nothing.
@@ -386,19 +561,20 @@ func mustState(t *testing.T, index *links.Index, typ string) links.TypeState {
 	return state
 }
 
-func TestARefreshWhileTheConnectListIsUnderWayJoinsItAndAFailedListIsListedAgainOnlyWhenAsked(t *testing.T) {
+func TestARefreshWhileTheConnectListIsUnderWayIsKeptForOneAfterItAndAFailedListIsListedAgainOnlyWhenAsked(t *testing.T) {
 	rig, index := newLinksRig(t)
 	rig.ingest.connectionReady("p1", "conn-1")
 	connecting := rig.open(t, "gadgets")
 
-	assert.Equal(t, GraphRefreshJoined, rig.ingest.RefreshLinks("p1", "conn-1").Outcome, "the list of the connecting is under way: the request is one with it")
-	assert.Equal(t, GraphRefreshNone, rig.ingest.RefreshLinks("p1", "no-such-connection").Outcome)
+	assert.Equal(t, GraphRefreshScheduled, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome, "the list of the connecting is under way: the request is kept for one after it")
+	assert.Equal(t, GraphRefreshNone, rig.ingest.RefreshLinks("p1", "no-such-connection", nil, false).Outcome)
 	landed(t, rig, index, connecting, groupA)
-	requireNoOpen(t, rig, "a request that joined a list asks for none")
+	requireNoOpen(t, rig, "a request that is kept asks for none yet")
 
 	// A list that fails is not listed again by the host, and says it failed.
 	rig.provider.refusing(func(resourcev2.SourceOpenRequest) error { return errors.New("the plugin cannot list") })
-	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+	rig.clock.move(links.RefreshInterval)
+	rig.clock.fire()
 	source := polledSource(t, rig)
 	require.Eventually(t, func() bool { return source.retrying.Load() && !source.busy() }, 10*time.Second, time.Millisecond)
 	assert.Equal(t, links.Failed, mustState(t, index, "gadgets").Phase)
@@ -430,7 +606,7 @@ func TestTheKeysOfASensitiveKindAreInTheIndexOnlyAsTheDigestOfTheirHashAndTheCov
 	assert.Empty(t, view.Indexing("p1", "conn-1", false).Left, "connection totals cannot be attributed to the caller's readable resources")
 
 	hasher.become(true)
-	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1").Outcome)
+	assert.Equal(t, GraphRefreshStarted, rig.ingest.RefreshLinks("p1", "conn-1", nil, false).Outcome)
 	second := rig.open(t, "gadgets")
 	polledSnapshot(second, resourcev2.EnumerationExhausted, ingestObservation(second, "g-1", "", body, nil))
 	hashed := fmt.Sprintf("h1:p1.token:%d", len(tokenA))
@@ -544,10 +720,10 @@ func TestRefreshLinksAsksTheConnectionThroughTheServiceAndSaysWhatItDid(t *testi
 	assert.Equal(t, GraphRefreshStarted, started.Outcome)
 	assert.Empty(t, started.RetryAt)
 	landed(t, rig, index, rig.open(t, "gadgets"), groupB)
-	refused, err := service.RefreshLinks(ctx, request)
+	kept, err := service.RefreshLinks(ctx, request)
 	require.NoError(t, err)
-	assert.Equal(t, GraphRefreshRefused, refused.Outcome, "a second call in the interval is refused, and a window draws the mark from it")
-	assert.NotEmpty(t, refused.RetryAt)
+	assert.Equal(t, GraphRefreshScheduled, kept.Outcome, "a second call in the interval is kept, and a window draws the mark from it")
+	assert.NotEmpty(t, kept.RetryAt)
 
 	_, err = service.RefreshLinks(ctx, GraphRefreshLinksRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: ""}})
 	assert.Error(t, err, "a call names a plugin and a connection")

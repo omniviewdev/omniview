@@ -793,6 +793,8 @@ export type GraphCoverage = {
   readonly indexing?: readonly GraphIndexing[];
   /** How many there were before the cap on `indexing`, left out when they all are listed. */
   readonly indexingTotal?: number;
+  /** The types of which the host knows every resource of a connection that bears a key, for each connection that holds a resource of the answer with something `unanswered`. A type that is not here is one of which that is not known. */
+  readonly listed?: readonly GraphListed[];
   /** Omissions attributable to resources the caller may read. Unverified connection totals are withheld. */
   readonly keysLeft?: readonly GraphKeysLeft[];
   /** The references of the resources of a neighbourhood that match no holder the caller may read, by rule. Left out when there is none. */
@@ -844,6 +846,11 @@ export type GraphNode = {
   /** Set on a node that stands for a resource that a link reaches and the caller may not read: the plugin and the type, and nothing else. Its `resource` holds the plugin alone, and the node stands for no resource of the caller's. */
   readonly stub?: GraphStub;
   /**
+   * The relationships that begin at the resource by a key it refers to, whose every value is held by no resource of any open connection. It names no value. Set only in a read of now that follows links, for a resource whose
+   * links the walk follows, and only where that is known.
+   */
+  readonly unanswered?: readonly string[];
+  /**
    * The recorded facts that the request named, as they were recorded in the state that was read: a fact the resource does not hold is absent, never null, and a resource that holds none of them holds an empty object. Left out when the request
    * named none, and from the answer of a connection that has no recorded history, which is walked live.
    */
@@ -853,6 +860,13 @@ export type GraphNode = {
    * whether the resource has been checked.
    */
   readonly findings?: GraphFindings | null;
+};
+
+/** The types of a connection that were listed whole, in every scope, and lately enough to be trusted, sorted. */
+export type GraphListed = {
+  readonly plugin: string;
+  readonly connection: string;
+  readonly types: readonly string[];
 };
 
 /** The count of confirmed open findings on a resource and its parts, and the highest effective step of the severity scale among them. */

@@ -52,6 +52,17 @@ const model = (
 ) => deriveDetailModel(definition, route, given, { tab });
 
 describe("deriveDetailModel: the header and the strip are the route's and the definition's", () => {
+  it('is headed by the name the page gives the object, only while the object is on screen', () => {
+    const named = view({ name: 'Lathe four' });
+
+    expect(model(source({ kind: 'ready' }, named)).heading).toBe('Lathe four');
+    expect(model(source({ kind: 'failed', message: 'Off' }, named)).failure?.title).toBe(
+      "Couldn't refresh Lathe four",
+    );
+    expect(model(source({ kind: 'loading' }, named)).heading).toBe('lathe-4');
+    expect(model(source({ kind: 'not-found' }, named)).heading).toBe('lathe-4');
+  });
+
   it('names the object by the route and draws the strip before any data is read', () => {
     const loading = model(source({ kind: 'loading' }));
 

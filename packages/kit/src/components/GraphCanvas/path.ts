@@ -1,7 +1,7 @@
 import type { GraphPoint, GraphScenePath } from './engine';
 
 export const ARROW_LENGTH = 9;
-const ARROW_HALF_WIDTH = 4.2;
+export const ARROW_HALF_WIDTH = 4.2;
 const ORIGIN: GraphPoint = { x: 0, y: 0 };
 
 function between(a: GraphPoint, b: GraphPoint, share: number): GraphPoint {

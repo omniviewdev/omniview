@@ -206,6 +206,7 @@ function decode(error: unknown, depth: number): AppError | undefined {
     if (kind) result.class = kind;
     if (text(parsed.requestId, 256)) result.requestId = parsed.requestId;
     if (parsed.notDispatched === true) result.notDispatched = true;
+    if (parsed.unchanged === true) result.unchanged = true;
     const { retryAfterSeconds } = parsed;
     if (
       typeof retryAfterSeconds === 'number' &&

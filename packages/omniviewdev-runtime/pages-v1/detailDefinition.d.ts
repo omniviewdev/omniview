@@ -401,7 +401,7 @@ export type DetailOutlet = {
 };
 
 /**
- * What a tab shows. The Overview is typed data the page lays out; any other tab is the plugin's own content, drawn as given. `kind: 'overview'` here is the typed content of a TAB, which any tab of a detail page or of an overview page may hold: it is neither the kind of an overview PAGE (`OverviewPageV1`) nor the id of a tab
+ * What a tab shows. The Overview is typed data the page lays out; a graph is the host's own drawing of the page's object; any other tab is the plugin's own content, drawn as given. `kind: 'overview'` here is the typed content of a TAB, which any tab of a detail page or of an overview page may hold: it is neither the kind of an overview PAGE (`OverviewPageV1`) nor the id of a tab
  * a plugin happens to call "overview" (`DetailTab.id`).
  */
 export type DetailTabContent =
@@ -423,10 +423,33 @@ export type DetailTabContent =
       readonly content: ReactNode;
       /** Fill the remaining page height. The content owns its own scrolling. */
       readonly fill?: boolean | undefined;
+    }
+  | {
+      /**
+       * The graph of the page's own object, which the host reads and draws: the object, what the relationships that plugins declare and the keys that surely link it reach from it, and the relationships between those. The page says how far and nothing of what is there. It fills the page's height,
+       * is kept current, is read again with the page's Refresh, and says itself what is loading, refused, failed or not all shown. The object is the one the page's hook reports (`DetailPageViewV1.resourceReference`). A page that reports none, and the page of a scope (`OverviewPageV1`), say in the tab that there is
+       * no graph to draw. A host that does not know the kind draws an empty tab, so offer it only where the plugin's `min_ide_version` has it.
+       */
+      readonly kind: 'graph';
+      /** How many steps to follow against the relationships, to what owns or uses the object: a whole number from 0 to 5, held to that range. Default: 1. */
+      readonly up?: number | undefined;
+      /** How many steps to follow along the relationships, to what the object owns, exposes or uses: a whole number from 0 to 5, held to that range. Default: 1. A walk goes one way: `down` never turns up again at what it reached. */
+      readonly down?: number | undefined;
+      /** The relationships to follow, by the names they are declared with (`owns`, `uses`, `<plugin>.<name>`), at most 64. Absent or empty: all of them. */
+      readonly relationships?: readonly string[] | undefined;
+      /** The plugin's own content at the end of the graph, or under it where the page is narrow. It is drawn in every state of the graph, in a boundary of its own. */
+      readonly beside?: ReactNode;
+      /** What to say when the object is related to nothing. The host says it only when it read everything it was asked for. Default: the host's own words. */
+      readonly empty?: { readonly title: string; readonly hint?: string | undefined } | undefined;
     };
 
 /** The object, as the page draws it: the header, the counts of the tabs, and what each tab shows. A function of the object alone. */
 export type DetailView = {
+  /**
+   * What a person calls the object, once it is read, where the route names it by an id that they do not know it by (a DNS zone's domain): the page's heading, the tab's title and the last crumb say it in place of the name of the route, at most 256
+   * characters of one line. The route's name then tells two tabs of one name apart, so say it among the `facts` too. Absent: the name of the route. Until the object is read the route's name stands. A host that does not know the member keeps it.
+   */
+  readonly name?: string | undefined;
   /** The key of the authorized object's own visual (`resourceVisualKey(record.addressKey)`). Absent: the type's visual, else the definition's tile. */
   readonly visual?: string | undefined;
   /** Only on a ready, authorized object: stable across updates, new when a same-named object replaces it. */
@@ -442,6 +465,18 @@ export type DetailView = {
    * layer that cannot be drawn is not drawn, and the page and its sections stay.
    */
   readonly layer?: ReactNode;
+  /**
+   * What stands beside the whole page, at its end, whichever tab is shown: the form or the quick view of one thing of the page (the kit's `InspectorPanel`). Beside the header and the tabs where the pane is wide (960 px), over their end where it is not.
+   * The panel fills the height of the page and scrolls by itself. The page names it, holds it in a boundary of its own, gives it the focus when it opens (a field with `autoFocus` keeps it), and gives the focus back to where it was once a panel that held it
+   * is gone. `onClose` is what its own Close does: the page calls it for an Escape pressed inside the panel that nothing in it took. A host that does not know the member draws none.
+   */
+  readonly panel?:
+    | {
+        readonly label: string;
+        readonly content: ReactNode;
+        readonly onClose?: (() => void) | undefined;
+      }
+    | undefined;
   /** The lifecycle state, first in the identity line: the platform's word and its role. */
   readonly state?: PageHeaderState | undefined;
   /** At most four facts after the state (an id, a group, an age). With neither a state nor a fact the kind is the one fact, so the identity line is always there and nothing moves when the object arrives. */

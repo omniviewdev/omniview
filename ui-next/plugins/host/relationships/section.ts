@@ -5,3 +5,7 @@
 export const SECTION_ID = 'host/relationships';
 
 export const TITLE = 'Relationships';
+
+/** What the graph of a page's object is while its code is on its way and it is read, and what is said when it cannot be drawn. */
+export const graphOf = (name: string): string => `the graph of ${name}`;
+export const GRAPH_BROKEN = 'The graph failed to display.';

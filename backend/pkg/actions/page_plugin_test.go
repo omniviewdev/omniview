@@ -312,3 +312,34 @@ func TestARunHeldBackInTheLineIsNotRecordedAsARefusal(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{hostactivity.QuestionDeclined, questionHeldBack}, details)
 }
+
+// A page tells a person that nothing was changed only where the host says so: its class alone does not.
+func TestAFailedRunOfAPageSaysWhetherItChangedAnything(t *testing.T) {
+	for name, tc := range map[string]struct {
+		reply     error
+		unchanged bool
+	}{
+		"an answer to the request": {resourcev2.NewError("CONFLICT", "It changed."), true},
+		"a limit of the server":    {resourcev2.NewError("RESOURCE_LIMIT", "Slow down."), false},
+		"a class marked unknown":   {MarkOutcomeUnknown(resourcev2.NewError("CONFLICT", "It changed.")), false},
+		"a partial result":         {resourcev2.NewError("PARTIAL_RESULT", "It may have been done."), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			hub, provider, ctx, request, _ := pagePluginFixture(t, sdkaction.EffectWrite, true)
+			usePipelineGuardRecorder(t, hub)
+			provider.replyErr = tc.reply
+			_, _, err := hub.RunPageAction(pageRunContext(ctx), pipelineGuardPlugin, request)
+			var problem *apperror.AppError
+			require.ErrorAs(t, err, &problem)
+			require.EqualValues(t, 1, provider.dispatches.Load())
+			require.False(t, problem.NotDispatched)
+			require.Equal(t, tc.unchanged, problem.Unchanged)
+		})
+	}
+
+	hub, _, ctx, request, _ := pagePluginFixture(t, sdkaction.EffectWrite, true)
+	_, _, err := hub.RunPageAction(pageLaneContext(ctx, laneRead), pipelineGuardPlugin, request)
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	require.True(t, problem.Unchanged, "nothing was sent")
+}

@@ -96,6 +96,7 @@ type PassedGraph = (typeof GRAPH)[number];
 type Copied = 'ErrorTypes';
 /** `useFindings` and `useConnectionFindings` (a contributor is given no handle to read through), native roots, owner data and the running of a backend's action (`callAction`, `runAction`), and a create with its runs (`createObject`, `newPress`, `useRun`, `useRuns`, `RunLine`) are capabilities of a plugin's own pages, not its contributions: the copy a contributor is given is made for reads, and an action changes or reveals something on a person's press. Opening a resource moves the window to another page, which a person's press does and a contributor's background code does not: a Body draws a link to a row it was given (`to={{ linked: handle }}`), and the host opens what the row names, or one to a view of its own plugin (`to={{ page, params }}`, `useOpenPage`); its other links open nothing. */
 type Withheld =
+  | 'actionRunResultOf'
   | 'RunLine'
   | 'callAction'
   | 'createObject'
@@ -105,6 +106,7 @@ type Withheld =
   | 'pluginData'
   | 'runAction'
   | 'telemetry'
+  | 'useActionRun'
   | 'useConnectionFindings'
   | 'useFindings'
   | 'useRun'

@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react';
 import type {
   ChipTone,
   DataTableColumn,
@@ -5,6 +6,7 @@ import type {
   FacetVisual,
   IconName,
   KindTileTone,
+  LinkTarget,
   MenuItem,
   PageHeaderCommands,
 } from '@omniviewdev/kit';
@@ -63,6 +65,22 @@ export type MenuOutlet = {
   readonly context: Readonly<Record<string, unknown>>;
 };
 
+/** The group a row is listed under (`ListPageDefinition.groups`). Rows with the same `id` share a heading, which says the `label` and `detail` of the first of them. */
+export type ListRowGroupV1 = {
+  readonly id: string;
+  readonly label: string;
+  readonly detail?: string | undefined;
+  /** Makes the heading's name a link. */
+  readonly to?: LinkTarget | undefined;
+};
+
+/** What the page's card is given (`ListPageDefinition.cards.Card`). */
+export type ListCardPropsV1<TRow> = {
+  readonly row: TRow;
+  /** Hand it to `ResourceCard.menu`, so that the row's menu opens on the card. Absent: the rows have no menu. */
+  readonly menu?: { readonly id: string; readonly key: string } | undefined;
+};
+
 /**
  * Where the page of a row's object is, in the words of a link to it (`Link`'s `to`: `page` and `params`, which a link may leave out), so that a list builds the link of a row and `rowDetail` with ONE function and the two cannot disagree. `params` name the object as the detail page's `identity` does (its name and
  * the facets it lists) and nothing else: the page opens in the connection the list is read in, so a parameter that names a connection, and one the page does not address an object by, would be overridden or dropped, and a row whose `rowDetail` names one has no tab item (the console says which parameter).
@@ -102,6 +120,33 @@ export type ListPageDefinition<TRow> = {
   readonly lines: 1 | 2;
   /** The tile that leads the identity cell, when it is taller than a row's text (20 px): rows are then as tall as the tile, in the placeholders and in the rows alike. Absent: the density's own row. */
   readonly rowGlyph?: 20 | undefined;
+  /**
+   * The rows gathered under headings, and the toolbar's switch between the two ("Flat | By cluster"). `label` names the switch, `flat` and `grouped` are its words. `by` says the group of a row from what the row holds; a row with none stands after
+   * the groups. A sort orders the rows within each group and the groups by their first row. A heading is never selected or opened as a row is; its `to` makes its name a link. What the person chose is kept with the page's view. An older host ignores this member and lists the rows flat.
+   */
+  readonly groups?:
+    | {
+        readonly label: string;
+        readonly flat: string;
+        readonly grouped: string;
+        readonly by: (row: TRow) => ListRowGroupV1 | undefined;
+      }
+    | undefined;
+  /**
+   * The rows as cards of the page's own, in a grid in place of the table, from the same filtered and sorted rows: search, filters, footer, states and row menus stay. `label` is the switch's word for the cards and `table` for the table (with `groups`
+   * the table's choices are `groups.flat` and `groups.grouped`, and `table` is not said); with `first` the cards are shown until the person chooses. A card is mounted only while it is near what is seen, so a hook in it says which rows are on screen.
+   * Each card is in an error boundary of its own. Rows are selected, opened by a press (`ListPageViewV1.onOpenRow`) and marked current in the table only: a card links to what it opens. An older host ignores this member and draws the table.
+   */
+  readonly cards?:
+    | {
+        readonly label: string;
+        readonly table: string;
+        readonly first?: true | undefined;
+        /** Columns of 360 px at the least, in place of 280 px: for a card with content of its own beside its facts. */
+        readonly wide?: true | undefined;
+        readonly Card: ComponentType<ListCardPropsV1<TRow>>;
+      }
+    | undefined;
   /** The identity of a row: the source's own key, never a field a person can edit. */
   readonly getRowKey: (row: TRow) => string;
   /** Everything a person can read in the row, in lower case. The search is a substring match on it, as the design's search is. */

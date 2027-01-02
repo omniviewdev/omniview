@@ -345,6 +345,7 @@ const objectChanged: ActionOutcome = Object.freeze({
   status: 'error',
   code: 'CONFLICT',
   message: 'The object changed. Review again.',
+  unchanged: true,
 });
 
 /** The request read once: a frozen snapshot of the run, or the admitted apply. `undefined` for anything that is not plain data or past a bound: the call is denied, and nothing of the page's is said. */

@@ -35,6 +35,28 @@
     color: var(--ov-fg-muted);
   }
 
+  /* Beside such words the label has its own width, and they have what is left, so that they are gone before it loses a letter. */
+  .value:has(~ .meta) {
+    flex: 0 1 auto;
+  }
+
+  /* A few words at the end, muted. */
+  .meta {
+    flex: 1 1 0;
+    min-width: 0;
+    margin-inline-start: var(--ov-spacing-8);
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+    text-align: end;
+    white-space: nowrap;
+  }
+
+  .trigger[aria-disabled='true'] .meta {
+    color: var(--ov-fg-disabled);
+  }
+
   .trigger[aria-disabled='true'] .placeholder {
     color: var(--ov-fg-disabled);
   }

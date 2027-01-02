@@ -1,7 +1,7 @@
 {
   "id": "sdk/visuals@1",
   "native": "visuals/v1",
-  "revision": 1,
+  "revision": 3,
   "kind": [
     "wire-json"
   ],
@@ -230,6 +230,42 @@
     {
       "key": "json:graph.types.groupBy.fact",
       "since": 1
+    },
+    {
+      "key": "json:graph.types.line",
+      "since": 2
+    },
+    {
+      "key": "json:graph.types.line.label",
+      "since": 2
+    },
+    {
+      "key": "json:graph.types.line.relations",
+      "since": 2
+    },
+    {
+      "key": "json:graph.types.line.tone",
+      "since": 2
+    },
+    {
+      "key": "json:graph.types.missing",
+      "since": 3
+    },
+    {
+      "key": "json:graph.types.missing.fact",
+      "since": 3
+    },
+    {
+      "key": "json:graph.types.missing.label",
+      "since": 3
+    },
+    {
+      "key": "json:graph.types.missing.relations",
+      "since": 3
+    },
+    {
+      "key": "json:graph.types.missing.types",
+      "since": 3
     },
     {
       "key": "json:graph.types.target",

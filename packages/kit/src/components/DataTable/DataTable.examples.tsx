@@ -1218,3 +1218,24 @@ export const GroupedList = () => {
     </LinkProvider>
   );
 };
+
+/** Rows that open something elsewhere take the focus themselves (`rowKeys`): arrows move between them and Enter does what a click does. */
+export const RowKeys = () => {
+  const [opened, setOpened] = useState<string>();
+  return (
+    <div data-example-wide="">
+      <DataTable
+        label="Jobs to open"
+        rows={SMALL}
+        getRowKey={getRowKey}
+        columns={columns}
+        maxHeight={240}
+        rowKeys
+        current={opened}
+        onRowActivate={(row) => {
+          setOpened(row.key);
+        }}
+      />
+    </div>
+  );
+};

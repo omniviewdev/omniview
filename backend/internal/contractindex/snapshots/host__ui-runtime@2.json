@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 70,
+  "revision": 71,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:9425d1f5535a856ba73c5fe92f93ed93f462fcd2140605fa1c0828cebf2abc9e",
+  "digest": "sha256:c4b23e26c91c97250608ed0031c72edcc12e9b3fcee487a78cc73f1b00dfaf3b",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -60,6 +60,22 @@
     {
       "key": "export:ActionRequest",
       "since": 0
+    },
+    {
+      "key": "export:ActionRun",
+      "since": 71
+    },
+    {
+      "key": "export:ActionRunResult",
+      "since": 71
+    },
+    {
+      "key": "export:ActionRunState",
+      "since": 71
+    },
+    {
+      "key": "export:ActionRunWords",
+      "since": 71
     },
     {
       "key": "export:ActionScalar",
@@ -514,6 +530,10 @@
       "since": 1
     },
     {
+      "key": "export:GraphLineHint",
+      "since": 71
+    },
+    {
       "key": "export:GraphLinked",
       "since": 24
     },
@@ -532,6 +552,10 @@
     {
       "key": "export:GraphMatches",
       "since": 24
+    },
+    {
+      "key": "export:GraphMissingHint",
+      "since": 71
     },
     {
       "key": "export:GraphNeighbourhood",
@@ -1158,6 +1182,10 @@
       "since": 0
     },
     {
+      "key": "export:SceneMissing",
+      "since": 71
+    },
+    {
       "key": "export:SceneNode",
       "since": 0
     },
@@ -1334,6 +1362,10 @@
       "since": 0
     },
     {
+      "key": "export:UseActionRunOptions",
+      "since": 71
+    },
+    {
       "key": "export:UseConnectionMetadataOptions",
       "since": 0
     },
@@ -1412,6 +1444,10 @@
     {
       "key": "export:WriteOnlyValues",
       "since": 21
+    },
+    {
+      "key": "export:actionRunResultOf",
+      "since": 71
     },
     {
       "key": "export:addressKey",
@@ -1628,6 +1664,10 @@
     {
       "key": "export:unobservedSet",
       "since": 0
+    },
+    {
+      "key": "export:useActionRun",
+      "since": 71
     },
     {
       "key": "export:useBinding",
@@ -1966,6 +2006,10 @@
       "since": 10
     },
     {
+      "key": "member:ActionOutcome.unchanged",
+      "since": 71
+    },
+    {
       "key": "member:ActionOutcome.value",
       "since": 10
     },
@@ -2016,6 +2060,102 @@
     {
       "key": "member:ActionRequest.typeTarget",
       "since": 0
+    },
+    {
+      "key": "member:ActionRun.held",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRun.last",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRun.putAway",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRun.run",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRun.running",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunOptions.action",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunOptions.pluginID",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunOptions.readAt",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunOptions.reviewed",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunOptions.runAction",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunOptions.words",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunResult.activityId",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunResult.fields",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunResult.message",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunResult.stale",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunResult.state",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunResult.value",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunState.activityId",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunState.fields",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunState.message",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunState.stale",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunState.state",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunWords.again",
+      "since": 71
+    },
+    {
+      "key": "member:ActionRunWords.doing",
+      "since": 71
     },
     {
       "key": "member:ActionScalar.kind",
@@ -2104,6 +2244,10 @@
     {
       "key": "member:AppError.type",
       "since": 0
+    },
+    {
+      "key": "member:AppError.unchanged",
+      "since": 71
     },
     {
       "key": "member:AppErrorAction.label",
@@ -3926,6 +4070,10 @@
       "since": 19
     },
     {
+      "key": "member:GraphCoverage.listed",
+      "since": 71
+    },
+    {
       "key": "member:GraphCoverage.partial",
       "since": 19
     },
@@ -4866,6 +5014,18 @@
       "since": 1
     },
     {
+      "key": "member:GraphLineHint.label",
+      "since": 71
+    },
+    {
+      "key": "member:GraphLineHint.relations",
+      "since": 71
+    },
+    {
+      "key": "member:GraphLineHint.tone",
+      "since": 71
+    },
+    {
       "key": "member:GraphLinkCut.count",
       "since": 19
     },
@@ -4998,6 +5158,18 @@
       "since": 34
     },
     {
+      "key": "member:GraphListed.connection",
+      "since": 71
+    },
+    {
+      "key": "member:GraphListed.plugin",
+      "since": 71
+    },
+    {
+      "key": "member:GraphListed.types",
+      "since": 71
+    },
+    {
       "key": "member:GraphMatch.attributes",
       "since": 19
     },
@@ -5044,6 +5216,22 @@
     {
       "key": "member:GraphMatches.truncation",
       "since": 19
+    },
+    {
+      "key": "member:GraphMissingHint.fact",
+      "since": 71
+    },
+    {
+      "key": "member:GraphMissingHint.label",
+      "since": 71
+    },
+    {
+      "key": "member:GraphMissingHint.relations",
+      "since": 71
+    },
+    {
+      "key": "member:GraphMissingHint.types",
+      "since": 71
     },
     {
       "key": "member:GraphNeighbourhood.counts",
@@ -5136,6 +5324,10 @@
     {
       "key": "member:GraphNode.stub",
       "since": 19
+    },
+    {
+      "key": "member:GraphNode.unanswered",
+      "since": 71
     },
     {
       "key": "member:GraphNode.unresolved",
@@ -5856,6 +6048,14 @@
     {
       "key": "member:GraphTypeHint.groupBy.fact",
       "since": 19
+    },
+    {
+      "key": "member:GraphTypeHint.line",
+      "since": 71
+    },
+    {
+      "key": "member:GraphTypeHint.missing",
+      "since": 71
     },
     {
       "key": "member:GraphTypeHint.target",
@@ -7774,6 +7974,22 @@
       "since": 0
     },
     {
+      "key": "member:ReadNeighbourhood.coverage.listed",
+      "since": 71
+    },
+    {
+      "key": "member:ReadNeighbourhood.coverage.listed.connection",
+      "since": 71
+    },
+    {
+      "key": "member:ReadNeighbourhood.coverage.listed.plugin",
+      "since": 71
+    },
+    {
+      "key": "member:ReadNeighbourhood.coverage.listed.types",
+      "since": 71
+    },
+    {
       "key": "member:ReadNeighbourhood.coverage.unobserved",
       "since": 19
     },
@@ -7840,6 +8056,10 @@
     {
       "key": "member:ReadNode.stub.type",
       "since": 19
+    },
+    {
+      "key": "member:ReadNode.unanswered",
+      "since": 71
     },
     {
       "key": "member:ReadNode.unresolved",
@@ -8394,6 +8614,10 @@
       "since": 1
     },
     {
+      "key": "member:Scene.missing",
+      "since": 71
+    },
+    {
       "key": "member:Scene.nodes",
       "since": 0
     },
@@ -8492,6 +8716,30 @@
     {
       "key": "member:SceneKindFacet.visual",
       "since": 0
+    },
+    {
+      "key": "member:SceneMissing.depth",
+      "since": 71
+    },
+    {
+      "key": "member:SceneMissing.id",
+      "since": 71
+    },
+    {
+      "key": "member:SceneMissing.kind",
+      "since": 71
+    },
+    {
+      "key": "member:SceneMissing.name",
+      "since": 71
+    },
+    {
+      "key": "member:SceneMissing.provider",
+      "since": 71
+    },
+    {
+      "key": "member:SceneMissing.type",
+      "since": 71
     },
     {
       "key": "member:SceneNode.attributes",
@@ -8642,6 +8890,10 @@
       "since": 19
     },
     {
+      "key": "member:SceneOptions.missing",
+      "since": 71
+    },
+    {
       "key": "member:SceneOptions.parseInstant",
       "since": 4
     },
@@ -8708,6 +8960,18 @@
     {
       "key": "member:SceneWords.chips.restarts",
       "since": 19
+    },
+    {
+      "key": "member:SceneWords.missing",
+      "since": 71
+    },
+    {
+      "key": "member:SceneWords.missing.detail",
+      "since": 71
+    },
+    {
+      "key": "member:SceneWords.missing.label",
+      "since": 71
     },
     {
       "key": "member:SceneWords.relationship",
@@ -9660,6 +9924,50 @@
     {
       "key": "member:UnobservedPopulations.size",
       "since": 0
+    },
+    {
+      "key": "member:UseActionRunOptions.action",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.ends",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.pluginID",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.readAt",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.record",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.reviewed",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.runAction",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.type",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.type.route",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.type.target",
+      "since": 71
+    },
+    {
+      "key": "member:UseActionRunOptions.words",
+      "since": 71
     },
     {
       "key": "member:UseConnectionMetadataOptions.connectionID",

@@ -1,4 +1,4 @@
-import type { SceneWords, VersionWords } from '@omniviewdev/runtime/api';
+import { relationWords, type SceneWords, type VersionWords } from '@omniviewdev/runtime/api';
 import type {
   GraphHistoryDetails,
   GraphEndReason,
@@ -60,10 +60,11 @@ export const CONNECTION = {
 export const FINDER = {
   kind: 'Kind',
   kindPlaceholder: 'Choose a kind',
-  name: 'Find by name',
+  /** The history finds a resource by the start of its ID. A row says what its plugin calls it. */
+  name: 'Find by ID',
   results: 'Matching resources',
   reading: 'Reading…',
-  none: 'No matches',
+  none: 'No matching ID',
   showMore: 'Show more',
   keepLooking: 'Keep looking',
   failed: 'List failed',
@@ -88,7 +89,7 @@ export const FINDER = {
     limit: {
       label: 'More matches',
       description:
-        'More resources match than are listed. Type more of the name to narrow the search.',
+        'More resources match than are listed. Type more of the ID to narrow the search.',
     },
     looking: (pages: number): Mark => ({
       label: 'Still looking',
@@ -783,6 +784,7 @@ export const NO_PAGE = 'No page';
 export const INSPECTOR = {
   empty: { icon: 'target', title: 'Nothing selected' },
   kind: 'Kind',
+  id: 'ID',
   name: 'Name',
   labels: 'Labels',
   withheldList: 'Recorded by name only',
@@ -1101,9 +1103,8 @@ const LINE_WORDS: Readonly<Record<string, string>> = {
   selects: 'selects',
 };
 
-/** The word on the line of a relationship, in the sense it is declared: it reads from the source to the target. A type this build has no word for is its own token, with spaces for underscores. */
-export const relationshipWord = (type: string): string =>
-  LINE_WORDS[type] ?? type.replaceAll('_', ' ');
+/** The word on the line of a relationship, in the sense it is declared: it reads from the source to the target. A type this build has no word for, as a plugin's own, is its name. */
+export const relationshipWord = (type: string): string => LINE_WORDS[type] ?? relationWords(type);
 
 /** The same word as a name in a list of filters: capitalised. */
 export const relationshipTitle = (type: string): string => {
@@ -1156,12 +1157,19 @@ export const stateWords = {
   stub: 'Not readable',
 } as const;
 
+/** What a resource leads to and this connection does not have: in the card, its tip, the list and the inspector. It says what the host knows and no more. */
+export const MISSING = {
+  label: 'Not found',
+  description: 'Nothing in this connection has this name. It may be deleted, or belong elsewhere.',
+} as const satisfies Mark;
+
 /** What a scene of the page says in words. The runtime draws the scene and says none. */
 export const SCENE_WORDS: SceneWords = {
   relationship: relationshipWord,
   stateLabel: (state, unobserved, unresolved) =>
     unresolved ? stateWords.unresolved : stateWords.label(state, unobserved),
   stub: stateWords.stub,
+  missing: { label: MISSING.label, detail: MISSING.description },
   chips: {
     restarts: (count) => plural(count, 'restart', 'restarts'),
     ready: (count, desired) =>

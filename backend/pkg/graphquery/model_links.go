@@ -72,6 +72,14 @@ type Indexing struct {
 	Dropped int `json:"dropped,omitempty"`
 }
 
+// Listed names the types of a connection of which the live index holds every resource that bears a key: each was listed whole, in every scope, and lately enough for a read to trust it, and the caller may
+// read all of it. The list is sorted.
+type Listed struct {
+	Plugin     string   `json:"plugin"`
+	Connection string   `json:"connection"`
+	Types      []string `json:"types"`
+}
+
 // KeysLeft says that values of a kind were left out of the keys of the resources of a connection, and why: it carries no part of a value. The reasons are the words the host's extraction
 // gives: the value did not normalize ("unresolved"), the path read something that is not text ("notText"), the value was too long ("tooLong"), the resource held more keys than the history
 // takes ("overCap"), the kind is sensitive and the host has no key to hash it with ("withheld"), or the body of the resource was not held whole ("unread").

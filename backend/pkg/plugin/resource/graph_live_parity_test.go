@@ -80,6 +80,8 @@ type parityRead struct {
 	typ, id       string
 	up, down      int
 	relationships []string
+	// holds is every member the answer holds, where a case says it.
+	holds []string
 }
 
 type parityCase struct {
@@ -167,7 +169,7 @@ func parityCases() []parityCase {
 				"spec":     parityObject(map[string]resourcev2.Value{"nodeName": parityString("node-1")}),
 				"selector": parityObject(map[string]resourcev2.Value{"app": parityString("web")}),
 			}}},
-			reads: []parityRead{{typ: "nodes", id: "node-1", down: 2}},
+			reads: []parityRead{{typ: "nodes", id: "node-1", down: 2}, {typ: "nodes", id: "node-1", down: 2, relationships: []string{string(resourcev2.RelOwns)}, holds: []string{"node-1", "pod-1"}}},
 		},
 		{
 			name:         "a derived owns link",
@@ -938,6 +940,14 @@ func TestGraphLiveParityWithTheHistoryOfTheSameMembers(t *testing.T) {
 					require.NotEmpty(t, walked.Nodes)
 					assert.Equal(t, read.id, walked.Nodes[0].Resource.Reference.Address.ID, "the resource comes first")
 					assert.Empty(t, walked.Unread)
+					if read.holds != nil {
+						// What a relationship left out leads to is not walked, and not only not drawn: the history is held to the same below.
+						held := make([]string, len(walked.Nodes))
+						for i, node := range walked.Nodes {
+							held[i] = node.Resource.Reference.Address.ID
+						}
+						assert.ElementsMatch(t, read.holds, held)
+					}
 					expected := shapeOf(walked.Nodes, walked.Edges, walked.Truncation)
 
 					var recorded parityShape

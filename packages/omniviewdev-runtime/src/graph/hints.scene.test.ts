@@ -18,6 +18,7 @@ import {
   type Scene,
   type SceneOptions,
 } from './index';
+import type { GraphTypeHint } from '../visuals/types';
 
 const options: SceneOptions = {
   hiddenKinds: new Set(),
@@ -147,6 +148,94 @@ describe('the operator neighbourhood in the public graph scene', () => {
     for (const edge of ownership) {
       expect(edge).toMatchObject({ role: 'hierarchy', from: scene.centreId });
     }
+  });
+
+  describe('the line of a type', () => {
+    const [, podHint] = pgoGraph.types;
+    const lined = (...entries: ReadonlyArray<Partial<GraphTypeHint>>) =>
+      graphVisuals([
+        [cluster.target],
+        [pod.target, { types: entries.map((entry) => ({ target: podHint.target, ...entry })) }],
+      ]);
+    const drawn = (visuals: ReturnType<typeof lined>, over: Partial<SceneOptions> = {}) =>
+      sceneOf(pgoRead, { ...flow, ...over, graphVisuals: visuals }).edges;
+    const primary = [{ field: 'pgo.role', op: 'eq', value: 'primary' }] as const;
+
+    it('colours what begins at a matched resource, with its meaning, and no line that ends there', () => {
+      const edges = drawn(lined({ when: primary, line: { tone: 'orange', label: 'Writes' } }));
+      for (const edge of edges) {
+        const begins = edge.label === replicates.type;
+        expect([edge.tone, edge.meaning]).toEqual(
+          begins ? ['orange', 'Writes'] : [undefined, undefined],
+        );
+      }
+      expect(edges.some(({ tone }) => tone !== undefined)).toBe(true);
+    });
+
+    it('is the first that matches, and only of the relationships it names', () => {
+      const first = { when: primary, line: { tone: 'orange', label: 'Writes' } } as const;
+      const [edge] = drawn(lined(first, { line: { tone: 'teal', label: 'Any' } })).filter(
+        ({ label }) => label === replicates.type,
+      );
+      expect(edge).toMatchObject({ tone: 'orange', meaning: 'Writes' });
+      for (const [relations, tone] of [
+        [[replicates.type], 'orange'],
+        [['uses'], undefined],
+      ] as const) {
+        const [only] = drawn(lined({ line: { ...first.line, relations } })).filter(
+          ({ label }) => label === replicates.type,
+        );
+        expect(only?.tone).toBe(tone);
+      }
+    });
+
+    it('is, for each relationship, of the first matching entry that covers it', () => {
+      const line = (tone: 'orange' | 'teal' | 'pink', ...relations: readonly string[]) => ({
+        when: primary,
+        line: { tone, label: tone, ...(relations.length === 0 ? {} : { relations }) },
+      });
+      const toneOf = (...entries: ReadonlyArray<Partial<GraphTypeHint>>) =>
+        drawn(lined(...entries)).find(({ label }) => label === replicates.type)?.tone;
+      expect(toneOf(line('orange', 'uses'), line('teal', replicates.type), line('pink'))).toBe(
+        'teal',
+      );
+      expect(toneOf(line('orange', 'uses'), line('pink'), line('teal', replicates.type))).toBe(
+        'pink',
+      );
+      expect(toneOf(line('orange', 'uses'))).toBeUndefined();
+    });
+
+    it('stays with the resource it begins at when the relation is drawn the other way round', () => {
+      const visuals = graphVisuals([
+        [cluster.target, { relations: [{ ...replicates, first: 'target' }] }],
+        [
+          pod.target,
+          {
+            relations: [{ ...replicates, first: 'target' }],
+            types: [{ target: pod.target, when: primary, line: { tone: 'orange', label: 'W' } }],
+          },
+        ],
+      ]);
+      const [edge] = drawn(visuals).filter(({ label }) => label === replicates.type);
+      expect(edge?.tone).toBe('orange');
+    });
+
+    it('is plain in rings and for a resource with no recorded facts, and its facts are asked for', () => {
+      const visuals = lined({ when: primary, line: { tone: 'orange', label: 'Writes' } });
+      expect(drawn(visuals, { layout: 'rings' }).every(({ tone }) => tone === undefined)).toBe(
+        true,
+      );
+      const bare = {
+        ...pgoRead,
+        nodes: pgoRead.nodes.map(({ attributes: _facts, ...node }) => node),
+      };
+      expect(
+        sceneOf(bare, { ...flow, graphVisuals: visuals }).edges.every(
+          ({ tone }) => tone === undefined,
+        ),
+      ).toBe(true);
+      expect(graphHintAttributes(undefined, false, bare, visuals)).toEqual(['pgo.role']);
+    });
   });
 
   it('does not use a relationship declaration available only through a withheld node', () => {

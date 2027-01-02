@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react';
+import { useId, useMemo, useRef } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { isTyping, typeahead, type Typed } from '../../shared/typeahead';
 import { FacetLabel, type FacetVisual } from '../FacetLabel';
@@ -22,6 +22,8 @@ export type RichSelectOption = {
   readonly identity?: IdentityRef | undefined;
   /** A second line under the label, muted: when any option has one, every row is two lines high. */
   readonly description?: string | undefined;
+  /** A few muted words at the end of the option (the kind of a thing, where it is), in its row and in the closed select, where they give way before the label does. */
+  readonly meta?: string | undefined;
   /** Why the option cannot be chosen. It stays in the list and the arrows reach it, it is `aria-disabled` and never chosen, and the reason is what its row says in its second line and in its tooltip. An empty reason is no reason. */
   readonly disabledReason?: string | undefined;
 };
@@ -34,6 +36,8 @@ export type RichSelectProps = {
   readonly options: readonly RichSelectOption[];
   /** What the select says while nothing is chosen (the value is empty, or none of the options): a muted word that cannot be chosen. */
   readonly placeholder?: string | undefined;
+  /** Gives the list a search field with this name ("Search targets"); an empty text gives none: for options that are too many to read. It narrows the list to the options whose label or second line holds the words. */
+  readonly search?: string | undefined;
   /** The accessible name when the select has no Field around it; inside a Field the Field's label names it, and the list. */
   readonly label?: string | undefined;
   readonly invalid?: boolean | undefined;
@@ -47,7 +51,7 @@ export type RichSelectProps = {
  * A single choice among a few options that have a face of their own: a mark, a name and, if the owner says, a second line. The `Select` is the native select, and its options are text, as the platform draws them; this is
  * for the choice whose options are things a person knows by their mark (a plugin by its icon, a kind of credential by its glyph), so each option draws its `visual` before its label, in the closed select as in the list.
  * It has the face of a field (the `Select`'s) and the keys of a select: the arrows open it, then move through the list, Home and End go to the ends, Enter and Space choose, Escape closes it and gives the focus back; typing the start of an
- * option's words moves to the option that starts with it (closed, it chooses it, as a closed select does; open, it moves to it, and Enter chooses), passing over an option that cannot be chosen, and a key that moves the active row ends the words. A lock that arrives while it is open closes it and gives the focus back. It is a Tab stop of its own in every engine:
+ * option's words moves to the option that starts with it (closed, it chooses it, as a closed select does; open, it moves to it, and Enter chooses), passing over an option that cannot be chosen, and a key that moves the active row ends the words. With `search` the list has a field for the words, which takes the focus and narrows the list: every character is the field's, a Space too, the arrows move the active row and Enter chooses it. A lock that arrives while it is open closes it and gives the focus back. It is a Tab stop of its own in every engine:
  * it names `tabindex` 0, as the kit's Button does, because WebKit leaves a button that names none out of the Tab order.
  *
  * The list is the value picker's (the same popup, in one-choice mode): in the top layer, so it works inside a dialog, placed against the select, with the focus in the list and its active row named by `aria-activedescendant`;
@@ -61,6 +65,7 @@ export function RichSelect({
   onValueChange,
   options,
   placeholder,
+  search,
   label,
   invalid,
   readOnly,
@@ -77,6 +82,14 @@ export function RichSelect({
   const listId = useId();
   /** What was typed while the select is closed, to choose the option that starts with it. */
   const typed = useRef<Typed | undefined>(undefined);
+
+  const rows = useMemo(
+    () =>
+      options.map(({ meta, ...option }) =>
+        meta === undefined || meta === '' ? option : { ...option, countLabel: meta },
+      ),
+    [options],
+  );
 
   // A value that matches no option is not another option's: the placeholder stands, whatever the caller holds.
   const chosen = options.find((option) => option.value === value);
@@ -160,6 +173,14 @@ export function RichSelect({
             </FacetLabel>
           )}
         </span>
+        {chosen?.meta === undefined || chosen.meta === '' ? null : (
+          <>
+            {' '}
+            <span className={styles.meta} data-ov-part="meta">
+              {chosen.meta}
+            </span>
+          </>
+        )}
         <span className={styles.chevron} aria-hidden="true">
           <Icon name="chevron-down" size={12} />
         </span>
@@ -169,7 +190,7 @@ export function RichSelect({
           anchor={anchor}
           listId={listId}
           name={control.name ?? label ?? ''}
-          options={options}
+          options={rows}
           selection={{
             kind: 'single',
             value,
@@ -178,7 +199,8 @@ export function RichSelect({
               close(true);
             },
           }}
-          searchable={false}
+          searchable={search !== undefined && search !== ''}
+          searchName={search}
           onClose={(reason) => {
             close(reason !== 'outside');
           }}

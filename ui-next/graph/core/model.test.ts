@@ -143,6 +143,7 @@ describe('the access to a connection’s history', () => {
         up: 2,
         down: 2,
         relationships: [],
+        attributes: ['displayName'],
         maxNodes: MAX_NODES,
       },
     ]);
@@ -176,7 +177,9 @@ describe('the access to a connection’s history', () => {
     expect(calls, 'a lens that needs no other facts is drawn from what is held').toHaveLength(2);
     made.model.setProjection(undefined, false);
     expect(step()).toBe(1);
-    expect(calls[2]?.request, 'rings ask for none').not.toHaveProperty('attributes');
+    expect(calls[2]?.request.attributes, 'rings ask only for what a resource is called').toEqual([
+      'displayName',
+    ]);
     expect(calls).toHaveLength(3);
   });
 
@@ -192,7 +195,7 @@ describe('the access to a connection’s history', () => {
     const calls = made.host.calls.neighbourhood;
     made.model.setProjection(undefined, true);
     expect(calls[0]?.cancelled()).toBe(true);
-    expect(calls[1]?.request.attributes).toEqual(['status', 'statusRole']);
+    expect(calls[1]?.request.attributes).toEqual(['status', 'statusRole', 'displayName']);
     made.model.setProjection(
       { ...graphLenses.ownership, groupBy: [{ by: 'fact', name: 'region' }] },
       true,
@@ -221,7 +224,7 @@ describe('the access to a connection’s history', () => {
 
     made.model.setProjection(undefined, false);
     expect(calls).toHaveLength(4);
-    expect(calls[3]?.request).not.toHaveProperty('attributes');
+    expect(calls[3]?.request.attributes).toEqual(['displayName']);
   });
 
   it('is off, not an empty graph, when recording is off for the connection, and reads nothing of it', async () => {
@@ -1236,6 +1239,7 @@ describe('the finder', () => {
         at: '',
         limit: FIND_PAGE,
         cursor: '',
+        attributes: ['displayName'],
         includeRemoved: true,
       },
     ]);
@@ -1294,6 +1298,7 @@ describe('the finder', () => {
       at: '',
       limit: FIND_PAGE,
       cursor: 'c1',
+      attributes: ['displayName'],
       includeRemoved: true,
     });
     expect(made.model.getSnapshot().finder.results).toMatchObject({
@@ -1435,6 +1440,7 @@ describe('the finder', () => {
     made.model.setShowRemoved(true);
     expect(made.host.calls.find.at(-1)?.request).toMatchObject({
       prefix: 'c',
+      attributes: ['displayName'],
       includeRemoved: true,
     });
 

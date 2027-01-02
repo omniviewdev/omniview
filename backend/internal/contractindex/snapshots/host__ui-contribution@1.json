@@ -1,12 +1,12 @@
 {
   "id": "host/ui-contribution@1",
   "native": "@omniviewdev/runtime/ui/pages/v1",
-  "revision": 30,
+  "revision": 31,
   "kind": [
     "ts"
   ],
   "direction": "produced",
-  "digest": "sha256:561d8b2428008678190118a4339b35e479bfecd2b5ef0f80a80e859f7edd1ebc",
+  "digest": "sha256:60f83c8c13dcdcff4bb523889a14d5e0f9ade9625fd9fc8b54f6fd7027712cf2",
   "items": [
     {
       "key": "export:ColumnLayoutSnapshotV1",
@@ -209,6 +209,10 @@
       "since": 0
     },
     {
+      "key": "export:ListCardPropsV1",
+      "since": 31
+    },
+    {
       "key": "export:ListFilterCatalog",
       "since": 0
     },
@@ -243,6 +247,10 @@
     {
       "key": "export:ListPageViewV1",
       "since": 0
+    },
+    {
+      "key": "export:ListRowGroupV1",
+      "since": 31
     },
     {
       "key": "export:ListSelectionActionV1",
@@ -2933,8 +2941,28 @@
       "since": 0
     },
     {
+      "key": "member:DetailTabContent.beside",
+      "since": 31
+    },
+    {
       "key": "member:DetailTabContent.content",
       "since": 0
+    },
+    {
+      "key": "member:DetailTabContent.down",
+      "since": 31
+    },
+    {
+      "key": "member:DetailTabContent.empty",
+      "since": 31
+    },
+    {
+      "key": "member:DetailTabContent.empty.hint",
+      "since": 31
+    },
+    {
+      "key": "member:DetailTabContent.empty.title",
+      "since": 31
     },
     {
       "key": "member:DetailTabContent.events",
@@ -2953,8 +2981,16 @@
       "since": 0
     },
     {
+      "key": "member:DetailTabContent.relationships",
+      "since": 31
+    },
+    {
       "key": "member:DetailTabContent.sections",
       "since": 0
+    },
+    {
+      "key": "member:DetailTabContent.up",
+      "since": 31
     },
     {
       "key": "member:DetailTabContent[kind=custom].content",
@@ -2967,6 +3003,30 @@
     {
       "key": "member:DetailTabContent[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailTabContent[kind=graph].beside",
+      "since": 31
+    },
+    {
+      "key": "member:DetailTabContent[kind=graph].down",
+      "since": 31
+    },
+    {
+      "key": "member:DetailTabContent[kind=graph].empty",
+      "since": 31
+    },
+    {
+      "key": "member:DetailTabContent[kind=graph].kind",
+      "since": 31
+    },
+    {
+      "key": "member:DetailTabContent[kind=graph].relationships",
+      "since": 31
+    },
+    {
+      "key": "member:DetailTabContent[kind=graph].up",
+      "since": 31
     },
     {
       "key": "member:DetailTabContent[kind=overview].events",
@@ -3149,8 +3209,28 @@
       "since": 0
     },
     {
+      "key": "member:DetailView.name",
+      "since": 31
+    },
+    {
       "key": "member:DetailView.operation",
       "since": 0
+    },
+    {
+      "key": "member:DetailView.panel",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.panel.content",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.panel.label",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.panel.onClose",
+      "since": 31
     },
     {
       "key": "member:DetailView.state",
@@ -3165,8 +3245,28 @@
       "since": 0
     },
     {
+      "key": "member:DetailView.tabs.beside",
+      "since": 31
+    },
+    {
       "key": "member:DetailView.tabs.content",
       "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs.down",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.tabs.empty",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.tabs.empty.hint",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.tabs.empty.title",
+      "since": 31
     },
     {
       "key": "member:DetailView.tabs.events",
@@ -3185,8 +3285,16 @@
       "since": 0
     },
     {
+      "key": "member:DetailView.tabs.relationships",
+      "since": 31
+    },
+    {
       "key": "member:DetailView.tabs.sections",
       "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs.up",
+      "since": 31
     },
     {
       "key": "member:DetailView.tabs[kind=custom].content",
@@ -3199,6 +3307,30 @@
     {
       "key": "member:DetailView.tabs[kind=custom].kind",
       "since": 0
+    },
+    {
+      "key": "member:DetailView.tabs[kind=graph].beside",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.tabs[kind=graph].down",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.tabs[kind=graph].empty",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.tabs[kind=graph].kind",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.tabs[kind=graph].relationships",
+      "since": 31
+    },
+    {
+      "key": "member:DetailView.tabs[kind=graph].up",
+      "since": 31
     },
     {
       "key": "member:DetailView.tabs[kind=overview].events",
@@ -3357,6 +3489,22 @@
       "since": 0
     },
     {
+      "key": "member:ListCardPropsV1.menu",
+      "since": 31
+    },
+    {
+      "key": "member:ListCardPropsV1.menu.id",
+      "since": 31
+    },
+    {
+      "key": "member:ListCardPropsV1.menu.key",
+      "since": 31
+    },
+    {
+      "key": "member:ListCardPropsV1.row",
+      "since": 31
+    },
+    {
       "key": "member:ListFilterCatalog.fields",
       "since": 0
     },
@@ -3367,6 +3515,30 @@
     {
       "key": "member:ListFilterCatalog.primary",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.cards",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterDefinition.cards.Card",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterDefinition.cards.first",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterDefinition.cards.label",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterDefinition.cards.table",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterDefinition.cards.wide",
+      "since": 31
     },
     {
       "key": "member:ListFilterDefinition.columns",
@@ -3403,6 +3575,26 @@
     {
       "key": "member:ListFilterDefinition.getRowKey",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterDefinition.groups",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterDefinition.groups.by",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterDefinition.groups.flat",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterDefinition.groups.grouped",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterDefinition.groups.label",
+      "since": 31
     },
     {
       "key": "member:ListFilterDefinition.lines",
@@ -3941,6 +4133,30 @@
       "since": 0
     },
     {
+      "key": "member:ListFilterPageViewV1.commands",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.commands.danger",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.commands.menu",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.commands.primary",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.commands.secondary",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.current",
+      "since": 31
+    },
+    {
       "key": "member:ListFilterPageViewV1.delete",
       "since": 0
     },
@@ -3955,6 +4171,30 @@
     {
       "key": "member:ListFilterPageViewV1.layer",
       "since": 6
+    },
+    {
+      "key": "member:ListFilterPageViewV1.lead",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.onOpenRow",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.panel",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.panel.content",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.panel.label",
+      "since": 31
+    },
+    {
+      "key": "member:ListFilterPageViewV1.panel.onClose",
+      "since": 31
     },
     {
       "key": "member:ListFilterPageViewV1.record",
@@ -3975,6 +4215,10 @@
     {
       "key": "member:ListFilterPageViewV1.typeTarget",
       "since": 0
+    },
+    {
+      "key": "member:ListFilterPageViewV1.unsaved",
+      "since": 31
     },
     {
       "key": "member:ListFilterSource.complete",
@@ -4017,6 +4261,30 @@
       "since": 0
     },
     {
+      "key": "member:ListPageDefinition.cards",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageDefinition.cards.Card",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageDefinition.cards.first",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageDefinition.cards.label",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageDefinition.cards.table",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageDefinition.cards.wide",
+      "since": 31
+    },
+    {
       "key": "member:ListPageDefinition.columns",
       "since": 0
     },
@@ -4047,6 +4315,26 @@
     {
       "key": "member:ListPageDefinition.getRowKey",
       "since": 0
+    },
+    {
+      "key": "member:ListPageDefinition.groups",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageDefinition.groups.by",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageDefinition.groups.flat",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageDefinition.groups.grouped",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageDefinition.groups.label",
+      "since": 31
     },
     {
       "key": "member:ListPageDefinition.lines",
@@ -4153,6 +4441,30 @@
       "since": 0
     },
     {
+      "key": "member:ListPageViewV1.commands",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.commands.danger",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.commands.menu",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.commands.primary",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.commands.secondary",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.current",
+      "since": 31
+    },
+    {
       "key": "member:ListPageViewV1.delete",
       "since": 0
     },
@@ -4167,6 +4479,30 @@
     {
       "key": "member:ListPageViewV1.layer",
       "since": 6
+    },
+    {
+      "key": "member:ListPageViewV1.lead",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.onOpenRow",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.panel",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.panel.content",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.panel.label",
+      "since": 31
+    },
+    {
+      "key": "member:ListPageViewV1.panel.onClose",
+      "since": 31
     },
     {
       "key": "member:ListPageViewV1.record",
@@ -4187,6 +4523,26 @@
     {
       "key": "member:ListPageViewV1.typeTarget",
       "since": 0
+    },
+    {
+      "key": "member:ListPageViewV1.unsaved",
+      "since": 31
+    },
+    {
+      "key": "member:ListRowGroupV1.detail",
+      "since": 31
+    },
+    {
+      "key": "member:ListRowGroupV1.id",
+      "since": 31
+    },
+    {
+      "key": "member:ListRowGroupV1.label",
+      "since": 31
+    },
+    {
+      "key": "member:ListRowGroupV1.to",
+      "since": 31
     },
     {
       "key": "member:ListSelectionActionV1.busy",

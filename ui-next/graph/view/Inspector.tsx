@@ -15,14 +15,17 @@ import {
   type Details,
   type EdgeInspector,
   type NodeInspector,
+  type MissingInspector,
   type StubInspector,
 } from '../core/inspector';
+import { calledOf } from '@omniviewdev/runtime/api';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { detailsKnownOf, inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
 import {
   dimensionLabel,
   INSPECTOR,
   LANDMARK,
+  MISSING,
   NO_PAGE,
   relationshipSense,
   relationshipTitle,
@@ -153,10 +156,12 @@ function NodeDetails({
 }: Props & { readonly inspector: NodeInspector }) {
   const { node } = inspector;
   const { address } = node.resource.reference;
+  const called = calledOf(node);
   const { details } = state;
   const ready = details?.kind === 'ready' ? details : undefined;
   const rows: InspectorPanelRow[] = [
     { label: INSPECTOR.kind, value: state.kindName(address.type) },
+    ...(called.id === undefined ? [] : [{ label: INSPECTOR.id, value: called.id }]),
     ...address.scope.map((entry) => ({
       label: dimensionLabel(entry.dimension),
       value: entry.value,
@@ -171,7 +176,7 @@ function NodeDetails({
   );
   return (
     <InspectorPanel
-      title={address.id}
+      title={called.name}
       visual={inspector.visual}
       meta={state.kindName(address.type)}
       status={
@@ -229,6 +234,26 @@ export function StubDetails({
     >
       <ResourceRef kind={kind} type={inspector.visual.type} state="stub" />
       <Marks marks={[{ icon: 'shield-off', ...INSPECTOR.marks.stub }]} />
+    </InspectorPanel>
+  );
+}
+
+/** What is selected when it is something that a resource leads to and the connection does not have: its name, its kind and that it is not found. */
+export function MissingDetails({
+  inspector,
+  onClose,
+}: {
+  readonly inspector: MissingInspector;
+  readonly onClose: () => void;
+}) {
+  return (
+    <InspectorPanel
+      title={inspector.missing.name}
+      visual={inspector.visual}
+      rows={[{ label: INSPECTOR.kind, value: inspector.missing.kind }]}
+      onClose={onClose}
+    >
+      <Marks marks={[{ icon: 'triangle-alert', tone: 'warning', ...MISSING }]} />
     </InspectorPanel>
   );
 }
@@ -293,6 +318,13 @@ export function Inspector({
         <EmptyState compact icon={INSPECTOR.empty.icon} title={INSPECTOR.empty.title} />
       ) : inspector.kind === 'node' ? (
         <NodeDetails model={model} state={state} say={say} inspector={inspector} />
+      ) : inspector.kind === 'missing' ? (
+        <MissingDetails
+          inspector={inspector}
+          onClose={() => {
+            model.select(undefined);
+          }}
+        />
       ) : inspector.kind === 'stub' ? (
         <StubDetails
           state={state}

@@ -68,6 +68,12 @@ export class AppError {
     "notDispatched"?: boolean;
 
     /**
+     * Unchanged is a host attestation for a failed run of a page's action: it was not sent, or its plugin's answer settles that
+     * nothing was changed. Absent, the run may have had an effect, whatever its code.
+     */
+    "unchanged"?: boolean;
+
+    /**
      * RetryAfterSeconds is how long the host answers the same call without asking the person, after they refused it or the like of it. It is
      * set where nobody was asked, and is zero for a refusal of the person.
      */
@@ -111,8 +117,8 @@ export class AppError {
         const $$createField5_0 = $$createType0;
         const $$createField6_0 = $$createType2;
         const $$createField11_0 = $$createType4;
-        const $$createField14_0 = $$createType6;
-        const $$createField15_0 = $$createType7;
+        const $$createField15_0 = $$createType6;
+        const $$createField16_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField5_0($$parsedSource["suggestions"]);
@@ -124,10 +130,10 @@ export class AppError {
             $$parsedSource["location"] = $$createField11_0($$parsedSource["location"]);
         }
         if ("providerAccess" in $$parsedSource) {
-            $$parsedSource["providerAccess"] = $$createField14_0($$parsedSource["providerAccess"]);
+            $$parsedSource["providerAccess"] = $$createField15_0($$parsedSource["providerAccess"]);
         }
         if ("fields" in $$parsedSource) {
-            $$parsedSource["fields"] = $$createField15_0($$parsedSource["fields"]);
+            $$parsedSource["fields"] = $$createField16_0($$parsedSource["fields"]);
         }
         return new AppError($$parsedSource as Partial<AppError>);
     }

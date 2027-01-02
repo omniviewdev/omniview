@@ -217,8 +217,34 @@
     grid-template-columns: minmax(0, 1fr) 16px;
   }
 
+  /* The words at the end of an option of one choice give way before its label does: the row is a line of boxes, as the closed select is. */
   .option[data-ov-counted][data-ov-single] {
-    grid-template-columns: minmax(0, 1fr) auto 16px;
+    display: flex;
+    gap: var(--ov-spacing-8);
+  }
+
+  .option[data-ov-single] > .body:has(+ [data-ov-part='option-meta']) {
+    flex: 1 0 auto;
+    /* The place of the tick and the two gaps. */
+    max-width: calc(100% - 32px);
+  }
+
+  /* The second line takes the room there is and asks for none: only a label moves the words at the end. */
+  .option[data-ov-single] > .body:has(+ [data-ov-part='option-meta']) > .description {
+    width: 0;
+    min-width: 100%;
+  }
+
+  .option > [data-ov-part='option-meta'] {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .option[data-ov-single] > .tick {
+    flex: none;
   }
 
   /* The tick of the chosen row: the glyph of a check in the icon role, in a 16 px place. */

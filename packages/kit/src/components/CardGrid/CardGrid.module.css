@@ -3,12 +3,16 @@
      columns that have no card, so a few cards share the whole width, and `min(100%, 280px)` lets one column be narrower than 280 px in a narrow box. */
   .list {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--_least, 280px)), 1fr));
     gap: var(--ov-spacing-12);
     min-width: 0;
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .list[data-ov-size='wide'] {
+    --_least: 360px;
   }
 
   /* A card's cell fills the row, so the card in it is as tall as the tallest of its row. The cell is plain: what lets a long list cost what is on screen
@@ -19,6 +23,11 @@
   .item {
     display: grid;
     min-width: 0;
+  }
+
+  /* A card that is not drawn holds its place: the height it had, else that of a card of the full anatomy. */
+  .item[data-ov-away] {
+    min-block-size: var(--_held, 151px);
   }
 
   /* With groups the sections are the grid's children: 20 px apart (the mock's `.form-section + .form-section`). */

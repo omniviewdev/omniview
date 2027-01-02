@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 88,
+  "revision": 89,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:53db9f365ac0c3e37083588f377b668155d268b30d42fb25014b522ee4a24c73",
+  "digest": "sha256:87604f26b297d675b183e83785bfb1f55b3aada3b96bca0b3df2870b59861881",
   "items": [
     {
       "key": "export:AccessChip",
@@ -434,6 +434,14 @@
       "since": 0
     },
     {
+      "key": "export:CopyButton",
+      "since": 89
+    },
+    {
+      "key": "export:CopyButtonProps",
+      "since": 89
+    },
+    {
       "key": "export:Count",
       "since": 0
     },
@@ -836,6 +844,18 @@
     {
       "key": "export:Field",
       "since": 0
+    },
+    {
+      "key": "export:FieldChange",
+      "since": 89
+    },
+    {
+      "key": "export:FieldChanges",
+      "since": 89
+    },
+    {
+      "key": "export:FieldChangesProps",
+      "since": 89
     },
     {
       "key": "export:FieldColumnOptions",
@@ -3674,6 +3694,18 @@
       "since": 0
     },
     {
+      "key": "export:WorldMap",
+      "since": 89
+    },
+    {
+      "key": "export:WorldMapPin",
+      "since": 89
+    },
+    {
+      "key": "export:WorldMapProps",
+      "since": 89
+    },
+    {
       "key": "export:ZoneToggle",
       "since": 0
     },
@@ -3952,6 +3984,10 @@
     {
       "key": "export:shapeGraph",
       "since": 0
+    },
+    {
+      "key": "export:sortRows",
+      "since": 89
     },
     {
       "key": "export:sortableItem",
@@ -4466,6 +4502,10 @@
       "since": 0
     },
     {
+      "key": "member:CanvasEdge.meaning",
+      "since": 89
+    },
+    {
       "key": "member:CanvasEdge.role",
       "since": 0
     },
@@ -4488,6 +4528,10 @@
     {
       "key": "member:CanvasEdge.to",
       "since": 0
+    },
+    {
+      "key": "member:CanvasEdge.tone",
+      "since": 89
     },
     {
       "key": "member:CanvasNode.activity",
@@ -4546,6 +4590,10 @@
       "since": 0
     },
     {
+      "key": "member:CanvasNode.identifier",
+      "since": 89
+    },
+    {
       "key": "member:CanvasNode.kind",
       "since": 0
     },
@@ -4600,6 +4648,10 @@
     {
       "key": "member:CanvasNode.visual",
       "since": 0
+    },
+    {
+      "key": "member:CanvasNode.width",
+      "since": 89
     },
     {
       "key": "member:CapacityMapGroup.aside",
@@ -4750,8 +4802,20 @@
       "since": 0
     },
     {
+      "key": "member:CardGridContent.nearOnly",
+      "since": 89
+    },
+    {
+      "key": "member:CardGridContent.onDrawnItems",
+      "since": 89
+    },
+    {
       "key": "member:CardGridContent.renderCard",
       "since": 0
+    },
+    {
+      "key": "member:CardGridContent.size",
+      "since": 89
     },
     {
       "key": "member:CardGridGroup.id",
@@ -4790,8 +4854,20 @@
       "since": 0
     },
     {
+      "key": "member:CardGridProps.nearOnly",
+      "since": 89
+    },
+    {
+      "key": "member:CardGridProps.onDrawnItems",
+      "since": 89
+    },
+    {
       "key": "member:CardGridProps.renderCard",
       "since": 0
+    },
+    {
+      "key": "member:CardGridProps.size",
+      "since": 89
     },
     {
       "key": "member:Cell.at",
@@ -5232,6 +5308,10 @@
     {
       "key": "member:ChoiceCardsProps.label",
       "since": 0
+    },
+    {
+      "key": "member:ChoiceCardsProps.layout",
+      "since": 89
     },
     {
       "key": "member:ChoiceCardsProps.level",
@@ -5862,6 +5942,30 @@
       "since": 0
     },
     {
+      "key": "member:CopyButtonProps.disabledReason",
+      "since": 89
+    },
+    {
+      "key": "member:CopyButtonProps.face",
+      "since": 89
+    },
+    {
+      "key": "member:CopyButtonProps.label",
+      "since": 89
+    },
+    {
+      "key": "member:CopyButtonProps.size",
+      "since": 89
+    },
+    {
+      "key": "member:CopyButtonProps.text",
+      "since": 89
+    },
+    {
+      "key": "member:CopyButtonProps.variant",
+      "since": 89
+    },
+    {
       "key": "member:CountProps.atLeast",
       "since": 0
     },
@@ -6062,6 +6166,10 @@
       "since": 83
     },
     {
+      "key": "member:DataTableHeading.menu",
+      "since": 89
+    },
+    {
       "key": "member:DataTableHeading.name",
       "since": 83
     },
@@ -6124,6 +6232,10 @@
     {
       "key": "member:DataTableNest.children",
       "since": 42
+    },
+    {
+      "key": "member:DataTableNest.groupsFirst",
+      "since": 89
     },
     {
       "key": "member:DataTableNest.heading",
@@ -6228,6 +6340,10 @@
     {
       "key": "member:DataTableProps.rowGlyph",
       "since": 0
+    },
+    {
+      "key": "member:DataTableProps.rowKeys",
+      "since": 89
     },
     {
       "key": "member:DataTableProps.rowMenu",
@@ -6504,6 +6620,10 @@
     {
       "key": "member:DataViewProps.table.rowGlyph",
       "since": 0
+    },
+    {
+      "key": "member:DataViewProps.table.rowKeys",
+      "since": 89
     },
     {
       "key": "member:DataViewProps.table.rowMenu",
@@ -7346,6 +7466,34 @@
       "since": 0
     },
     {
+      "key": "member:FieldChange.after",
+      "since": 89
+    },
+    {
+      "key": "member:FieldChange.before",
+      "since": 89
+    },
+    {
+      "key": "member:FieldChange.id",
+      "since": 89
+    },
+    {
+      "key": "member:FieldChange.label",
+      "since": 89
+    },
+    {
+      "key": "member:FieldChange.mono",
+      "since": 89
+    },
+    {
+      "key": "member:FieldChangesProps.label",
+      "since": 89
+    },
+    {
+      "key": "member:FieldChangesProps.rows",
+      "since": 89
+    },
+    {
       "key": "member:FieldContextValue.controlId",
       "since": 0
     },
@@ -7862,6 +8010,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphCanvasReady.firstFit",
+      "since": 89
+    },
+    {
       "key": "member:GraphCanvasReady.fit",
       "since": 0
     },
@@ -8376,6 +8528,10 @@
     {
       "key": "member:GraphLegendEntry.state",
       "since": 0
+    },
+    {
+      "key": "member:GraphLegendEntry.tone",
+      "since": 89
     },
     {
       "key": "member:GraphListProps.focusedEdgeId",
@@ -8970,6 +9126,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphSceneEdge.meaning",
+      "since": 89
+    },
+    {
       "key": "member:GraphSceneEdge.path",
       "since": 0
     },
@@ -8996,6 +9156,10 @@
     {
       "key": "member:GraphSceneEdge.to",
       "since": 0
+    },
+    {
+      "key": "member:GraphSceneEdge.tone",
+      "since": 89
     },
     {
       "key": "member:GraphSceneEdge.weak",
@@ -9142,6 +9306,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphSceneNode.identifier",
+      "since": 89
+    },
+    {
       "key": "member:GraphSceneNode.kindLabel",
       "since": 0
     },
@@ -9248,6 +9416,10 @@
     {
       "key": "member:GraphScenePath.radius",
       "since": 0
+    },
+    {
+      "key": "member:GraphScenePath.split",
+      "since": 89
     },
     {
       "key": "member:GraphScenePath.trunk",
@@ -10036,6 +10208,10 @@
     {
       "key": "member:InspectorPanelProps.children",
       "since": 0
+    },
+    {
+      "key": "member:InspectorPanelProps.footer",
+      "since": 89
     },
     {
       "key": "member:InspectorPanelProps.icon",
@@ -14406,6 +14582,10 @@
       "since": 0
     },
     {
+      "key": "member:ResourceCardProps.children",
+      "since": 89
+    },
+    {
       "key": "member:ResourceCardProps.lead",
       "since": 0
     },
@@ -14606,6 +14786,10 @@
       "since": 0
     },
     {
+      "key": "member:RichSelectOption.meta",
+      "since": 89
+    },
+    {
       "key": "member:RichSelectOption.value",
       "since": 0
     },
@@ -14640,6 +14824,10 @@
     {
       "key": "member:RichSelectProps.readOnly",
       "since": 0
+    },
+    {
+      "key": "member:RichSelectProps.search",
+      "since": 89
     },
     {
       "key": "member:RichSelectProps.value",
@@ -17058,6 +17246,10 @@
       "since": 0
     },
     {
+      "key": "member:TextInputProps.suffix",
+      "since": 89
+    },
+    {
       "key": "member:TextInputProps.value",
       "since": 0
     },
@@ -18708,6 +18900,46 @@
     {
       "key": "member:WorkspaceToolbarProps.label",
       "since": 0
+    },
+    {
+      "key": "member:WorldMapPin.id",
+      "since": 89
+    },
+    {
+      "key": "member:WorldMapPin.label",
+      "since": 89
+    },
+    {
+      "key": "member:WorldMapPin.latitude",
+      "since": 89
+    },
+    {
+      "key": "member:WorldMapPin.longitude",
+      "since": 89
+    },
+    {
+      "key": "member:WorldMapPin.tone",
+      "since": 89
+    },
+    {
+      "key": "member:WorldMapPin.value",
+      "since": 89
+    },
+    {
+      "key": "member:WorldMapPin.valueText",
+      "since": 89
+    },
+    {
+      "key": "member:WorldMapProps.label",
+      "since": 89
+    },
+    {
+      "key": "member:WorldMapProps.maxLabels",
+      "since": 89
+    },
+    {
+      "key": "member:WorldMapProps.pins",
+      "since": 89
     },
     {
       "key": "member:ZoneToggleProps.label",

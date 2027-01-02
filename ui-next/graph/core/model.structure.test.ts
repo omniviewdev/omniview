@@ -90,7 +90,7 @@ describe('the structure of a Graph tab', () => {
     expect(model.getSnapshot().graphLensChoices).toContain(dependencies);
     // Turning to a flow asks once more, for the recorded facts its cards say. A lens or a hidden relationship asks for nothing.
     expect(host.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([
-      undefined,
+      ['displayName'],
       HOST_FACTS,
     ]);
   });
@@ -144,9 +144,9 @@ describe('the structure of a Graph tab', () => {
     expect(host.calls.history).toHaveLength(1);
     // Only a change of drawing asks again, for the facts that drawing says: not the lenses, the directions or the selection.
     expect(host.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([
-      undefined,
+      ['displayName'],
       HOST_FACTS,
-      undefined,
+      ['displayName'],
     ]);
   });
 
@@ -184,7 +184,7 @@ describe('the structure of a Graph tab', () => {
     expect(calls[2]?.cancelled()).toBe(true);
     expect(calls[3]?.request.attributes).toEqual(['zone', ...HOST_FACTS]);
     model.setProjection(placement, false, 'rings');
-    expect(calls[4]?.request).not.toHaveProperty('attributes');
+    expect(calls[4]?.request.attributes).toEqual(['displayName']);
     stop();
   });
 
@@ -336,7 +336,7 @@ describe('the structure of a Graph tab', () => {
     });
     // Drawing the restored choice as a flow asks once, for the facts of its cards; the result's choice asks for nothing.
     expect(restored.host.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([
-      undefined,
+      ['displayName'],
       HOST_FACTS,
     ]);
     const other = world({ window: first.window }).model.getSnapshot();

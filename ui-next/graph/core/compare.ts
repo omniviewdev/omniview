@@ -14,6 +14,7 @@ import type {
   GraphResource,
 } from '@omniviewdev/runtime/models';
 import {
+  calledOf,
   idOfEdge,
   isStubId,
   membersOf,
@@ -350,8 +351,17 @@ export function changeRowsOf(input: {
   readonly gaps: readonly TimeSpan[];
   readonly kindName: (type: string) => string;
   readonly relationshipName: (type: string) => string;
+  /** What a resource is called: a change holds no fact of it, so the picture that is drawn says it. */
+  readonly nodes: GraphNeighbourhood['nodes'];
 }): ChangeRows {
-  const { changes, gaps, kindName, relationshipName } = input;
+  const { changes, gaps, kindName, relationshipName, nodes } = input;
+  const names = new Map(
+    nodes.flatMap((node) =>
+      node.stub === undefined ? [[node.resource.addressKey, calledOf(node).name] as const] : [],
+    ),
+  );
+  const called = ({ addressKey, reference }: GraphResource): string =>
+    names.get(addressKey) ?? reference.address.id;
   const items: Array<{ readonly at: bigint; readonly order: number; readonly row: ChangeListRow }> =
     [];
   const targets = new Map<string, RowTarget>();
@@ -382,7 +392,7 @@ export function changeRowsOf(input: {
           ...timeOf(change.at, change.atGap),
           subject: {
             type: kindName(change.resource.reference.address.type),
-            name: change.resource.reference.address.id,
+            name: called(change.resource),
           },
           visual: visualOf(change.resource),
         },
@@ -404,7 +414,7 @@ export function changeRowsOf(input: {
           ...timeOf(change.at, change.atGap),
           subject: {
             type: relationshipName(change.type),
-            name: `${change.source.reference.address.id} → ${change.target.reference.address.id}`,
+            name: `${called(change.source)} → ${called(change.target)}`,
           },
           chips: [
             {

@@ -389,10 +389,17 @@ describe('PageHeader, the identity line (design 12 PH3, FS1)', () => {
   });
 
   it('is the 28 px line, never plain, as soon as it holds a state or a fact', () => {
-    const { container } = render(header({ state: { role: 'healthy', label: 'Ready' } }));
-    expect(
-      container.querySelector<HTMLElement>('[data-ov-meta]')!.hasAttribute('data-ov-line'),
-    ).toBe(false);
+    // A page that loads has facts alone, and its state comes with the object: the line is the same one, so that nothing moves.
+    for (const props of [
+      { state: { role: 'healthy', label: 'Ready' } },
+      { facts: [{ text: 'east' }] },
+    ] as const) {
+      const { container, unmount } = render(header(props));
+      expect(
+        container.querySelector<HTMLElement>('[data-ov-meta]')!.hasAttribute('data-ov-line'),
+      ).toBe(false);
+      unmount();
+    }
   });
 });
 

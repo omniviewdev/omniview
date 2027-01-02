@@ -168,6 +168,8 @@ export type Description = {
    * What the page itself said to tell it from another that reads alike, in a person's words: it comes before `facets`, whose words can be ids of the route. `''`: the page said that it has none. Absent: the page has not said yet, and a tab keeps what its page said before.
    */
   readonly qualifier?: string | undefined;
+  /** The name the page gives the object it is about, where the route names it by an id: `title` and the last crumb say it already. `''`: the page gives none. Absent: the page has not said yet, and a tab keeps what its page said before. */
+  readonly named?: string | undefined;
   /** What the plugin is called, for the tooltip and as the last facet. Absent for a host page. */
   readonly pluginName?: string | undefined;
   /** `none`: a fresh blank view, so every open is a new tab (S26). */
@@ -246,6 +248,8 @@ export type Face = {
   readonly facets: readonly string[];
   /** What the page said to tell it from another (`Description.qualifier`), before `facets`. */
   readonly qualifier?: string | undefined;
+  /** The name the page gave its object (`Description.named`). */
+  readonly named?: string | undefined;
   readonly pluginName: string;
   readonly singleton: boolean;
   readonly identity: 'key' | 'none';

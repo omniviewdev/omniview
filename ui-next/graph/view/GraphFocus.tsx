@@ -3,6 +3,7 @@ import {
   sameSubject,
   type SubjectV1,
 } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import { calledOf } from '@omniviewdev/runtime/api';
 import { usePageContext } from '../../plugins/host/context/context';
 import { selectedResourceOf, subjectOf, type FocusState } from '../core/focus';
 import type { GraphRequest } from '../route';
@@ -26,9 +27,13 @@ export function GraphFocus({
 }) {
   const { setFocus } = usePageContext();
   const resource = selectedResourceOf(state, drawn);
+  const called =
+    resource !== undefined && state.inspector?.kind === 'node'
+      ? calledOf(state.inspector.node).name
+      : undefined;
   const focus = useMemo(
-    () => (resource === undefined ? undefined : subjectOf(resource)),
-    [resource],
+    () => (resource === undefined ? undefined : subjectOf(resource, called)),
+    [resource, called],
   );
   const written = useRef<SubjectV1 | undefined>(undefined);
   useEffect(() => {

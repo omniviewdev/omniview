@@ -1,13 +1,13 @@
 {
   "id": "host/ui-extensions@2",
   "native": "@omniviewdev/runtime/ui/extensions/v2",
-  "revision": 16,
+  "revision": 17,
   "kind": [
     "ts",
     "protocol"
   ],
   "direction": "provided",
-  "digest": "sha256:4bcf4149a287a7e4a0e8c594cb4563855e58fa919e399588e0ab55a06de92bc7",
+  "digest": "sha256:c892f76e9c784075534fcdf0953d87e9e74c886b720722894eddc24ff2f7a3a3",
   "items": [
     {
       "key": "export:ColumnSourceV2",
@@ -1294,6 +1294,10 @@
       "since": 0
     },
     {
+      "key": "member:GraphCoverage.listed",
+      "since": 17
+    },
+    {
       "key": "member:GraphCoverage.partial",
       "since": 0
     },
@@ -2210,6 +2214,18 @@
       "since": 3
     },
     {
+      "key": "member:GraphListed.connection",
+      "since": 17
+    },
+    {
+      "key": "member:GraphListed.plugin",
+      "since": 17
+    },
+    {
+      "key": "member:GraphListed.types",
+      "since": 17
+    },
+    {
       "key": "member:GraphMatch.attributes",
       "since": 1
     },
@@ -2348,6 +2364,10 @@
     {
       "key": "member:GraphNode.stub",
       "since": 1
+    },
+    {
+      "key": "member:GraphNode.unanswered",
+      "since": 17
     },
     {
       "key": "member:GraphNode.unresolved",

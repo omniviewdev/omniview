@@ -323,6 +323,20 @@ func TestALinkModeThatIsNotOneIsRefusedAndOffFollowsNone(t *testing.T) {
 	assert.Empty(t, hood.Coverage.Indexing)
 }
 
+func TestAReadOfSomeRelationshipsFollowsNoKeyOfAnother(t *testing.T) {
+	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, true, false)}, 1)
+	window := invocation.NewScope(invocation.KindWindow)
+
+	followed, err := w.read(window, "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Relationships: []string{usesSerialRule().Relationship}})
+	require.NoError(t, err)
+	assert.Len(t, followed.Nodes, 2)
+
+	other, err := w.read(window, "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Relationships: []string{"exposes"}})
+	require.NoError(t, err)
+	assert.Len(t, other.Nodes, 1, "a key link of a relationship that the read leaves out is not walked")
+	assert.Empty(t, other.Edges)
+}
+
 // A read of another instant than now has no live end: the live index holds what is now. It says which types it left out, for the connections the caller may read, and names no resource.
 func TestAReadOfAnotherInstantSaysWhichLiveEndsItLeftOut(t *testing.T) {
 	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, true, false)}, 1, access.WithAgents(accesstest.NewAgents("session-1",

@@ -496,6 +496,7 @@ describe('ChoiceCards examples', () => {
       'CallerMark',
       'Searchable',
       'NarrowContainer',
+      'InForm',
     ]);
   });
 });
@@ -536,5 +537,42 @@ describe('ChoiceCards names', () => {
     expect(
       screen.getAllByRole('group').map((group) => text(group.getAttribute('aria-labelledby'))),
     ).toEqual(['First group', 'Second group', 'Third group']);
+  });
+});
+
+describe('ChoiceCards in a form', () => {
+  const PLAIN: readonly ChoiceCardGroup[] = [
+    {
+      id: 'all',
+      options: [
+        { value: 'one', title: 'One', description: 'One answer', visual: { icon: 'dot' } },
+        { value: 'split', title: 'Split', description: 'By share', visual: { icon: 'scale' } },
+      ],
+    },
+  ];
+
+  it('draws the cards of a group without a title with no heading and no group, named by the label', () => {
+    view({ groups: PLAIN, layout: 'form', value: 'one' });
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Kind of credential' })).toBeDefined();
+    expect(radios()).toHaveLength(2);
+  });
+
+  it('draws a plain glyph and not a tile, and still checks the chosen card with a mark', () => {
+    const { container } = view({ groups: PLAIN, layout: 'form', value: 'split' });
+    expect(container.querySelector('[data-ov-part="lead"] svg')?.getAttribute('data-ov-size')).toBe(
+      container.querySelector('[data-ov-part="check"]')?.getAttribute('data-ov-size'),
+    );
+    expect(container.querySelectorAll('[data-ov-part="check"]')).toHaveLength(1);
+    expect(radios()[1]?.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('moves and chooses with the arrow keys as the gallery does', () => {
+    const { onValueChange } = view({ groups: PLAIN, layout: 'form', value: 'one' });
+    focus(0);
+    press('ArrowRight');
+    expect(document.activeElement).toBe(radios()[1]);
+    expect(onValueChange.mock.calls.length).toBeLessThanOrEqual(1);
   });
 });

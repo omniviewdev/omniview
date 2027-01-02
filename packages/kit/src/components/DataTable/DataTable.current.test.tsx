@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
@@ -65,6 +65,67 @@ describe('the current row', () => {
     );
     expect(rowOf('r1').getAttribute('aria-selected')).toBe('true');
     expect(rowOf('r0').hasAttribute('aria-selected')).toBe(false);
+  });
+
+  it('gives the rows of a flat table the keys with `rowKeys`, as a grid with no levels', () => {
+    const activate = vi.fn();
+    render(
+      <DataTable
+        label="T"
+        rows={ROWS.slice(0, 3)}
+        getRowKey={getRowKey}
+        columns={columns}
+        onRowActivate={activate}
+        rowKeys
+      />,
+    );
+    const grid = screen.getByRole('grid', { name: 'T' });
+    expect(screen.queryByRole('treegrid')).toBeNull();
+    expect(grid.querySelector('[data-ov-part="content"]')).toBeNull();
+    for (const name of ['aria-level', 'aria-setsize', 'aria-posinset', 'aria-expanded']) {
+      expect(grid.querySelector(`[${name}]`)).toBeNull();
+    }
+
+    expect(rowOf('r0').tabIndex).toBe(0);
+    expect(rowOf('r1').tabIndex).toBe(-1);
+    act(() => {
+      rowOf('r0').focus();
+    });
+    fireEvent.keyDown(rowOf('r0'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(rowOf('r1'));
+    fireEvent.keyDown(rowOf('r1'), { key: 'Enter' });
+    expect(activate.mock.calls.map(([row]) => (row as { id: string }).id)).toEqual(['r1']);
+  });
+
+  it('says which rows of a grid are ticked', () => {
+    render(
+      <DataTable
+        label="T"
+        rows={ROWS.slice(0, 2)}
+        getRowKey={getRowKey}
+        columns={columns}
+        rowKeys
+        selection={{ selected: new Set(['r0']), onToggle: () => undefined, label: (row) => row.id }}
+      />,
+    );
+    expect(screen.getByRole('grid').getAttribute('aria-multiselectable')).toBe('true');
+    expect(rowOf('r0').getAttribute('aria-selected')).toBe('true');
+    expect(rowOf('r1').getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('ignores `rowKeys` on a table that nests', () => {
+    render(
+      <DataTable
+        label="T"
+        rows={ROWS.slice(0, 2)}
+        getRowKey={getRowKey}
+        columns={columns}
+        rowKeys
+        nest={{ children: () => undefined, open: new Set(), onOpenChange: () => undefined }}
+      />,
+    );
+    expect(screen.getByRole('treegrid')).toBeTruthy();
+    expect(rowOf('r0').getAttribute('aria-level')).toBe('1');
   });
 
   it('leaves what is selected to the checkboxes of a tree grid that has them', () => {

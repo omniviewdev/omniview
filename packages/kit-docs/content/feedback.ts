@@ -193,6 +193,15 @@ export const entries = {
       'For the parts of one whole use StackBar, for one amount against a bound use Meter, and for two dimensions of the same measure use Heatmap.',
     ],
   },
+  WorldMap: {
+    summary:
+      'Places on a map of the world: land as a grid of dots and a circle for each pin, sized by its value: where requests enter, where sites are.',
+    guidance: [
+      'Name the map with label. Give each pin an id, a latitude, a longitude and a label, and its amount as value with your words and unit in valueText.',
+      'The largest pins are labelled where a label fits without meeting another; maxLabels limits how many. Every pin says itself in its tip and in the list for assistive technology.',
+      'A tone never says something alone: put the state in valueText too. The map shows latitudes 80 to -58; a pin outside it is in the list only.',
+    ],
+  },
   Donut: {
     summary:
       'The parts of a whole in a ring, with a figure in the middle and an optional key: members by health, access by policy.',

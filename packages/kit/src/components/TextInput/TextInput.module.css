@@ -22,4 +22,124 @@
   .input[data-ov-width='fill'] {
     width: 100%;
   }
+
+  /* Words that follow the text inside the field, at its end. The face is the group's, so the text ends where the words start, whatever they measure, and the states of the field paint it through the face's own properties. The words
+     take at most 60% of the field and end in an ellipsis. */
+  .affixed {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    max-width: 100%;
+    cursor: text;
+  }
+
+  .affixed[data-ov-width='short'] {
+    width: var(--ov-field-width-short);
+  }
+
+  .affixed[data-ov-width='normal'] {
+    width: var(--ov-field-width-normal);
+  }
+
+  .affixed[data-ov-width='wide'] {
+    width: var(--ov-field-width-wide);
+  }
+
+  .affixed[data-ov-width='fill'] {
+    width: 100%;
+  }
+
+  .affixed:focus-within {
+    --_border: var(--ov-focus-ring-inner);
+
+    outline: 2px solid var(--_ring);
+    outline-offset: 0;
+  }
+
+  .affixed:has(> [data-ov-validation='warning']) {
+    --_border: var(--ov-warning-control-inactive);
+  }
+
+  .affixed:has(> [data-ov-validation='warning']):focus-within {
+    --_border: var(--ov-bg-island);
+    --_ring: var(--ov-warning-control);
+  }
+
+  .affixed:has(> [aria-invalid='true']) {
+    --_border: var(--ov-error-control-inactive);
+  }
+
+  .affixed:has(> [aria-invalid='true']):focus-within {
+    --_border: var(--ov-bg-island);
+    --_ring: var(--ov-error-control);
+  }
+
+  .affixed:has(> [readonly]:not([aria-disabled='true'])) {
+    --_bg: var(--ov-bg-inline);
+    --_border: var(--ov-border-subtle);
+  }
+
+  .affixed:has(> [aria-disabled='true']) {
+    --_fg: var(--ov-fg-disabled);
+    --_border: var(--ov-border-disabled);
+
+    cursor: default;
+  }
+
+  /* The field in the group has no face of its own. */
+  .bare {
+    flex: 1 1 0;
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-feature-settings: inherit;
+    letter-spacing: normal;
+    text-overflow: ellipsis;
+    outline: 0;
+  }
+
+  .bare[data-ov-mono='true'] {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+  }
+
+  .bare::placeholder {
+    color: var(--ov-fg-muted);
+    opacity: 1;
+  }
+
+  .bare[aria-disabled='true']::placeholder {
+    color: var(--ov-fg-disabled);
+  }
+
+  .suffix {
+    flex: 0 1 auto;
+    max-width: 60%;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .bare[aria-disabled='true'] + .suffix {
+    color: var(--ov-fg-disabled);
+  }
+
+  /* The ring of a field without a group is the system's own there. */
+  @media (forced-colors: active) {
+    .affixed {
+      --_system-ring: Highlight;
+    }
+
+    .affixed:focus-within {
+      outline-color: var(--_system-ring);
+    }
+  }
 }

@@ -24,6 +24,7 @@ import type {
   DataTableColumn,
   DataTableDirection,
   DataTableLayout,
+  DataTableNest,
   DataTableProps,
   DataTableSort,
 } from './types';
@@ -56,6 +57,12 @@ const TWO_LINES = 40;
 const INTERACTIVE =
   'button, a[href], input, select, textarea, label, summary, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="textbox"], [role="combobox"], [contenteditable]:not([contenteditable="false"]), [tabindex]';
 
+/** What `rowKeys` nests by: no row holds others. */
+const NO_NEST: DataTableNest<unknown> = {
+  children: () => undefined,
+  open: new Set(),
+  onOpenChange: () => undefined,
+};
 const OPEN_DIALOG = 'dialog[open], [role="dialog"][aria-modal="true"]';
 
 /** Native modal focus can pass through the viewport when the invoker becomes inert or the dialog is detached. */
@@ -260,13 +267,16 @@ export function DataTable<TRow>({
   rowGlyph,
   groupStart,
   nest,
+  rowKeys,
   onDrawnRows,
   handle,
   ...rest
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLSpanElement>(null);
-  useRowTabStop(regionRef, nest !== undefined);
+  // A flat table with `rowKeys` has the keys of a nested one over rows that hold nothing: the same walk, with no levels said.
+  const keyed = nest ?? (rowKeys === true ? (NO_NEST as DataTableNest<TRow>) : undefined);
+  useRowTabStop(regionRef, keyed !== undefined);
   // Which axes the region is scrolled on, as bits (1 sideways, 2 down): the pinned edge's line shows by it, and on glass, where a sticky cell is clear at rest, so does its cover.
   const [scrolled, setScrolled] = useState(0);
   const scrolledRef = useRef(0);
@@ -278,13 +288,13 @@ export function DataTable<TRow>({
 
   // The row model gets every column that is declared, the fit and the parts only the ones that are drawn.
   const flat = useRowModel({
-    rows: nest === undefined ? rows : NO_ROWS,
+    rows: keyed === undefined ? rows : NO_ROWS,
     getRowKey,
     columns,
     sort,
     rowsAreImmutable,
   });
-  const nested = useNestRows({ rows, nest, getRowKey, columns, sort, rowsAreImmutable });
+  const nested = useNestRows({ rows, nest: keyed, getRowKey, columns, sort, rowsAreImmutable });
   const sorted: ReadonlyArray<SortedRow<TRow>> = nested ?? flat;
   const chosen = useVisibleColumns(columns, layout);
   const rowHeight = useMeasure(
@@ -323,7 +333,7 @@ export function DataTable<TRow>({
   const { keysRef, scrollTopRef } = useNestView(regionRef, nested, {
     rowHeight,
     order: `${sort?.column ?? ''} ${sort?.direction ?? ''}`,
-    nest,
+    nest: keyed,
     activatable: onRowActivate !== undefined,
     ticks: selection?.keys === 'space',
   });
@@ -334,7 +344,7 @@ export function DataTable<TRow>({
   useDrawnRows(onDrawnRows, sorted, items, nested);
   // The column that draws the chevron and the indent: the identity, or the first where the table names none.
   const identity =
-    nested === undefined
+    nest === undefined
       ? -1
       : Math.max(
           0,
@@ -783,7 +793,7 @@ export function DataTable<TRow>({
       tabIndex={0}
       data-ov-lines={lines}
       data-ov-glyph={rowGlyph}
-      data-ov-nest={nest === undefined ? undefined : ''}
+      data-ov-nest={keyed === undefined ? undefined : ''}
       data-ov-headings={below === undefined ? undefined : ''}
       data-ov-boxes={boxes === 'near' ? (selection!.selected.size > 0 ? 'all' : 'near') : undefined}
       data-ov-menus={rowMenuShown === 'near' ? 'near' : undefined}
@@ -870,9 +880,9 @@ export function DataTable<TRow>({
           '--_pin-3': offset(3),
           '--_pin-4': offset(4),
         }}
-        role={nest === undefined ? undefined : 'treegrid'}
-        aria-label={nest === undefined ? undefined : label}
-        aria-multiselectable={nest !== undefined && hasSelection ? true : undefined}
+        role={keyed === undefined ? undefined : nest === undefined ? 'grid' : 'treegrid'}
+        aria-label={keyed === undefined ? undefined : label}
+        aria-multiselectable={keyed !== undefined && hasSelection ? true : undefined}
         aria-rowcount={sorted.length + 1}
         data-ov-fits={(scrolled & 1) === 0 && width > 0 && plan.total <= width ? '' : undefined}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}

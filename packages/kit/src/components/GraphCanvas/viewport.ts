@@ -116,6 +116,37 @@ export function fitViewport(
 export const fitContent = (content: GraphRect, size: GraphSize, readable: boolean): GraphViewport =>
   fitViewport(content, size, FIT_PADDING, FIT_MAX_SCALE, readable ? FIT_MIN_SCALE : MIN_SCALE);
 
+/** The least scale at which a flow that opens to be read (`firstFit="readable"`) draws its cards: every line of a card stays above 9 px. */
+export const READABLE_MIN_SCALE = 0.8;
+
+/** The first view of a flow that opens to be read: the whole of it when it fits at `READABLE_MIN_SCALE`, else that scale with `start` (the box of its centre, else its first corner) as near the middle as the edges of the drawing allow. An axis with room for the whole of it is centred. */
+export function readableStart(
+  content: GraphRect,
+  size: GraphSize,
+  start: GraphRect | undefined,
+): GraphViewport {
+  const whole = fitContent(content, size, false);
+  if (whole.k >= READABLE_MIN_SCALE) {
+    return whole;
+  }
+
+  const k = READABLE_MIN_SCALE;
+  const place = (low: number, high: number, at: number, extent: number): number => {
+    const first = FIT_PADDING - k * low;
+    const last = extent - FIT_PADDING - k * high;
+    return last >= first
+      ? extent / 2 - (k * (low + high)) / 2
+      : Math.max(last, Math.min(first, extent / 2 - k * at));
+  };
+
+  const { x0, y0, x1, y1 } = content;
+  return {
+    x: place(x0, x1, start === undefined ? x0 : (start.x0 + start.x1) / 2, size.width),
+    y: place(y0, y1, start === undefined ? y0 : (start.y0 + start.y1) / 2, size.height),
+    k,
+  };
+}
+
 /** Zooms by `factor` about a point of the drawing (in pixels from its top-left), which stays where it is. The scale stays between its limits. */
 export function zoomAt(viewport: GraphViewport, factor: number, about: GraphPoint): GraphViewport {
   const k = clampScale(viewport.k * factor);

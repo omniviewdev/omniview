@@ -209,7 +209,7 @@ describe('the chips of the host on a flow', () => {
 
   it('draws none in rings, which ask for none of the facts', async () => {
     const made = await opened();
-    expect(made.host.calls.neighbourhood[0]?.request).not.toHaveProperty('attributes');
+    expect(made.host.calls.neighbourhood[0]?.request.attributes).toEqual(['displayName']);
     made.host.calls.neighbourhood[0]?.resolve(answer({ attributes: { restarts: 2 } }));
     await settle();
     expect(nodeOf(made)?.chips).toBeUndefined();

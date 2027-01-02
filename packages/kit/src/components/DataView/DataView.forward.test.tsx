@@ -78,6 +78,7 @@ const table = {
   groupStart: (row: Item) => row.key === 'b',
   onDrawnRows: () => undefined,
   handle: { current: null },
+  rowKeys: true,
   layout,
   onLayoutChange: () => undefined,
 } as const satisfies Required<Pick<DataTableProps<Item>, Forwarded>>;

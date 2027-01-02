@@ -91,7 +91,13 @@ type worldSource struct {
 	hosted []hostgraph.Node
 	// holds says of each question, in order, whether the history has accepted the rules in force; past its end it has.
 	holds []bool
+	// narrowed are the types that a connection follows in some scopes only, and leavesOut the kinds of which a value may be missing.
+	narrowed, leavesOut map[string]bool
 }
+
+func (s *worldSource) ListsEverywhere(_, _, typ string) bool { return !s.narrowed[typ] }
+
+func (s *worldSource) LeavesOut(_, _, kind string) bool { return s.leavesOut[kind] }
 
 func (s *worldSource) HistoryHolds([]graphhistory.KeyLinkRule) bool {
 	if len(s.holds) == 0 {

@@ -161,8 +161,8 @@ export function Path(request: graphquery$0.PathRequest): $CancellablePromise<gra
  * person's refresh of what the section of a resource says is as old as its last list. Only a window of the host may ask, and the connection is admitted as for a read of it. It never waits
  * for a list: it says what it did, and the change that the list makes when it lands is told as any change of what a window reads is.
  * 
- * A connection is listed at most once in an interval, whoever asks, and a request that comes while a list of it is under way is one with that list: the answer says which of the two
- * it was, and, for a request that was refused, when it may come again. It says nothing of what the host holds of the keys of the connection, and it takes no slot, for it reads nothing.
+ * A connection is listed at most once in an interval, whoever asks, and a request that comes sooner is kept and runs once when the interval ends: the answer says so, and when. It says
+ * nothing of what the host holds of the keys of the connection, and it takes no slot, for it reads nothing.
  */
 export function RefreshLinks(request: $models.GraphRefreshLinksRequest): $CancellablePromise<$models.GraphRefreshLinksResult> {
     return $Call.ByID(997878592, request).then(($result: any) => {

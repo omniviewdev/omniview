@@ -6,8 +6,9 @@ const HELD = { tab: { metaKey: true, ctrlKey: true }, window: { shiftKey: true }
 /** What a row's menu offers for the page its name leads to: a tab behind the one on screen, and a window where the app has them. They stand first, apart from what follows (a menu draws no line after its last item). Nothing for a row whose name is no link. */
 export function rowOpenItems(trigger: Element, windows: boolean): readonly MenuItem[] {
   const row = trigger.closest<HTMLTableRowElement>('tr[data-ov-index]');
-  // The name is the first cell that says something, where a page draws it with no identity cell.
+  // The name is the first cell that says something, where a page draws it with no identity cell. Of a card it is the title.
   const name =
+    trigger.closest('[data-ov-part="resource-card"]')?.querySelector('[data-ov-part="title"]') ??
     row?.querySelector('[data-ov-part="identity"]') ??
     Array.from(row?.cells ?? []).find(
       (cell) => !cell.hasAttribute('data-ov-kind') && cell.textContent.trim() !== '',

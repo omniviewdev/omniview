@@ -4,6 +4,8 @@ export { graphHintAttributes, graphLensChoices } from './hints';
 export { graphAgesMatter } from './graphChips';
 export { graphAttributes, graphLenses, offeredGraphLenses } from './lenses';
 export type { GraphGroupBy, GraphLens } from './lenses';
+export { calledOf, NAME_FACT, recordedName } from './names';
+export { relationWords } from './relations';
 export { roleOf } from './roles';
 export { ghostOf, hueOf, idOfEdge, projectGraph, sceneOf, visualOf, withGhost } from './scene';
 export type {
@@ -22,6 +24,7 @@ export type {
   SceneWords,
 } from './scene';
 export type { GraphKit } from './kit';
+export type { SceneMissing } from './missing';
 export { isStubId, stubNamesOf } from './stubs';
 export {
   axisChangesOf,

@@ -20,7 +20,49 @@ const member = (id: string, groupId?: string): CanvasNode => ({
   state: 'present',
 });
 
+it('gives a wide card more room and more of its name, on every rank alike', () => {
+  const label = 'api.acme.example · blue';
+  const nodes = ['owner', 'child'].map((id, step) => ({
+    ...member(id),
+    label,
+    step,
+    width: 'wide' as const,
+  }));
+  const edges = [
+    {
+      id: 'owns',
+      from: 'owner',
+      to: 'child',
+      role: 'hierarchy' as const,
+      state: 'present' as const,
+    },
+  ];
+  const { nodes: placed } = layoutGraph(
+    buildModel(nodes, edges, undefined, false),
+    'flow',
+    2,
+    undefined,
+    { direction: 'right', groups: [] },
+  );
+  expect(placed.map(({ box, label: drawn }) => [box.x1 - box.x0, drawn])).toEqual([
+    [240, label],
+    [240, label],
+  ]);
+  const at = new Map(placed.map(({ id, box }) => [id, box]));
+  expect(at.get('child')!.x0).toBeGreaterThan(at.get('owner')!.x1);
+});
+
 describe('flow list', () => {
+  it('says an identifier in the row, which the card does not draw', () => {
+    const [row] = graphRows({
+      layout: 'flow',
+      kinds: FLOW_KINDS,
+      nodes: [{ ...member('owner'), identifier: 'w-0c41' }],
+      edges: [],
+    });
+    expect(row?.details).toEqual(['w-0c41']);
+  });
+
   it.each([false, true])(
     'keeps the original frame paths and private reference when a deeper frame is collapsed: %s',
     (collapsed) => {
@@ -653,6 +695,18 @@ describe('the reason in rows', () => {
       /error\. Cannot reach replica\./i,
     );
     expect(describeRow(row, wordsFor(SAMPLE_NOUNS), false)).not.toContain('shop');
+  });
+
+  it('says once a status that the state already says', () => {
+    const nodes: CanvasNode[] = [
+      {
+        ...member('gone'),
+        stateLabel: 'Not found',
+        status: { role: 'attention', label: 'Not found' },
+      },
+    ];
+    const [row] = graphRows({ layout: 'flow', kinds: FLOW_KINDS, nodes, edges: [] });
+    expect(row?.state).toBe('Not found (Needs attention)');
   });
 
   it('is not repeated where the state or status already says the whole of it', () => {

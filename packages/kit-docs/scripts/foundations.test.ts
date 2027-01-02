@@ -294,16 +294,16 @@ export const GLYPHS = {
     assert.throws(() => buildIcons({ revision: 'x', glyphs, tags: { nope: ['a'] } }), /"nope"/);
   });
 
-  test('the registry of Kit has 185 glyphs from two sources, and every tag names one of them', () => {
+  test('the registry of Kit has 191 glyphs from two sources, and every tag names one of them', () => {
     const icons = buildIcons({
       revision: 'abc',
       glyphs: readKit('src/components/Icon/glyphs.ts'),
       tags: iconTags,
     });
-    assert.equal(icons.icons.length, 185);
+    assert.equal(icons.icons.length, 191);
     assert.equal(
       icons.sources.reduce((sum, { count }) => sum + count, 0),
-      185,
+      191,
     );
     assert.deepEqual(
       icons.sources.map(({ id }) => id),
@@ -388,7 +388,7 @@ describe('the files the pages load', () => {
   });
 
   test('the other pages have their files', () => {
-    assert.equal(read<IconsFile>('foundations/icons.json').icons.length, 185);
+    assert.equal(read<IconsFile>('foundations/icons.json').icons.length, 191);
     assert.equal(read<ThemesFile>('foundations/themes.json').themes.length, 9);
     assert.equal(read<ScalesFile>('foundations/scales.json').spacing.length, 8);
   });

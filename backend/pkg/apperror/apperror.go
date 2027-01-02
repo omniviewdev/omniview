@@ -30,6 +30,9 @@ type AppError struct {
 	Location  *Location `json:"location,omitempty"`
 	// NotDispatched is a host attestation, never copied from provider errors.
 	NotDispatched bool `json:"notDispatched,omitempty"`
+	// Unchanged is a host attestation for a failed run of a page's action: it was not sent, or its plugin's answer settles that
+	// nothing was changed. Absent, the run may have had an effect, whatever its code.
+	Unchanged bool `json:"unchanged,omitempty"`
 	// RetryAfterSeconds is how long the host answers the same call without asking the person, after they refused it or the like of it. It is
 	// set where nobody was asked, and is zero for a refusal of the person.
 	RetryAfterSeconds int `json:"retryAfterSeconds,omitempty"`

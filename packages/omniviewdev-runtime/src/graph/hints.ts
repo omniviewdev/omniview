@@ -3,6 +3,8 @@ import { typeVisualKey } from '../visuals/keys';
 import type {
   GraphChipHint,
   GraphHints,
+  GraphLineHint,
+  GraphMissingHint,
   GraphSelector,
   GraphTypeHint,
   VisualReader,
@@ -16,6 +18,7 @@ import {
   STATUS_SINCE,
   type GraphLens,
 } from './lenses';
+import { NAME_FACT } from './names';
 import type { ReadNeighbourhood, ReadNode } from './read';
 
 const CHIP_LIMIT = 4;
@@ -26,6 +29,10 @@ type Facts = ReadNode['attributes'];
 
 /** Only the fields that matched this node. Keep signal declarations separate from chips with recorded values. */
 export type NodeHint = Pick<GraphTypeHint, 'tier' | 'fold' | 'form' | 'groupBy'> & {
+  /** Of every entry that matched, in order: for a relationship the first that covers it counts (`lineHintOf`). */
+  readonly lines?: readonly GraphLineHint[];
+  /** Of every entry that matched, in order: the first whose fact names something counts. */
+  readonly missing?: readonly GraphMissingHint[];
   readonly chips?: readonly GraphChip[];
   readonly signalAlerts?: ReadonlyMap<string, GraphChipHint>;
 };
@@ -133,6 +140,8 @@ export function nodeHint(
   let fold: GraphTypeHint['fold'];
   let form: GraphTypeHint['form'];
   let groupBy: GraphTypeHint['groupBy'];
+  let lines: GraphLineHint[] | undefined;
+  let missing: GraphMissingHint[] | undefined;
   let claimed: Set<string> | undefined;
   let chips: GraphChip[] | undefined;
   let signalAlerts: Map<string, GraphChipHint> | undefined;
@@ -144,6 +153,12 @@ export function nodeHint(
     fold ??= type.fold;
     form ??= type.form;
     groupBy ??= type.groupBy;
+    if (type.line) {
+      (lines ??= []).push(type.line);
+    }
+    if (type.missing) {
+      (missing ??= []).push(type.missing);
+    }
     if ((facts || collectAlerts) && type.chips) {
       for (const hint of type.chips) {
         if (chips?.length === CHIP_LIMIT && !collectAlerts) {
@@ -171,7 +186,16 @@ export function nodeHint(
       }
     }
   }
-  if (tier === undefined && !fold && !form && !groupBy && !chips && !signalAlerts) {
+  if (
+    tier === undefined &&
+    !fold &&
+    !form &&
+    !groupBy &&
+    !lines &&
+    !missing &&
+    !chips &&
+    !signalAlerts
+  ) {
     return undefined;
   }
   return {
@@ -179,10 +203,19 @@ export function nodeHint(
     ...(fold && { fold }),
     ...(form && { form }),
     ...(groupBy && { groupBy }),
+    ...(lines && { lines }),
+    ...(missing && { missing }),
     ...(chips && { chips }),
     ...(signalAlerts && { signalAlerts }),
   };
 }
+
+/** The line of a relationship that begins at the resource: the first that names its type, or that names none. */
+export const lineHintOf = (
+  hint: NodeHint | undefined,
+  relationship: string,
+): GraphLineHint | undefined =>
+  hint?.lines?.find(({ relations }) => relations?.includes(relationship) ?? true);
 
 function typeOf(node: ReadNode): string | undefined {
   const address = node.resource.reference?.address;
@@ -225,7 +258,7 @@ function projectionsOf(
 }
 
 /**
- * Reserve status and lens facts, then every declared predicate, group and chip in priority order. The host facts of its own
+ * Reserve status and lens facts, then every declared predicate, group, chip and name of something missing in priority order. What the resource is called (`NAME_FACT`), the host facts of its own
  * chips, and last the time of the status when status is asked for, fill the places that are left and take none from a plugin's
  * explicit projection. Neither a missing value nor a predicate result can change the next request. Omit both the visual
  * reader and host facts for rings. A type's own grouping decides the frames only where no lens and no choice of the person does, even a choice
@@ -277,10 +310,14 @@ export function graphHintAttributes(
           return names;
         }
       }
+      if (type.missing && fullAfter(type.missing.fact)) {
+        return names;
+      }
     }
   }
   if (hostFacts) {
-    for (const name of hostChipFacts) {
+    // What a card is called comes before what the host says on it.
+    for (const name of [NAME_FACT, ...hostChipFacts]) {
       if (fullAfter(name)) {
         return names;
       }

@@ -148,6 +148,8 @@ export function sameNodeExceptStatus(a: CanvasNode, b: CanvasNode): boolean {
     a.label === b.label &&
     a.sublabel === b.sublabel &&
     a.reason === b.reason &&
+    a.identifier === b.identifier &&
+    a.width === b.width &&
     a.step === b.step &&
     a.state === b.state &&
     a.stateLabel === b.stateLabel &&
@@ -220,6 +222,7 @@ function updateNodes(
       node.hiddenConnections !== old.hiddenConnections ||
       node.tier !== old.tier ||
       node.form !== old.form ||
+      node.width !== old.width ||
       node.groupId !== old.groupId ||
       !sameVisual(node.visual, old.visual) ||
       !sameSecondLineBox(old, node)

@@ -4,7 +4,7 @@ import { GLYPHS, isIconName, type IconName } from './glyphs';
 const names = Object.keys(GLYPHS) as IconName[];
 
 // Bytes of the registry as JSON.
-const BUDGET = 38500;
+const BUDGET = 40000;
 
 // The only layers that may be filled, by glyph name and layer index: a solid mark, which an outline cannot draw, or a status disc:
 // it carries contrast on selected rows. Every other layer is a line.

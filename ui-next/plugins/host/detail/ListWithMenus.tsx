@@ -34,6 +34,7 @@ import { rowOutletOf, useRowOffers } from './rowOffers';
 import { contributorName } from '../notices/notices';
 import { pageButtons } from '../../../page/pageButtons';
 import { useResourceOffers } from './DetailOutlets';
+import { pageCommands } from '../../../page/pageCommands';
 import { useGuardedHeader } from './pageFailures';
 import { useListHeaderMenu, useMenuNotice, useRowMenu } from './pageMenus';
 import type { PluginEntry } from '../../loader/pluginStore';
@@ -284,8 +285,12 @@ export function ListWithMenus<TRow>({
           );
         };
   }, [committed, scope, entry, route, tabs, tabId, connections, plugins]);
+  const offeredCommands = useMemo(
+    () => pageCommands(definition.commands, view.commands),
+    [definition.commands, view.commands],
+  );
   const commands = useGuardedHeader(
-    current === undefined ? undefined : definition.commands,
+    current === undefined ? undefined : offeredCommands,
     entry.id,
     capture,
   );

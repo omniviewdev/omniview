@@ -572,3 +572,37 @@ describe('the InspectorPanel stylesheet', () => {
     expect(rule('.copyable > button')['margin-block']).toBe('calc(-1 * var(--ov-row-pad))');
   });
 });
+
+describe('InspectorPanel with a footer of its own', () => {
+  it('draws the footer after the body, in the place of the primary command and the menu', () => {
+    const { container } = render(
+      <InspectorPanel
+        title="orders-api"
+        onClose={noop}
+        primary={{ label: 'Open', onSelect: noop }}
+        footer={<span>Own lane</span>}
+      >
+        <p>Body</p>
+      </InspectorPanel>,
+    );
+    const lane = container.querySelector('[data-ov-part="footer"]')!;
+    expect(lane.textContent).toBe('Own lane');
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    expect(
+      screen.getByText('Body').compareDocumentPosition(lane) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(container.querySelectorAll('[data-ov-part="footer"]')).toHaveLength(1);
+  });
+
+  it('keeps the primary command when the owner has no footer to give', () => {
+    render(
+      <InspectorPanel
+        title="orders-api"
+        onClose={noop}
+        primary={{ label: 'Open', onSelect: noop }}
+        footer={null}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Open' })).toBeDefined();
+  });
+});

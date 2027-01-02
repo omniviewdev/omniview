@@ -57,6 +57,8 @@ export type GraphSceneNode = {
   /** The uncut flow name and second line, for tooltips and accessible descriptions. */
   readonly fullLabel?: string | undefined;
   readonly fullSublabel?: string | undefined;
+  /** What tells it apart from another of its name (`CanvasNode.identifier`). */
+  readonly identifier?: string | undefined;
   /** The caller's `reason`. */
   readonly reason?: string | undefined;
   readonly kindLabel?: string | undefined;
@@ -128,6 +130,15 @@ export type GraphScenePath = {
   readonly trunk?: string | undefined;
   /** Number of connections drawn together on this route; absent for a single connection. */
   readonly count?: number | undefined;
+  /** Where the side of a card has no room for a line of each ink, lines of different tones run together. In its own tone, a line is drawn as `own`; as `shared`, always in the ink of a plain line, so that no tone speaks for the others. `points` is still the whole line. */
+  readonly split?: GraphPathSplit | undefined;
+};
+
+export type GraphPathSplit = {
+  readonly own: readonly GraphPoint[];
+  readonly shared: readonly GraphPoint[];
+  /** The shared stretch is at the arrowhead, which is plain too. */
+  readonly head: boolean;
 };
 
 export type GraphSceneEdge = {
@@ -156,6 +167,9 @@ export type GraphSceneEdge = {
   readonly weak: boolean;
   /** The two ends are equivalent (`CanvasEdge.equivalent`, and for a merged line only when every connection it holds is): an engine draws the line double, two rails of the line's ink and dashes with the canvas between them. */
   readonly equivalent?: boolean;
+  /** The ink of the line and its head, under that of a selection, a mark and a failing status, with what it means (`CanvasEdge.tone`, `CanvasEdge.meaning`). Both or neither. */
+  readonly tone?: KindTileTone | undefined;
+  readonly meaning?: string | undefined;
 };
 
 /** A dotted ellipse around the centre: one step. */

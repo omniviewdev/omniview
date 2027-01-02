@@ -58,6 +58,8 @@ import {
   joinTail,
   joinVersions,
   membersOf,
+  NAME_FACT,
+  recordedName,
   sameNeighbourhood,
   sceneOf,
   versionDetailOf,
@@ -113,10 +115,12 @@ import {
   goneOf,
   inspectEdge,
   inspectNode,
+  inspectMissing,
   inspectStub,
   type Details,
   type EdgeInspector,
   type NodeInspector,
+  type MissingInspector,
   type StubInspector,
 } from './inspector';
 import { readCarriers, type Carrier } from './carriers';
@@ -307,7 +311,7 @@ export type GraphSnapshot = {
   readonly animate: boolean;
   readonly axis: AxisView;
   readonly selection: Selection;
-  readonly inspector: NodeInspector | EdgeInspector | StubInspector | undefined;
+  readonly inspector: NodeInspector | EdgeInspector | StubInspector | MissingInspector | undefined;
   readonly details: Details | undefined;
   /** When the resource the graph is centred on was removed, when the graph says it no longer exists. */
   readonly centreGone: GoneView;
@@ -706,6 +710,7 @@ const moreOf = (next: string, listed: number): FinderMore =>
 const foundOf = (page: GraphMatches): Found[] =>
   page.matches.map((match) => ({
     address: match.resource.reference.address,
+    name: recordedName(match.attributes),
     addressKey: match.resource.addressKey,
     state: match.state,
     removed: match.removed ? { at: match.removedAt, after: match.removedGap } : undefined,
@@ -1364,6 +1369,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         readonly marks: unknown;
         readonly liveStatus: boolean;
         readonly recordedStatus: boolean;
+        readonly missing: boolean;
         readonly pictureAt: string | undefined;
         readonly ghost: SceneGhost<GraphResource> | undefined;
         readonly hiddenKinds: UiState['hiddenKinds'];
@@ -1450,6 +1456,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       graph.stale === undefined && (followed.graph === undefined ? feedHeld?.live !== false : told);
     const liveStatus = fresh && projection.liveStatus && graph.data.liveStatus === true;
     const recordedStatus = fresh && projection.recordedStatus && recordedStatusRead;
+    // What is not there is said of now alone, by an answer that is kept current.
+    const missing = fresh && graph.data.at === undefined && compareView.kind === 'off';
     const { layout, lens, groupBy, direction } = projection.active;
     // The picture's own instant, for the age a flow's card says of what was made lately: the one asked for, or the host's watermark of the read of now, never the clock. It moves with every read, and moves the picture only while a resource is young
     // enough to say an age: a read of nothing so new is not drawn again for it. Rings draw no age, so it never makes them again.
@@ -1465,6 +1473,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       scene.marks !== marks ||
       scene.liveStatus !== liveStatus ||
       scene.recordedStatus !== recordedStatus ||
+      scene.missing !== missing ||
       scene.pictureAt !== pictureAt ||
       scene.ghost !== kept ||
       scene.hiddenKinds !== ui.hiddenKinds ||
@@ -1490,6 +1499,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         formatUnit,
         liveStatus,
         recordedStatus,
+        missing,
         isStatusRole,
         isSeverity,
         parseInstant,
@@ -1503,6 +1513,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         marks,
         liveStatus,
         recordedStatus,
+        missing,
         pictureAt,
         ghost: kept,
         hiddenKinds: ui.hiddenKinds,
@@ -1765,6 +1776,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           gaps: gaps ?? [],
           kindName,
           relationshipName: relationshipWord,
+          nodes: data.read.nodes,
         }),
       };
     }
@@ -1965,7 +1977,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const chosen = selection;
     const node =
       chosen?.kind === 'node' && now !== undefined
-        ? (inspectNode(now, chosen.id) ?? inspectStub(now, chosen.id))
+        ? (inspectNode(now, chosen.id) ??
+          inspectStub(now, chosen.id) ??
+          inspectMissing(now, chosen.id))
         : undefined;
     const edge =
       chosen?.kind === 'edge' && now !== undefined ? inspectEdge(now, chosen.id) : undefined;
@@ -3453,6 +3467,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       target: { pluginID: request.plugin, route: { connection: request.connection } },
       type,
       prefix: finderQuery,
+      attributes: [NAME_FACT],
       at: request.at ?? '',
       limit: again ? Math.min(FIND_READ, Math.max(FIND_PAGE, listed)) : FIND_PAGE,
       cursor: again ? '' : finderCursor,

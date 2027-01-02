@@ -457,6 +457,7 @@ func TestOnlyTheFilesThatFillTheIndexImportIt(t *testing.T) {
 		"backend/pkg/graphquery/links.go":                       "the hub reads it, through the Reader, and applies the reach of the call to what it reads",
 		"backend/pkg/graphquery/links_join.go":                  "the hub joins the live ends from it, after the reach of the call",
 		"backend/pkg/graphquery/links_cover.go":                 "the hub says how far the index is to be trusted, for the connections the caller reads",
+		"backend/pkg/graphquery/links_unanswered.go":            "the hub says that nothing answers a reference, only to a caller that reads every resource of what it reads",
 		"backend/pkg/graphquery/contribution.go":                "the hub joins a contribution from it, and holds every end to the reach of the call",
 		"backend/pkg/graphquery/contribution_declared.go":       "the hub names by it the ends that declarations give a contribution, so that one that a key gives too is one; it reads nothing of the index",
 	}

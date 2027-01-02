@@ -120,3 +120,27 @@ export const Invalid = () => (
     />
   </Field>
 );
+
+const TARGETS: readonly RichSelectOption[] = Array.from({ length: 24 }, (_, at) => ({
+  value: `target-${String(at)}`,
+  label: `${['orders', 'billing', 'search', 'media'][at % 4] ?? 'orders'}-${String(at + 1).padStart(2, '0')}`,
+  description: `${['orders', 'billing', 'search', 'media'][at % 4] ?? 'orders'}-${String(at + 1)}.north-1.example.test`,
+  meta: at % 3 === 0 ? 'Gateway' : 'Balancer · north-1',
+  visual: at % 3 === 0 ? { icon: 'globe', tone: 'purple' } : { icon: 'network', tone: 'orange' },
+}));
+
+/** Too many options to read: the list has a field that narrows it by the label and the second line, and every option ends in a few muted words, which the closed select says too. */
+export const Searchable = () => {
+  const [value, setValue] = useState('target-1');
+  return (
+    <Field label="Target" layout="stacked">
+      <RichSelect
+        value={value}
+        onValueChange={setValue}
+        options={TARGETS}
+        search="Search targets"
+        placeholder="Choose a target"
+      />
+    </Field>
+  );
+};

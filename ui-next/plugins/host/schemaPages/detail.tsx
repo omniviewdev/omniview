@@ -542,6 +542,7 @@ function ObjectPage({
         source={relationshipsSource}
         request={{ plugin, connection, reference: record.record.reference }}
         refreshes={refreshes}
+        present={state.phase === 'ready'}
         show={state.phase === 'ready' ? show : undefined}
       />
     );
@@ -590,6 +591,7 @@ function ObjectPage({
         definition={definition}
         params={{ name }}
         source={{ ...displayed, refresh: reread }}
+        onRefresh={refreshes.press}
         memory={memory}
         guardedCommands={guardedCommands}
         menuRevision={menuRevision}

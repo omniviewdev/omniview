@@ -531,3 +531,103 @@ describe('the RichSelect stylesheet', () => {
     });
   });
 });
+
+describe('RichSelect with a search', () => {
+  const TARGETS: readonly RichSelectOption[] = [
+    { value: 'a', label: 'orders-api', description: 'orders.example.test', meta: 'north' },
+    { value: 'b', label: 'billing', description: 'billing.example.test', meta: 'south' },
+    { value: 'c', label: 'old orders', meta: 'south', disabledReason: 'Deleted.' },
+  ];
+  const field = () => screen.getByRole<HTMLInputElement>('combobox', { name: 'Search targets' });
+  const shown = () => rows().map(label);
+  const setup = (initial = '') => {
+    const onValueChange = vi.fn();
+    render(
+      <Harness
+        initial={initial}
+        options={TARGETS}
+        select={{ search: 'Search targets' }}
+        onValueChange={onValueChange}
+      />,
+    );
+    fireEvent.click(trigger());
+    return onValueChange;
+  };
+
+  it('gives the focus to a field that narrows the options by their label or their second line', () => {
+    setup();
+    expect(document.activeElement).toBe(field());
+    fireEvent.change(field(), { target: { value: 'ORDERS' } });
+    expect(shown()).toEqual(['orders-api', 'old orders']);
+    fireEvent.change(field(), { target: { value: 'billing.example' } });
+    expect(shown()).toEqual(['billing']);
+    fireEvent.change(field(), { target: { value: 'nothing' } });
+    expect(shown()).toEqual([]);
+  });
+
+  it('leaves every typed character to the field: a letter does not move the active row, and neither does a space inside the words choose', () => {
+    const onValueChange = setup();
+    expect(fireEvent.keyDown(field(), { key: 'b' })).toBe(true);
+    fireEvent.change(field(), { target: { value: 'orders' } });
+    expect(fireEvent.keyDown(field(), { key: ' ' })).toBe(true);
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('leaves a Space to the field before anything is typed too, after an arrow moved the active row', () => {
+    const onValueChange = setup();
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(fireEvent.keyDown(field(), { key: ' ' })).toBe(true);
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(list()).toBeDefined();
+  });
+
+  it('takes an empty name for no search, and no words for no place at the end of a row', () => {
+    render(
+      <Harness
+        options={[{ value: 'a', label: 'orders', meta: '' }]}
+        initial="a"
+        select={{ search: '' }}
+      />,
+    );
+    expect(trigger().querySelector('[data-ov-part="meta"]')).toBeNull();
+    fireEvent.click(trigger());
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(document.querySelector('input')).toBeNull();
+    expect(rows()[0]?.hasAttribute('data-ov-counted')).toBe(false);
+  });
+
+  it('chooses the active row with Enter, closes, gives the focus back, and starts the next search empty', () => {
+    const onValueChange = setup();
+    fireEvent.change(field(), { target: { value: 'bill' } });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(onValueChange.mock.calls).toEqual([['b']]);
+    expect(document.activeElement).toBe(trigger());
+    fireEvent.click(trigger());
+    expect(field().value).toBe('');
+    expect(shown()).toHaveLength(3);
+  });
+
+  it('does not choose an option that is unavailable, by Enter or by a press', () => {
+    const onValueChange = setup();
+    fireEvent.change(field(), { target: { value: 'old' } });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    fireEvent.click(rows()[0]!);
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('closes on Escape and changes nothing', () => {
+    const onValueChange = setup('a');
+    fireEvent.change(field(), { target: { value: 'bill' } });
+    fireEvent.keyDown(field(), { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('says the few words of an option in its row and in the closed select', () => {
+    setup('b');
+    expect(trigger().querySelector('[data-ov-part="meta"]')?.textContent).toBe('south');
+    expect(trigger().textContent).toBe('billing south');
+    expect(rows()[0]?.querySelector('[data-ov-part="option-meta"]')?.textContent).toBe('north');
+  });
+});

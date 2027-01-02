@@ -1,4 +1,5 @@
 export { DataTable } from './DataTable';
+export { sortRows } from './useNestRows';
 export { resolveColumns } from './resolveColumns';
 export { rowCells, type RowCell } from './rowCells';
 export type {

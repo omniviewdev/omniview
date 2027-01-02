@@ -109,6 +109,7 @@ function TableOf<TRow>({
       label={label}
       rows={rows}
       nest={table.nest}
+      rowKeys={table.rowKeys}
       getRowKey={table.getRowKey}
       columns={table.columns}
       layout={table.layout}
@@ -152,6 +153,9 @@ function CardsOf<TRow>({
       getKey={cards.getKey}
       renderCard={cards.renderCard}
       level={cards.level}
+      nearOnly={cards.nearOnly}
+      size={cards.size}
+      onDrawnItems={cards.onDrawnItems}
       items={cards.items}
     />
   ) : (
@@ -160,6 +164,9 @@ function CardsOf<TRow>({
       getKey={cards.getKey}
       renderCard={cards.renderCard}
       level={cards.level}
+      nearOnly={cards.nearOnly}
+      size={cards.size}
+      onDrawnItems={cards.onDrawnItems}
       groups={cards.groups}
     />
   );

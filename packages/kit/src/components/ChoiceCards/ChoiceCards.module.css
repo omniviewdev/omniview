@@ -165,4 +165,59 @@
     inset-inline-end: var(--ov-spacing-6);
     color: var(--ov-accent);
   }
+
+  /* In a form (the mock's `.choicegrid` of `.choice`): columns of 160 px at the least, a plain 16 px glyph in a 20 px place, 8 px to the words, and the chosen card filled, with its check. */
+  .root[data-ov-layout='form'] .grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  }
+
+  .root[data-ov-layout='form'] .card {
+    column-gap: var(--ov-spacing-8);
+    border-color: var(--ov-border-control);
+  }
+
+  .root[data-ov-layout='form'] .card[aria-checked='true'] {
+    border-color: var(--ov-accent);
+    background-color: var(--ov-tab-bg);
+    box-shadow: none;
+  }
+
+  .root[data-ov-layout='form'] .lead {
+    align-self: start;
+    inline-size: 20px;
+    block-size: var(--ov-lh-16);
+  }
+
+  .root[data-ov-layout='form'] .title {
+    font-weight: 400;
+  }
+
+  /* The line stands on the fill of the chosen card, where the muted role is too weak. */
+  .root[data-ov-layout='form'] .card[aria-checked='true'] .line,
+  .root[data-ov-layout='form'] .card[aria-checked='true'] > [data-ov-part='check'] {
+    color: var(--ov-fg);
+  }
+
+  /* The glyph of a card that cannot be chosen is as quiet as its title. */
+  .root[data-ov-layout='form'] .card[aria-disabled='true'] .lead {
+    color: var(--ov-fg-muted);
+  }
+
+  /* Without colours of our own the fill is gone: the edge and the check of the chosen card take the system's. */
+  @media (forced-colors: active) {
+    .root[data-ov-layout='form'] .card {
+      --_system-chosen: Highlight;
+      --_system-ink: ButtonText;
+    }
+
+    .root[data-ov-layout='form'] .card[aria-checked='true'] {
+      border-color: var(--_system-chosen);
+      outline: 1px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    .root[data-ov-layout='form'] .card[aria-checked='true'] > [data-ov-part='check'] {
+      color: var(--_system-ink);
+    }
+  }
 }

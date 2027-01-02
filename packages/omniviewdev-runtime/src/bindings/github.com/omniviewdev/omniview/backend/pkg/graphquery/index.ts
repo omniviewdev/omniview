@@ -64,6 +64,7 @@ export {
     LinkedTypes,
     LinkedTypesState,
     LinkedVerdict,
+    Listed,
     Match,
     Matches,
     Neighbourhood,

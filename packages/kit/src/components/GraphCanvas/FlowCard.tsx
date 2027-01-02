@@ -462,6 +462,7 @@ function Drawing({
   const spoken = [
     title,
     description,
+    node.identifier,
     state,
     statusText,
     ...(original ? nodeDetails(node) : []),
@@ -491,7 +492,9 @@ function Drawing({
       <span
         className={styles.detail}
         data-ov-line="true"
-        {...dataAttributes(tip(hover ? undefined : detail))}
+        {...dataAttributes(
+          tip(hover ? undefined : [detail, node.identifier].filter(Boolean).join(' · ')),
+        )}
       >
         {beside}
       </span>
@@ -500,7 +503,7 @@ function Drawing({
     <>
       <Item
         box={box}
-        name={hover ? undefined : statusText === undefined ? name : `${name}, ${statusText}`}
+        name={hover ? undefined : [name, node.identifier, statusText].filter(Boolean).join(', ')}
         label={spoken}
         expansionEnd={hasDock && expansion !== undefined ? expansion.x1 - box.x0 : undefined}
         data-ov-id={node.id}

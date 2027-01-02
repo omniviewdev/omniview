@@ -1382,8 +1382,8 @@ describe('a comparison that ends now, followed', () => {
   it('replaces both sides of an in-flight comparison without projecting facts onto changes', async () => {
     const made = await compared();
     const calls = made.host.calls.neighbourhood;
-    expect(calls[0]?.request).not.toHaveProperty('attributes');
-    expect(calls[1]?.request).not.toHaveProperty('attributes');
+    expect(calls[0]?.request.attributes).toEqual(['displayName']);
+    expect(calls[1]?.request.attributes).toEqual(['displayName']);
     tells(made);
     const oldChanges = windowOf(made);
     made.model.setProjection(graphLenses.placement, true);
@@ -1409,8 +1409,8 @@ describe('a comparison that ends now, followed', () => {
 
     made.model.setProjection(undefined, false);
     expect(calls).toHaveLength(8);
-    expect(calls[6]?.request).not.toHaveProperty('attributes');
-    expect(calls[7]?.request).not.toHaveProperty('attributes');
+    expect(calls[6]?.request.attributes).toEqual(['displayName']);
+    expect(calls[7]?.request.attributes).toEqual(['displayName']);
   });
 
   it('reads the two graphs and the changes between them again for a signal, once for all that came while it ran', async () => {

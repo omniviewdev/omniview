@@ -1,6 +1,8 @@
 import {
   Button,
   DataView,
+  ErrorBody,
+  sortRows,
   Notice,
   PageHeader,
   SearchField,
@@ -52,6 +54,7 @@ import type {
   ListPageDefinition,
   ListSource,
   ListSummaryV1,
+  ListPageViewV1,
 } from '@omniviewdev/runtime/ui/pages/v1';
 import {
   useColumnLayout,
@@ -68,9 +71,20 @@ import {
 } from './ColumnsSeat';
 import { beforeCommands, useFieldColumns } from './fieldColumns';
 import { laned, laneFirst, type LinkedColumns } from './linkedColumns';
+import { PlacementBoundary } from './PlacementBoundary';
+import {
+  ListViewContext,
+  ListViewSwitch,
+  listViews,
+  useGroupedTable,
+  type ListView,
+} from './listViews';
+import { pageCommands } from './pageCommands';
+import { readPanel } from './panel';
+import { Beside } from './PagePanel';
 import { FilterDock } from './FilterDock';
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
-import { keepSearch, keptSearch } from './kept';
+import { keepListView, keepSearch, keptListView, keptSearch } from './kept';
 import { FailureTrace } from './FailureTrace';
 import { SignInContext, useReadAfterLogin, withSignIn } from './signIn';
 import styles from './ListPage.module.css';
@@ -155,8 +169,12 @@ type ListMenus<TRow> = {
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
   /** Host-only: which rows the table has mounted (`DataTableProps.onDrawnRows`). */
   readonly onDrawnRows?: ((keys: readonly string[]) => void) | undefined;
-  /** Host-only: the row a person activated (a click on it), for a page that shows it elsewhere, such as a detail beside the list. Rows are no Tab stop, so a page that gives this has a control in the row for the keyboard. */
+  /** The row a person activated (a click on it, or Enter on it with `rowKeys`), for a page that shows it elsewhere, such as a panel beside the list. Without `rowKeys` rows are no Tab stop, so a page that gives this has a control in the row for the keyboard. */
   readonly onRowActivate?: ((row: TRow) => void) | undefined;
+  /** The rows take the focus, and Enter on one activates it (`DataTableProps.rowKeys`). */
+  readonly rowKeys?: true | undefined;
+  /** The key of the row that is shown beside the list (`ListPageViewV1.current`). */
+  readonly current?: string | undefined;
   /** Host-only: the ready row and its key from a table focus or press. The host owns the lifetime of this evidence. */
   readonly onRowFocus?: NonNullable<DataViewProps<TRow>['table']>['onRowFocus'];
   /**
@@ -180,6 +198,12 @@ type ListShellProps<TRow> = ListMenus<TRow> & {
   readonly linked?: LinkedColumns<TRow> | undefined;
   /** The figures the hook says the rows add up to (`ListPageViewV1.summary`): drawn under the page header once the source has rows to sum up (`summaryCoverage.ts`). */
   readonly summary?: ListSummaryV1 | undefined;
+  /** The commands the hook has now (`ListPageViewV1.commands`): over the definition's, member by member. */
+  readonly viewCommands?: ListPageViewV1<TRow>['commands'];
+  /** What the page draws between the header and the figures (`ListPageViewV1.lead`). */
+  readonly pluginLead?: ReactNode;
+  /** What stands beside the list, at its end (`ListPageViewV1.panel`). */
+  readonly panel?: ListPageViewV1<TRow>['panel'];
   /** Host-only adapter for actions on selected rows and their optional row menu counterparts. */
   readonly selection?: ListSelectionOptions<TRow> | undefined;
   /** Keep the frame mounted even without authority. The host checks deletion against visible, ready rows, not the menu's source rows. */
@@ -322,11 +346,21 @@ const NO_PINS: readonly string[] = [];
 type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status' | 'withoutCount'>;
 const HIDDEN_COUNT: Footer = { shown: 0, total: { kind: 'unknown' }, withoutCount: true };
 /** The seat of the Columns command at the end of the toolbar lane: it is there in every state of the list (loading, a refusal, a failure included), so the lane does not move when the list does. The command takes it (`ColumnsSeat.tsx`). */
-const COLUMNS_SLOT = <ColumnsSeat />;
+// What ends the toolbar lane: the switch of the list's views and the Columns command, each drawn where its context offers it.
+const LANE_END = (
+  <>
+    <ListViewSwitch />
+    <ColumnsSeat />
+  </>
+);
 
 /** Both list kinds share the header, table, sort, scroll, menus and selection. Only their view controls differ. */
-export function ListPage<TRow>(props: ListPageProps<TRow>) {
-  return props.kind === 'filter-list' ? <FilterList {...props} /> : <SearchList {...props} />;
+export function ListPage<TRow>({ panel, ...props }: ListPageProps<TRow>) {
+  return (
+    <Beside name="list panel" panel={readPanel(panel)}>
+      {props.kind === 'filter-list' ? <FilterList {...props} /> : <SearchList {...props} />}
+    </Beside>
+  );
 }
 
 const outOfDate = (title: string): string =>
@@ -482,9 +516,8 @@ function FilterList<TRow>({
   const clauses = query?.clauses;
   const selectable = shell.selection !== undefined;
   const appliedFilter = useMemo(
-    () =>
-      !selectable || clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses),
-    [selectable, clauses],
+    () => (clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses)),
+    [clauses],
   );
   const plan = useMemo(
     () => (query === undefined ? undefined : compileListFilter(definition, query)),
@@ -841,7 +874,11 @@ function FilterList<TRow>({
             commit={commit ?? NO_COMMIT}
             pinned={pinned}
             pin={pin}
-            end={shell.columnLayout === undefined ? undefined : COLUMNS_SLOT}
+            end={
+              shell.columnLayout === undefined && listViews(definition) === undefined
+                ? undefined
+                : LANE_END
+            }
           />
         )
       }
@@ -895,6 +932,8 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   /** What stands under the page header and over the toolbar: the list's summary. Absent: the header alone. */
   readonly lead?: ReactNode;
   readonly diagnostics?: ReactNode;
+  readonly shownAs?: ListView | undefined;
+  readonly pluginLead?: ReactNode;
   /** What of the list the person may not read, in words. */
   readonly refused?: string | undefined;
 };
@@ -955,6 +994,7 @@ function ListLayout<TRow>({
   withMenus,
   columnLayout,
   linked,
+  viewCommands,
   ...given
 }: ListLayoutProps<TRow>) {
   // A skeleton that has begun to show stays for its fade, so rows that come just after it do not make it blink: until then the list is one that loads, for the table, its scroll and what may be done to its rows.
@@ -969,6 +1009,10 @@ function ListLayout<TRow>({
       : given;
   // The person's layout for this list's scope: the page is drawn again only when THAT scope's content changes. It decides which columns are drawn, and so which sort can be in force.
   const { layout, onLayoutChange, names } = useColumnLayout(columnLayout);
+  const declared = useMemo(
+    () => pageCommands(definition.commands, viewCommands),
+    [definition.commands, viewCommands],
+  );
   // The columns the table declares are the page's own and the field columns the layout names (built from their ids: no key is listed for them, and none is for a patch of the rows). `fields.available` is the
   // Columns chooser's way to ask which keys the rows hold: one pass over the rows when it is called, never for a render.
   const fields = useFieldColumns(definition.columns, catalog, layout, source.rows);
@@ -1007,6 +1051,22 @@ function ListLayout<TRow>({
             reason: onLayoutChange === undefined ? columnsReason(unreadable) : undefined,
           },
     [columnLayout, listed, layout, onLayoutChange, available, names, unreadable],
+  );
+  const views = useMemo(() => listViews(definition), [definition]);
+  const [chosenView, setChosenView] = useState(() => keptListView(opened));
+  const view =
+    views?.options.find((option) => option.value === chosenView)?.value ?? views?.initial ?? 'flat';
+  const viewChoice = useMemo(
+    () =>
+      views && {
+        ...views,
+        value: view,
+        choose: (next: ListView) => {
+          setChosenView(next);
+          memory?.write(keepListView(memory.read(), next));
+        },
+      },
+    [views, view, memory],
   );
   const page = useRef<HTMLDivElement>(null);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
@@ -1143,10 +1203,10 @@ function ListLayout<TRow>({
       commands={{
         ...(actionRows === undefined
           ? kept
-            ? definition.commands
+            ? declared
             : undefined
           : menus === undefined
-            ? definition.commands
+            ? declared
             : menus.commands),
         utility,
       }}
@@ -1156,28 +1216,31 @@ function ListLayout<TRow>({
       columns={columns}
       layout={layout}
       onLayoutChange={onLayoutChange}
-      columnsSlot={columnLayout === undefined ? undefined : COLUMNS_SLOT}
+      shownAs={view}
+      columnsSlot={columnLayout === undefined && views === undefined ? undefined : LANE_END}
     />
   );
   return (
-    <ColumnsSeatContext.Provider value={seat}>
-      <div
-        className={styles.page}
-        ref={page}
-        onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture}
-        onPointerDownCapture={scroll.flush}
-        onKeyDownCapture={scroll.flush}
-      >
-        {withMenus === undefined
-          ? draw()
-          : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter, held)}
-        {linked?.follower}
-        {/* Always mounted so assistive technology announces refresh updates, and the stale mark that appears. */}
-        <span className={styles.live} role="status">
-          {showFeedback && feedback.announcement !== '' ? feedback.announcement : staleSaid}
-        </span>
-      </div>
-    </ColumnsSeatContext.Provider>
+    <ListViewContext value={viewChoice}>
+      <ColumnsSeatContext.Provider value={view === 'cards' ? undefined : seat}>
+        <div
+          className={styles.page}
+          ref={page}
+          onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture}
+          onPointerDownCapture={scroll.flush}
+          onKeyDownCapture={scroll.flush}
+        >
+          {withMenus === undefined
+            ? draw()
+            : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter, held)}
+          {linked?.follower}
+          {/* Always mounted so assistive technology announces refresh updates, and the stale mark that appears. */}
+          <span className={styles.live} role="status">
+            {showFeedback && feedback.announcement !== '' ? feedback.announcement : staleSaid}
+          </span>
+        </div>
+      </ColumnsSeatContext.Provider>
+    </ListViewContext>
   );
 }
 
@@ -1211,6 +1274,8 @@ function ListCollection<TRow>({
   lead,
   refused,
   diagnostics,
+  pluginLead,
+  shownAs = 'flat',
   extendRowMenu,
   offeredRowButtons,
   extendMenu,
@@ -1218,6 +1283,8 @@ function ListCollection<TRow>({
   tableData,
   onRowActivate,
   onRowFocus,
+  rowKeys,
+  current,
   onSelected,
   selectionHint,
   onCopyValue,
@@ -1239,6 +1306,15 @@ function ListCollection<TRow>({
   // Why a row's menu takes nothing: the rows may be out of date, or they are current and their connection is not yet the window's again.
   const menuReason =
     heldReason ?? (rowMenusWait === true ? 'Waiting for the connection.' : undefined);
+  const grouped = useGroupedTable(
+    rows,
+    columns,
+    getRowKey,
+    shownAs === 'grouped' ? definition.groups?.by : undefined,
+    appliedText === '' && appliedFilter === null
+      ? undefined
+      : JSON.stringify([appliedText, appliedFilter]),
+  );
   const owner = revoked === true ? null : options?.owner;
   const hostScope = options?.scope;
   const getRowIdentity = options?.getRowIdentity;
@@ -1383,7 +1459,9 @@ function ListCollection<TRow>({
           selected: selected.checked,
           view,
           label: (row: TRow) =>
-            `Select ${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one}`,
+            grouped.headName(row) !== undefined
+              ? `Select all in ${grouped.headName(row)!}`
+              : `Select ${rowName(definition.rowLabel, row) ?? identityName(nameColumn, row) ?? definition.nouns.one}`,
           onToggle: (row: TRow) => {
             if (canSelect()) {
               selected.toggle(row);
@@ -1414,7 +1492,9 @@ function ListCollection<TRow>({
             // While the rows load, are read again or may be out of date, the table keeps the selection column the page offered when it was last ready (its checkboxes do nothing), so no header or cell moves when current rows arrive.
             selected: NO_SELECTED,
             label: (row: TRow) =>
-              `Select ${rowName(definition.rowLabel, row) ?? definition.nouns.one}`,
+              grouped.headName(row) !== undefined
+                ? `Select all in ${grouped.headName(row)!}`
+                : `Select ${rowName(definition.rowLabel, row) ?? definition.nouns.one}`,
             onToggle: () => undefined,
             all:
               allState === undefined
@@ -1494,7 +1574,9 @@ function ListCollection<TRow>({
   // `rowLabel` is asked of rows that are drawn only where their checkboxes ask it already; a page without them asks it when a menu opens.
   const rowMenuLabel = (row: TRow) => {
     const name =
-      (drawn ? rowName(definition.rowLabel, row) : undefined) ?? identityName(nameColumn, row);
+      grouped.headName(row) ??
+      (drawn ? rowName(definition.rowLabel, row) : undefined) ??
+      identityName(nameColumn, row);
     return name === undefined ? 'Row actions' : `Actions for ${name}`;
   };
 
@@ -1796,6 +1878,99 @@ function ListCollection<TRow>({
       : layout.rowButtons;
   const [rowButtons, setRowButtons] = useState<DataTableRowButtons<TRow>>();
 
+  // With Copy, or a page to open, there is a menu whatever the rows may be used for, so that its column stays.
+  const menuId =
+    onCopyValue !== undefined ||
+    opensRowsIn !== undefined ||
+    (heldReason === undefined
+      ? actionRows !== undefined &&
+        (definition.rowMenu !== undefined ||
+          extendRowMenu !== undefined ||
+          (ready && rowItems !== undefined))
+      : definition.rowMenu !== undefined || extendRowMenu !== undefined || rowItems !== undefined)
+      ? rowMenu
+      : undefined;
+  const Card = shownAs === 'cards' ? definition.cards?.Card : undefined;
+  const renderCard = useCallback(
+    (row: TRow) =>
+      Card === undefined ? null : (
+        <PlacementBoundary
+          placement="list card"
+          resetKey={row}
+          fallback={() => <ErrorBody title="This card failed to display." />}
+        >
+          <Card
+            row={row}
+            menu={menuId === undefined ? undefined : { id: menuId, key: getRowKey(row) }}
+          />
+        </PlacementBoundary>
+      ),
+    [Card, menuId, getRowKey],
+  );
+  const cardRows = useMemo(
+    () => (Card === undefined ? NO_ROWS : sortRows(rows, columns, sort)),
+    [Card, rows, columns, sort],
+  );
+  const body:
+    | Pick<Extract<DataViewProps<TRow>, { readonly cards?: undefined }>, 'table'>
+    | Pick<Extract<DataViewProps<TRow>, { readonly table?: undefined }>, 'cards'> =
+    Card === undefined
+      ? {
+          table: {
+            ...tableData,
+            rows: grouped.rows,
+            nest: grouped.nest,
+            getRowKey: grouped.getRowKey,
+            columns: grouped.columns,
+            layout: laned(layout, columns[0]?.id),
+            onLayoutChange,
+            onDrawnRows,
+            lines: definition.lines,
+            rowGlyph: definition.rowGlyph,
+            sort,
+            onSortChange,
+            rowsAreImmutable: true,
+            onRowActivate:
+              onRowActivate === undefined
+                ? undefined
+                : (row, event) => {
+                    // A press that ends a selection of text is no press on the row. Enter (`detail` 0) is one, whatever is selected.
+                    const text = event.detail === 0 ? null : window.getSelection();
+                    if (
+                      text === null ||
+                      text.isCollapsed ||
+                      !event.currentTarget.contains(text.anchorNode)
+                    ) {
+                      onRowActivate(row);
+                    }
+                  },
+            rowKeys,
+            current,
+            onRowFocus:
+              onRowFocus === undefined
+                ? undefined
+                : (row, key) => {
+                    const of =
+                      row === undefined || grouped.headName(row) !== undefined ? undefined : row;
+                    onRowFocus(ready ? of : undefined, ready && of !== undefined ? key : undefined);
+                  },
+            selection,
+            rowMenu: menuId,
+            rowMenuLabel,
+            rowButtons: chosen === undefined ? undefined : rowButtons,
+          },
+        }
+      : {
+          cards: {
+            getKey: getRowKey,
+            items: cardRows,
+            renderCard,
+            nearOnly: true,
+            size: definition.cards?.wide === true ? 'wide' : undefined,
+            onDrawnItems: onDrawnRows,
+          },
+        };
+
   const headerMenuRevision =
     menuRevision === undefined ? menuScope : JSON.stringify([menuScope, menuRevision]);
   const header = (
@@ -1835,6 +2010,9 @@ function ListCollection<TRow>({
             <div className={styles.lead}>
               {header}
               {diagnostics}
+              <PlacementBoundary placement="list lead" resetKey={pluginLead} fallback={() => null}>
+                {pluginLead}
+              </PlacementBoundary>
               {refused === undefined ? null : (
                 <Notice tone="warning" live="status">
                   {refused}
@@ -1845,49 +2023,7 @@ function ListCollection<TRow>({
           }
           toolbar={toolbarContent}
           toolbarLayout={compact ? 'compact' : undefined}
-          table={{
-            ...tableData,
-            rows,
-            getRowKey,
-            columns,
-            layout: laned(layout, columns[0]?.id),
-            onLayoutChange,
-            onDrawnRows,
-            lines: definition.lines,
-            rowGlyph: definition.rowGlyph,
-            sort,
-            onSortChange,
-            rowsAreImmutable: true,
-            onRowActivate:
-              onRowActivate === undefined
-                ? undefined
-                : (row) => {
-                    onRowActivate(row);
-                  },
-            onRowFocus:
-              onRowFocus === undefined
-                ? undefined
-                : (row, key) => {
-                    onRowFocus(ready ? row : undefined, ready ? key : undefined);
-                  },
-            selection,
-            // With Copy, or a page to open, there is a menu whatever the rows may be used for, so that its column stays.
-            rowMenu:
-              onCopyValue !== undefined ||
-              opensRowsIn !== undefined ||
-              (heldReason === undefined
-                ? actionRows !== undefined &&
-                  (definition.rowMenu !== undefined ||
-                    extendRowMenu !== undefined ||
-                    (ready && rowItems !== undefined))
-                : definition.rowMenu !== undefined ||
-                  extendRowMenu !== undefined ||
-                  rowItems !== undefined)
-                ? rowMenu
-                : undefined,
-            rowMenuLabel,
-            rowButtons: chosen === undefined ? undefined : rowButtons,
-          }}
+          {...body}
           footer={{
             ...(footer ?? HIDDEN_COUNT),
             noun: definition.nouns.one,

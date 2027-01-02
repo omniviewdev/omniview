@@ -235,7 +235,25 @@ describe('the list of changes', () => {
   const rows = (
     changes: CompareRead['changes'],
     gaps: ReadonlyArray<{ readonly from: string; readonly to: string }> = [],
-  ) => changeRowsOf({ changes, gaps, kindName: names, relationshipName: (type) => type });
+    nodes: CompareRead['a']['nodes'] = [],
+  ) => changeRowsOf({ changes, gaps, nodes, kindName: names, relationshipName: (type) => type });
+
+  it('calls a resource what the picture calls it', () => {
+    const { rows: list } = rows(
+      [changePage([nodeChange('added', '150', 'sprockets', 's2')], [])],
+      [],
+      [
+        {
+          resource: resource('sprockets', 's2'),
+          depth: 1,
+          state: 'live',
+          unresolved: false,
+          attributes: { displayName: 'gear' },
+        },
+      ],
+    );
+    expect(list).toMatchObject([{ subject: { name: 'gear' } }]);
+  });
 
   it('lists them newest first with the stretches in which nothing was observed in line, and says what each stands for in the picture', () => {
     const joined = {

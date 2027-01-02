@@ -148,4 +148,12 @@
   .footer > button {
     min-width: 72px;
   }
+
+  /* The footer that the owner gives whole: a lane of its own, over an edge that says that the body goes on under it. */
+  .lane {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    padding: var(--ov-spacing-12);
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
 }

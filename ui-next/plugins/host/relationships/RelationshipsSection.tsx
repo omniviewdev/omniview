@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   CellView,
+  Chip,
   Count,
   ErrorBody,
   GraphViewToggle,
@@ -53,6 +54,7 @@ import {
   NO_PAGE,
   ROW_MARKS,
   STUBS,
+  type MarkWords,
 } from './words';
 
 // The Relationships section of a detail page (`host/relationships`): what the object is related to, from the hub, grouped by relationship and by which way it reads from the object, with how many of each. It draws only when it has something to say: an object
@@ -69,16 +71,20 @@ type Props = {
   readonly request: RelationshipsRequest;
   /** The page's Refresh. */
   readonly refreshes: Refreshes;
+  /** The page shows its object now. */
+  readonly present?: boolean | undefined;
   /** The window's history grant for this page's original object, never for a selected neighbour. */
   readonly openInGraph?: (() => GraphShowResultV1) | undefined;
 };
 
 /** A section for ONE object: another object is another section (the caller keys it by the object's identity), so each reads once when it is drawn. It needs a `LinkProvider`, whose handler opens the resources its rows name. */
-export function RelationshipsSection({ port, request, refreshes, openInGraph }: Props) {
-  const { state, live, refresh, relisting } = useRelationships(port, request, refreshes);
+export function RelationshipsSection({ port, request, refreshes, present, openInGraph }: Props) {
+  const { state, live, refresh, relisting } = useRelationships(port, request, refreshes, present);
   switch (state.kind) {
     case 'loading':
     case 'waiting':
+    // The object is there, on the page: what is recorded has nothing to add yet.
+    case 'unlisted':
     case 'missing':
     // A kind the host has no live relationships for has no section: there is nothing to draw, and a card that says so is one a person reads for nothing.
     case 'outside':
@@ -113,50 +119,108 @@ export function RelationshipsSection({ port, request, refreshes, openInGraph }: 
   }
 }
 
+/** One mark: a glyph whose name is its tip, or, `worded`, the glyph with its name. */
+export function Mark({
+  worded,
+  ...badge
+}: MarkWords & {
+  readonly worded: boolean | undefined;
+  readonly tone?: 'warning' | undefined;
+  readonly count?: number | undefined;
+  readonly atLeast?: boolean | undefined;
+  readonly spin?: boolean | undefined;
+}) {
+  const { label, icon, tone, count, atLeast } = badge;
+  return worded === true ? (
+    <Chip icon={icon} tone={tone ?? 'neutral'}>
+      {count === undefined ? label : `${label}: ${String(count)}${atLeast === true ? '+' : ''}`}
+    </Chip>
+  ) : (
+    <Badge {...badge} />
+  );
+}
+
 /** The marks of the section as a whole, in its heading: how it was read, how far to trust it, and whether it is told of changes. */
-function Marks({
+export function Marks({
   relationships,
   live: current,
   relisting,
+  worded,
 }: {
   readonly relationships: Relationships;
   readonly live: boolean;
   readonly relisting: Relisting;
+  /** The names of the marks are drawn: where there is room for them, and no card that stands around them. */
+  readonly worded?: boolean | undefined;
 }) {
   const { live, cut, partial, skipped, count, gone } = relationships;
   return (
     <>
-      <IndexMarks relationships={relationships} relisting={relisting} />
-      {gone === undefined ? null : <Badge {...ROW_MARKS[gone]} tone="warning" />}
-      {live ? <Badge {...MARKS.live} /> : null}
-      {cut.length === 0 ? null : <Badge {...MARKS.cut(cut)} tone="warning" count={count} atLeast />}
-      {partial ? <Badge {...MARKS.partial} tone="warning" /> : null}
+      <IndexMarks relationships={relationships} relisting={relisting} worded={worded} />
+      {gone === undefined ? null : <Mark {...ROW_MARKS[gone]} worded={worded} tone="warning" />}
+      {live ? <Mark {...MARKS.live} worded={worded} /> : null}
+      {cut.length === 0 ? null : (
+        <Mark {...MARKS.cut(cut)} worded={worded} tone="warning" count={count} atLeast />
+      )}
+      {partial ? <Mark {...MARKS.partial} worded={worded} tone="warning" /> : null}
       {skipped.map(({ reason, connections }) => (
-        <Badge key={reason} {...MARKS.skipped[reason]} tone="warning" count={connections} />
+        <Mark
+          key={reason}
+          {...MARKS.skipped[reason]}
+          worded={worded}
+          tone="warning"
+          count={connections}
+        />
       ))}
       <NotLiveMark live={current} />
     </>
   );
 }
 
+/** What came of the ask to list again: when it runs, where the host keeps it, or that a call failed. */
+export function RelistMarks({
+  relisting,
+  worded,
+}: {
+  readonly relisting: Relisting;
+  readonly worded: boolean | undefined;
+}) {
+  return (
+    <>
+      {relisting.scheduled === undefined ? null : (
+        <span className={styles.meta} data-relist="scheduled">
+          <Mark {...INDEX.scheduled} worded={worded} />
+          {relisting.scheduled.until === undefined ? null : (
+            <CellView cell={relisting.scheduled.until} />
+          )}
+        </span>
+      )}
+      {relisting.failed ? <Mark {...INDEX.failed} worded={worded} tone="warning" /> : null}
+    </>
+  );
+}
+
 /**
  * What the host's index of keys says of the types whose links the section may be missing, and the person's ask to list them again. The keys of a connection are not all listed yet, or the last list failed (`Links incomplete`), or a type that nothing keeps current is as
- * of a time (`Links as of`); the references that matched no resource the caller may read are counted and never named. A connection with such a type may be asked to list again, once for each press: a refusal says so, and when it may be asked again.
+ * of a time (`Links as of`); the references that matched no resource the caller may read are counted and never named. A connection with such a type may be asked to list again, once for each press: what came of it is said beside them (`RelistMarks`).
  */
 function IndexMarks({
   relationships,
   relisting,
+  worded,
 }: {
   readonly relationships: Relationships;
   readonly relisting: Relisting;
+  readonly worded: boolean | undefined;
 }) {
   const { indexing, relistable, unmatched } = relationships;
   return (
     <>
       {indexing.map((mark) => (
         <span key={mark.key} className={styles.meta} data-index-state={mark.state}>
-          <Badge
-            {...INDEX.states[mark.state]}
+          <Mark
+            {...(mark.resources === true ? INDEX.asOf : INDEX.states[mark.state])}
+            worded={worded}
             tone={mark.state === 'failed' || mark.stale ? 'warning' : undefined}
             spin={mark.state === 'building'}
           />
@@ -165,16 +229,8 @@ function IndexMarks({
           )}
         </span>
       ))}
-      {unmatched === 0 ? null : <Badge {...INDEX.unmatched} count={unmatched} />}
-      {relisting.refused === undefined ? null : (
-        <span className={styles.meta} data-relist="refused">
-          <Badge {...INDEX.refused} />
-          {relisting.refused.until === undefined ? null : (
-            <CellView cell={relisting.refused.until} />
-          )}
-        </span>
-      )}
-      {relisting.failed ? <Badge {...INDEX.failed} tone="warning" /> : null}
+      {unmatched === 0 ? null : <Mark {...INDEX.unmatched} worded={worded} count={unmatched} />}
+      <RelistMarks relisting={relisting} worded={worded} />
       {relistable.length === 0 ? null : (
         <IconButton
           icon="refresh"
@@ -182,7 +238,7 @@ function IndexMarks({
           size="row"
           busy={relisting.busy}
           onClick={() => {
-            relisting.ask(relistable);
+            void relisting.ask(relistable);
           }}
         />
       )}
@@ -370,24 +426,7 @@ function Said({
           {counting === undefined ? null : (
             <LeftOutKinds counting={counting} shown={relationships.shown} refreshes={refreshes} />
           )}
-          {notRead.length === 0 ? null : (
-            <section className={styles.group} aria-label={NOT_READ.title}>
-              <Line as="div" gap={8}>
-                <Text as="h3" variant="title">
-                  {NOT_READ.title}
-                </Text>
-                <Count value={notRead.length} atLeast={notReadAtLeast} />
-              </Line>
-              <ListRows
-                label={NOT_READ.title}
-                rows={notRead.map((item): ListRow => ({
-                  id: item.key,
-                  title: item.name,
-                  meta: <Badge {...NOT_READ.reasons[item.reason]} tone="warning" />,
-                }))}
-              />
-            </section>
-          )}
+          <NotReadKinds notRead={notRead} atLeast={notReadAtLeast} />
         </div>
       )}
       {linked.reader}
@@ -395,8 +434,36 @@ function Said({
   );
 }
 
+/** The kinds that were not read, each with why: nothing where every one was. */
+export function NotReadKinds({
+  notRead,
+  atLeast,
+}: {
+  readonly notRead: Relationships['notRead'];
+  readonly atLeast: boolean;
+}) {
+  return notRead.length === 0 ? null : (
+    <section className={styles.group} aria-label={NOT_READ.title}>
+      <Line as="div" gap={8}>
+        <Text as="h3" variant="title">
+          {NOT_READ.title}
+        </Text>
+        <Count value={notRead.length} atLeast={atLeast} />
+      </Line>
+      <ListRows
+        label={NOT_READ.title}
+        rows={notRead.map((item): ListRow => ({
+          id: item.key,
+          title: item.name,
+          meta: <Badge {...NOT_READ.reasons[item.reason]} tone="warning" />,
+        }))}
+      />
+    </section>
+  );
+}
+
 /** The kinds that a bound cut from what is listed, with how many there are of each: the host counts them apart, once the answer says that it was cut. Nothing is said until it has answered. */
-function LeftOutKinds({
+export function LeftOutKinds({
   counting,
   shown,
   refreshes,
@@ -422,7 +489,7 @@ function LeftOutKinds({
     state.phase === 'ready' || state.phase === 'loading' || state.phase === 'idle'
       ? data?.counts
       : undefined;
-  const kinds = leftOutOf(shown, counts, counting.names);
+  const kinds = leftOutOf(shown, counts, counting.names, counting.walk);
   return (
     <section className={styles.group} aria-label={LEFT_OUT.title}>
       <Line as="div" gap={8}>
@@ -470,7 +537,7 @@ function Indented({
  * A row of the kit's list: a reference to the resource (the mark of its kind, its kind and its name, a link to its page when the window has one), then where it is and how it is related, on the same line, and, at the end, what stands of it and since when. Every cell but the reference is the
  * kit's `CellView`, which keeps an age current by the page's one age clock. The reference is the row's one control, and the marks after it are Tab stops of their own, so that what they say can be reached.
  */
-function rowOf(row: Row, menu: string | undefined): ListRow {
+export function rowOf(row: Row, menu: string | undefined): ListRow {
   return {
     id: row.key,
     aside:

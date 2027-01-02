@@ -5,7 +5,7 @@ import {
   type GraphCanvasReady,
   type HoverCardContent,
 } from '@omniviewdev/kit';
-import type { Scene } from '@omniviewdev/runtime/api';
+import { calledOf, type Scene } from '@omniviewdev/runtime/api';
 import type { GraphResource } from '@omniviewdev/runtime/models';
 import type { GraphSignalSubject } from '@omniviewdev/runtime/api';
 import type { GraphChipHint } from '@omniviewdev/runtime/ui/v2';
@@ -20,13 +20,14 @@ import {
 import {
   inspectEdge,
   inspectNode,
+  inspectMissing,
   inspectStub,
   nameOf,
   type EdgeInspector,
 } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { sayOf } from '../core/present';
-import { DISCLOSURE, INSPECTOR, relationshipWord } from '../words';
+import { DISCLOSURE, INSPECTOR, MISSING, relationshipWord } from '../words';
 import { EdgeFactsView, NodeFactsView } from './Facts';
 import { GraphMeasureChoice, type GraphMeasures } from './GraphMeasureChoice';
 import {
@@ -96,6 +97,7 @@ function NodeCard(props: CardProps) {
   }
 
   const { address } = inspected.node.resource.reference;
+  const called = calledOf(inspected.node);
   // The card on the canvas may cut where the resource is, so its hover card says the whole of it.
   const place = address.scope.map((entry) => entry.value).join(' / ');
   return (
@@ -107,10 +109,15 @@ function NodeCard(props: CardProps) {
           fallback={inspected.visual.fallback ?? 'box'}
           size={20}
         />
-        <Text variant="title">{address.id}</Text>
+        <Text variant="title">{called.name}</Text>
         <Text variant="caption" tone="muted">
           {state.kindName(address.type)}
         </Text>
+        {called.id === undefined ? null : (
+          <Text variant="caption" tone="muted">
+            {called.id}
+          </Text>
+        )}
         {place === '' ? null : (
           <Text variant="caption" tone="muted">
             {place}
@@ -155,6 +162,24 @@ function StubCard(props: CardProps) {
   );
 }
 
+/** The card of something that a resource leads to and the connection does not have. */
+function MissingCard(props: CardProps) {
+  const { state, id } = useCard(props);
+  const missing = state.scene?.missing.get(id);
+  return missing === undefined ? null : (
+    <div className={styles.card} data-graph-card="missing">
+      <div className={styles.cardHead}>
+        <Text variant="title">{missing.name}</Text>
+        <Text variant="caption" tone="muted">
+          {missing.kind}
+        </Text>
+      </div>
+      <Marks marks={[{ icon: 'triangle-alert', tone: 'warning', ...MISSING }]} focusable={false} />
+      <Text variant="caption">{MISSING.description}</Text>
+    </div>
+  );
+}
+
 /** What the card of a resource says, from the picture that the model holds when the card is asked for: nothing for a resource it does not hold. The card follows the model from then on. */
 export function nodeCard(
   model: GraphModel,
@@ -165,8 +190,16 @@ export function nodeCard(
     const inspected = scene === undefined ? undefined : inspectNode(scene, id);
     if (inspected !== undefined) {
       return {
-        label: DISCLOSURE.cardLabel(inspected.node.resource.reference.address.id),
+        label: DISCLOSURE.cardLabel(calledOf(inspected.node).name),
         content: <NodeCard model={model} id={id} timeZone={timeZone} />,
+      };
+    }
+
+    const missing = scene === undefined ? undefined : inspectMissing(scene, id);
+    if (missing !== undefined) {
+      return {
+        label: DISCLOSURE.cardLabel(missing.missing.name),
+        content: <MissingCard model={model} id={id} timeZone={timeZone} />,
       };
     }
 

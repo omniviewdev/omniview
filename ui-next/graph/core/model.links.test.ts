@@ -58,7 +58,15 @@ describe('the links the page asks for', () => {
 
     expect(made.model.getSnapshot().ui.links).toBe('strong');
     expect(made.host.calls.neighbourhood.map((call) => call.request)).toEqual([
-      { target: TARGET, at: '', up: 2, down: 2, relationships: [], maxNodes: MAX_NODES },
+      {
+        target: TARGET,
+        at: '',
+        up: 2,
+        down: 2,
+        relationships: [],
+        maxNodes: MAX_NODES,
+        attributes: ['displayName'],
+      },
     ]);
   });
 
@@ -77,6 +85,7 @@ describe('the links the page asks for', () => {
         down: 2,
         relationships: [],
         maxNodes: MAX_NODES,
+        attributes: ['displayName'],
         links: mode,
       });
     },

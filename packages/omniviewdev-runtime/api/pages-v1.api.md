@@ -512,6 +512,14 @@ export type DetailTabContent =
     readonly kind: 'custom';
     readonly content: ReactNode;
     readonly fill?: boolean | undefined;
+}
+| {
+    readonly kind: 'graph';
+    readonly up?: number | undefined;
+    readonly down?: number | undefined;
+    readonly relationships?: readonly string[] | undefined;
+    readonly beside?: ReactNode;
+    readonly empty?: { readonly title: string; readonly hint?: string | undefined } | undefined;
 };
 
 // @public
@@ -545,12 +553,20 @@ export type DetailTagsSection = DetailSectionBase & {
 
 // @public
 export type DetailView = {
+    readonly name?: string | undefined;
     readonly visual?: string | undefined;
     readonly extensionScopeKey?: string | undefined;
     readonly extensionRoot?: ExtensionRootV1 | undefined;
     readonly tabOutlet?: DetailOutlet | undefined;
     readonly headerMenuOutlet?: DetailOutlet | undefined;
     readonly layer?: ReactNode;
+    readonly panel?:
+    | {
+        readonly label: string;
+        readonly content: ReactNode;
+        readonly onClose?: (() => void) | undefined;
+    }
+    | undefined;
     readonly state?: PageHeaderState | undefined;
     readonly facts?: readonly PageHeaderFact[] | undefined;
     readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
@@ -613,6 +629,12 @@ export type InspectRowV1 = {
     readonly value: string | readonly string[];
     readonly mono?: boolean | undefined;
     readonly copy?: boolean | undefined;
+};
+
+// @public
+export type ListCardPropsV1<TRow> = {
+    readonly row: TRow;
+    readonly menu?: { readonly id: string; readonly key: string } | undefined;
 };
 
 // @public
@@ -690,6 +712,23 @@ export type ListPageDefinition<TRow> = {
     readonly defaultSort?: DataTableSort | undefined;
     readonly lines: 1 | 2;
     readonly rowGlyph?: 20 | undefined;
+    readonly groups?:
+    | {
+        readonly label: string;
+        readonly flat: string;
+        readonly grouped: string;
+        readonly by: (row: TRow) => ListRowGroupV1 | undefined;
+    }
+    | undefined;
+    readonly cards?:
+    | {
+        readonly label: string;
+        readonly table: string;
+        readonly first?: true | undefined;
+        readonly wide?: true | undefined;
+        readonly Card: ComponentType<ListCardPropsV1<TRow>>;
+    }
+    | undefined;
     readonly getRowKey: (row: TRow) => string;
     readonly searchText: (row: TRow) => string;
     readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
@@ -721,12 +760,32 @@ export type ListPageViewV1<TRow> = {
     readonly frame: FrameV1;
     readonly source: ListSource<TRow>;
     readonly layer?: ReactNode;
+    readonly lead?: ReactNode;
     readonly summary?: ListSummaryV1 | undefined;
     readonly headerMenuOutlet?: MenuOutlet | undefined;
+    readonly panel?:
+    | {
+        readonly label: string;
+        readonly content: ReactNode;
+        readonly onClose?: (() => void) | undefined;
+    }
+    | undefined;
+    readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
+    readonly current?: string | undefined;
+    readonly onOpenRow?: ((row: TRow) => void) | undefined;
+    readonly unsaved?: boolean | undefined;
     readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<TRow>> | undefined;
     readonly record?: ((row: TRow) => HostRecord | undefined) | undefined;
     readonly typeTarget?: TypeActionTarget | undefined;
     readonly delete?: true | ((row: TRow) => boolean) | undefined;
+};
+
+// @public
+export type ListRowGroupV1 = {
+    readonly id: string;
+    readonly label: string;
+    readonly detail?: string | undefined;
+    readonly to?: LinkTarget | undefined;
 };
 
 // @public

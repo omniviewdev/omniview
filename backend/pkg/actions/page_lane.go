@@ -171,7 +171,7 @@ func (s *Service) runPageLane(ctx context.Context, principal invocation.Principa
 	}
 	var request resourcev2.ActionRequest
 	if err := decodeRun(ctx, "resource.Action", pluginID, lane, encoded, &request); err != nil {
-		return RunResult{}, err
+		return RunResult{}, classifyRunError(err, true)
 	}
 	if err := requirePageRequest(lane, request); err != nil {
 		return RunResult{}, classifyRunError(err, true)
@@ -471,7 +471,7 @@ func (h *Hub) pageApply(ctx context.Context, pluginID string, input ApplyRequest
 		var ok bool
 		nonce, _ := ctx.Value(pageApplyNonceKey{}).(string)
 		if flight, release, ok = h.pageApplies.begin(key, nonce); !ok {
-			return none, resourcev2.NewError("RESOURCE_LIMIT", pageApplyWaiting)
+			return none, applyProblem(ctx, resourcev2.NewError("RESOURCE_LIMIT", pageApplyWaiting), false)
 		}
 		defer release()
 		ctx = context.WithValue(ctx, pageApplyFlightKey{}, flight)

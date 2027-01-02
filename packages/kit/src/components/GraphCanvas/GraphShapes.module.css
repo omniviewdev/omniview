@@ -53,9 +53,50 @@
     --_mark-tint: var(--ov-status-attention-tint);
   }
 
+  /* ---- the tone of a connection ---- */
+  .edge[data-ov-tone='neutral'] {
+    --_tone-ink: var(--ov-icon);
+  }
+
+  .edge[data-ov-tone='orange'] {
+    --_tone-ink: var(--ov-brand-orange);
+  }
+
+  .edge[data-ov-tone='green'] {
+    --_tone-ink: var(--ov-brand-green);
+  }
+
+  .edge[data-ov-tone='blue'] {
+    --_tone-ink: var(--ov-brand-blue);
+  }
+
+  .edge[data-ov-tone='purple'] {
+    --_tone-ink: var(--ov-brand-purple);
+  }
+
+  .edge[data-ov-tone='pink'] {
+    --_tone-ink: var(--ov-brand-pink);
+  }
+
+  .edge[data-ov-tone='red'] {
+    --_tone-ink: var(--ov-brand-red);
+  }
+
+  .edge[data-ov-tone='teal'] {
+    --_tone-ink: var(--ov-brand-teal);
+  }
+
+  /* The person's own colours have none to tell them apart by: the lines are the ink of any line, and the words say what they mean. */
+  @media (forced-colors: active) {
+    .edge[data-ov-tone] {
+      --_tone-ink: initial;
+    }
+  }
+
   /* ---- connections ---- */
   .edge {
-    --_ink: var(--_mark-ink, var(--ov-graph-edge));
+    /* The later wins: the ink of a line, its tone, a comparison mark; then, below, a failing status and the selection. */
+    --_ink: var(--_mark-ink, var(--_tone-ink, var(--ov-graph-edge)));
     --_ground: var(--_graph-ground, var(--ov-graph-canvas));
 
     pointer-events: none;
@@ -63,7 +104,16 @@
 
   .edge[data-ov-state='unavailable'],
   .edge[data-ov-dimmed='true'] {
-    --_ink: var(--_mark-ink, var(--ov-graph-edge-weak));
+    --_ink: var(--_mark-ink, var(--_tone-ink, var(--ov-graph-edge-weak)));
+  }
+
+  /* Where lines of different tones run together, no tone speaks for the others (`GraphScenePath.split`). */
+  .shared {
+    --_ink: var(--ov-graph-edge);
+  }
+
+  .edge:is([data-ov-state='unavailable'], [data-ov-dimmed='true']) .shared {
+    --_ink: var(--ov-graph-edge-weak);
   }
 
   .line {
@@ -78,8 +128,8 @@
     stroke-width: 1;
   }
 
-  /* A muted line is faded as a whole already. */
-  .edge[data-ov-quiet='true']:not([data-ov-muted='true']) :is(.line, .arrow) {
+  /* A muted line is faded as a whole already, and a tone has to stay legible. */
+  .edge[data-ov-quiet='true']:not([data-ov-muted='true'], [data-ov-tone]) :is(.line, .arrow) {
     opacity: var(--_quiet, 0.72);
   }
 

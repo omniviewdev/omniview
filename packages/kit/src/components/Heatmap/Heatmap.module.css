@@ -90,6 +90,10 @@
     gap: var(--ov-spacing-2);
   }
 
+  .root[data-ov-size='fill'] .grid {
+    grid-template-columns: max-content repeat(var(--_columns, 1), minmax(4px, 1fr));
+  }
+
   .rowLabel {
     grid-column: 1;
     max-inline-size: 160px;

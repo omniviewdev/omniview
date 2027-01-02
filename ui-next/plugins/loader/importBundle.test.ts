@@ -737,6 +737,7 @@ describe('importBundle', () => {
       stopped.abort(new DOMException('The page moved on', 'AbortError'));
       await expect(page.run({ ...actionOptions, signal: stopped.signal })).resolves.toEqual({
         status: 'cancelled',
+        unchanged: true,
       });
       expect(run).not.toHaveBeenCalled();
     } finally {
@@ -752,7 +753,10 @@ describe('importBundle', () => {
     try {
       const page = (await importBundle(pluginID)) as RunPage;
       clearBundle(pluginID);
-      await expect(page.run(actionOptions)).resolves.toEqual({ status: 'cancelled' });
+      await expect(page.run(actionOptions)).resolves.toEqual({
+        status: 'cancelled',
+        unchanged: true,
+      });
       expect(run).not.toHaveBeenCalled();
     } finally {
       clearBundle(pluginID);

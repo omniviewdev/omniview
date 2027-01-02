@@ -27,5 +27,6 @@ export type {
 export { DetailPage, PageLayer } from './DetailPage';
 export { ConnectedContext, SignInContext } from './signIn';
 export type { DetailPageProps } from './DetailPage';
-export { facetsOf, headingOf, nameOf, titleOf } from './detailIdentity';
-export type { RouteParams } from './detailIdentity';
+export type { GraphAsk, GraphWalk } from './detailView';
+export { facetsOf, headingOf, keptName, nameOf, shownName, titleOf } from './detailIdentity';
+export type { KeptName, RouteParams } from './detailIdentity';

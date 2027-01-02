@@ -53,6 +53,19 @@ describe('the inspector of a node', () => {
     });
   });
 
+  it('calls each end what its plugin calls it, and the id where it says none', () => {
+    const named = sceneOf(
+      neighbourhood(
+        [CENTRE, { ...CHILD, attributes: { displayName: 'gear' } }, USED],
+        [edge(0, 1), edge(0, 2)],
+      ),
+      options,
+    );
+    const inspected = inspectNode(named, idOf(CENTRE));
+    expect(inspected?.relations.map(({ other }) => other.name)).toEqual(['g1', 'gear']);
+    expect(inspected?.relations[1]?.other.resource?.reference.address.id).toBe('s1');
+  });
+
   it('is nothing for a node the scene does not hold', () => {
     expect(inspectNode(scene, 'not a node')).toBeUndefined();
   });

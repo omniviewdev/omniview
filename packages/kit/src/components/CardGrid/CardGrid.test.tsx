@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import type { ComponentType, ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Button } from '../Button';
@@ -151,5 +151,52 @@ describe('CardGrid', () => {
 
       unmount();
     }
+  });
+});
+
+describe('a grid that draws what is near (nearOnly)', () => {
+  it('draws a card only while it is near, says which are drawn, and keeps one that holds the focus', async () => {
+    const seen = new Map<Element, (near: boolean) => void>();
+    vi.stubGlobal('IntersectionObserver', function (tell: IntersectionObserverCallback) {
+      return {
+        observe: (element: Element) => {
+          seen.set(element, (isIntersecting) => {
+            const entry: Partial<IntersectionObserverEntry> = { isIntersecting };
+            tell([entry as IntersectionObserverEntry], {} as never);
+          });
+        },
+        disconnect: vi.fn(),
+      };
+    });
+    const items = Array.from({ length: 60 }, (_, index) => item(String(index)));
+    const drawn = vi.fn();
+    render(
+      <CardGrid
+        label="Connections"
+        items={items}
+        getKey={getKey}
+        renderCard={renderCard}
+        nearOnly
+        onDrawnItems={drawn}
+      />,
+    );
+    const cells = screen.getAllByRole('listitem');
+    expect(cells).toHaveLength(60);
+    expect(screen.getAllByRole('button')).toHaveLength(24);
+    const say = async (index: number, near: boolean) => {
+      await act(async () => {
+        seen.get(cells[index]!)!(near);
+      });
+    };
+    await say(40, true);
+    expect(within(cells[40]!).getByText('Connection 40')).toBeDefined();
+    expect(drawn.mock.lastCall![0]).toContain('40');
+    await say(40, false);
+    expect(within(cells[40]!).queryByText('Connection 40')).toBeNull();
+    expect(drawn.mock.lastCall![0]).not.toContain('40');
+    within(cells[0]!).getByRole('button').focus();
+    await say(0, false);
+    expect(within(cells[0]!).getByText('Connection 0')).toBeDefined();
+    vi.unstubAllGlobals();
   });
 });

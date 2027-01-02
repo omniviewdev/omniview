@@ -84,6 +84,24 @@ func TestGraphHintsResolveOnlyForApplicableTypes(t *testing.T) {
 	require.NotContains(t, types, "type:kubernetes/core::v1::Service")
 }
 
+func TestGraphLineHintsReachTheStyleOfTheirType(t *testing.T) {
+	pack := mustGraphTestPack(t, "dns", "kinds", `{"types":[{
+		"target":{"provider":"dns","type":"dns::v1::Record"},
+		"when":[{"field":"routing","op":"eq","value":"Weighted"}],
+		"line":{"tone":"orange","label":"Weighted","relations":["exposes"]}}]}`)
+	engine := NewEngine(Options{})
+	engine.SetPluginPacks(t.Context(), "dns", []visuals.Pack{pack}, nil)
+	observeGraphTestTypes(engine, "dns", "dns::v1::Record")
+
+	style := engine.TypeStyles()["type:dns/dns::v1::Record"]
+	require.NotNil(t, style)
+	require.NotNil(t, style.Graph)
+	require.Len(t, style.Graph.Types, 1)
+	wire, err := json.Marshal(style.Graph.Types[0].Line)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"tone":"orange","label":"Weighted","relations":["exposes"]}`, string(wire))
+}
+
 type graphTestWindow struct {
 	serviceWindow
 	events []graphTestEvent

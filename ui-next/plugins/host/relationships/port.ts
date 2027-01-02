@@ -10,7 +10,7 @@ import type { Refreshes } from './refreshes';
 // What the Relationships section asks of the window: the binding of the neighbourhood of an object, and the names of the kinds it is made of. The section reads the hub through `useBinding`, which the host keeps current with one watch of the hub for every
 // reader; what it follows is the binding's, and nothing here follows a history (a plugin's own handle, `ContextV1.history`, exists only where the person records the connection).
 
-/** The step the section reads each way around the object. */
+/** The step the section reads each way around the object, where the request names no walk of its own. */
 const STEPS = 1;
 
 /** The binding of a neighbourhood: the one read that the section binds. */
@@ -46,7 +46,11 @@ export type RelationshipsPort = {
   /** Whether the person turned on the probable links. */
   readonly weakLinks: WeakLinks;
   /** Asks a connection to list again the keys that nothing keeps current, on the person's ask: the host never does it on a timer, and says what it did. */
-  readonly refreshLinks: (plugin: string, connection: string) => Cancellable<RefreshLinksResult>;
+  readonly refreshLinks: (
+    plugin: string,
+    connection: string,
+    types?: readonly string[],
+  ) => Cancellable<RefreshLinksResult>;
   /** The names of the kinds of a connection by their type token, as its plugin gives them in its catalog. Each ask is a call into the plugin: the section asks once for as long as it is drawn. */
   readonly kinds: (plugin: string, connection: string) => Cancellable<KindNames>;
 };
@@ -68,6 +72,8 @@ export type RelationshipsSlotProps = {
   readonly request: RelationshipsRequest;
   /** The page's Refresh: the section reads again when it is asked. */
   readonly refreshes: Refreshes;
+  /** The page has read its object and shows it now: whatever the history knows of it, it is not gone. */
+  readonly present?: boolean | undefined;
   /** Shows a resource in the Graph page. Absent when this page cannot open a recorded resource. Never cache this grant with the window's reads. */
   readonly show?: ((reference: ResourceReference) => GraphShowResultV1) | undefined;
 };
@@ -106,8 +112,13 @@ export function relationshipsPortOf(source: RelationshipsSource): RelationshipsP
       });
     },
     weakLinks,
-    refreshLinks: (plugin, connection) => refreshLinks({ pluginID: plugin, route: { connection } }),
-    binding: ({ plugin, connection, reference }, weak) => {
+    refreshLinks: (plugin, connection, types) =>
+      refreshLinks({
+        pluginID: plugin,
+        route: { connection },
+        ...(types === undefined ? {} : { types }),
+      }),
+    binding: ({ plugin, connection, reference, walk }, weak) => {
       const resolving = Promise.resolve(
         authority.resolve(plugin, { route: { connection }, type: reference.address.type }),
       );
@@ -124,8 +135,9 @@ export function relationshipsPortOf(source: RelationshipsSource): RelationshipsP
                 address: { ...reference.address, authority: target.authority },
               },
             },
-            up: STEPS,
-            down: STEPS,
+            up: walk?.up ?? STEPS,
+            down: walk?.down ?? STEPS,
+            ...(walk?.relationships === undefined ? {} : { relationships: walk.relationships }),
             links: weak ? 'all' : 'strong',
           },
         })),

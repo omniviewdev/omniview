@@ -141,6 +141,11 @@ describe('DataView, the composition (design 12 section 5)', () => {
     expect(screen.getByRole('region', { name: 'Items' }).getAttribute('data-mark')).toBe('rows');
   });
 
+  it("gives the rows of its table the keys with the table's `rowKeys`", () => {
+    render(view({ table: { rows: ITEMS, getRowKey: (row) => row.key, columns, rowKeys: true } }));
+    expect(screen.getByRole('grid', { name: 'Items' })).toBeTruthy();
+  });
+
   it('is three rows: what is fixed above, the one body that takes what is left, and the footer', () => {
     const { container } = render(view());
     const parts = [...root(container).children].map((child) => child.getAttribute('data-ov-part'));

@@ -64,6 +64,50 @@
     padding-inline: 0;
   }
 
+  /* A tab that holds a graph: the graph takes the room the page has left, and what the plugin puts beside it stands at its end and scrolls by itself. Where the tab is narrow it goes under the graph, and the page scrolls. */
+  .graphTab {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    min-inline-size: 0;
+    container: graph-tab / inline-size;
+  }
+
+  .graphPlaces {
+    display: grid;
+    flex: 1 0 auto;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
+  .graphPlaces[data-detail-beside] {
+    grid-template-rows: minmax(clamp(320px, 60vh, 640px), 1fr) auto;
+  }
+
+  .graphMain {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .graphBeside {
+    min-inline-size: 0;
+  }
+
+  @container graph-tab (width > 880px) {
+    .graphPlaces[data-detail-beside] {
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr) 340px;
+    }
+
+    /* Its length is its own: the graph is as tall as the page has room for, not as tall as this. */
+    .graphBeside {
+      contain: size;
+      overflow: auto;
+    }
+  }
+
   /* The sheets and dialogs of the page: they open in the top layer and take no room, so the box that holds them takes none either. */
   .layer {
     display: contents;

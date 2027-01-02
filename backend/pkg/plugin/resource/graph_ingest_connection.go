@@ -35,6 +35,8 @@ type ingestConnection struct {
 
 	// refreshMu orders concurrent refresh requests through selection and hand-off. It is never taken by the planner or a source.
 	refreshMu sync.Mutex
+	// kept is what persons asked for and that waits for the interval to end, nil when nothing does. refreshMu guards it.
+	kept *keptRefresh
 	// mu guards the fields below. A source registration may take the ingest's registry lock, the record of details' lock or the settings', never the reverse.
 	mu       sync.Mutex
 	revision string
@@ -79,7 +81,7 @@ type ingestConnection struct {
 func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 	ctx, cancel := context.WithCancel(g.ctx)
 	return &ingestConnection{
-		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), refreshMu: sync.Mutex{}, mu: sync.Mutex{}, revision: "", outdated: false, read: "", readOthers: false,
+		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), refreshMu: sync.Mutex{}, kept: nil, mu: sync.Mutex{}, revision: "", outdated: false, read: "", readOthers: false,
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
 		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, planned: atomic.Bool{}, noting: sync.Mutex{},

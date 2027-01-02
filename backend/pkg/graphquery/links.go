@@ -55,6 +55,11 @@ type LinkSource interface {
 	// Bearing says, of each connection that is open, which of its types declare keys, whether or not the index holds any of them yet: what is not listed here as bearing can be linked by no
 	// key.
 	Bearing() []KeyBearing
+	// ListsEverywhere says that a connection follows a type in every scope, so that a whole list of it holds every resource of the type that the connection has.
+	ListsEverywhere(plugin, connection, typ string) bool
+	// LeavesOut says that a value of a kind may have been left out of the keys of a resource of a connection that holds the kind, so that a lookup that finds nothing does not mean that nothing holds
+	// the value. A value that names nothing is not one of them.
+	LeavesOut(plugin, connection, kind string) bool
 	// HostNodes lists the nodes that the host records of itself and that carry keys, in no order. They are in the history and not in the index: the hub joins them with the ends that are live only,
 	// once the reach of the call says that the caller reads them.
 	HostNodes() []hostgraph.Node

@@ -36,6 +36,8 @@ export interface AppError {
   requestId?: string;
   /** Host evidence that the mutation never reached the provider. */
   notDispatched?: true;
+  /** Host evidence that a failed run of a page's action changed nothing: it was not sent, or the plugin's answer settles it. Without it the run may have had an effect, whatever `code` says. */
+  unchanged?: true;
   /** For how long the host answers the same call without asking the person, in seconds (code DECLINED): they refused it, or three like it, a moment ago. Absent when the person was asked and said no. */
   retryAfterSeconds?: number;
   recovery?: 'correctRequest' | 'refreshContract' | 'restartQuery' | 'reconnect' | 'none';

@@ -247,6 +247,10 @@ func TestIngestKeysCountWhatIsLeftOutAndTheCoverageSaysSoWithoutAValue(t *testin
 	assert.NotContains(t, logged, "web-group", "no value is logged")
 	assert.NotContains(t, logged, tooLong)
 	assert.Empty(t, rig.ingest.KeyCoverage("p1", "no-such-connection").Left)
+
+	source := graphLinkSource{ingest: rig.ingest}
+	assert.True(t, source.LeavesOut("p1", "conn-1", "p1.serial"), "a holder may have the value that was left out")
+	assert.False(t, source.LeavesOut("p1", "conn-1", link.KindAWSVPCID), "no type holds the kind, and what names nothing is no value of it")
 }
 
 // A field with a condition is read for the members that meet it. The history and the feed of the live index are told the same keys, and a member that does not meet the condition of a field gives no key of it and

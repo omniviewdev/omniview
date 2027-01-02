@@ -51,11 +51,13 @@ import {
   type ReactNode,
 } from 'react';
 import { StagedPageContext } from '../shell/tabs/settle';
+import { Beside } from './PagePanel';
 import { CoveredChecks } from './coveredChecks';
 import { readEvents } from './detailEvents';
 import { useKeptView } from './useKeptView';
 import { LateSections } from './lateSections';
 import { FailureTrace } from './FailureTrace';
+import { GraphTab } from './GraphTab';
 import { failureAction, SignInContext, useReadAfterLogin } from './signIn';
 import styles from './DetailPage.module.css';
 import type {
@@ -68,7 +70,13 @@ import type {
 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { RouteParams } from './detailIdentity';
 import { useDetailLayout, type ArrangedItem, type DetailLayoutBinding } from './columnLayout';
-import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
+import {
+  deriveDetailModel,
+  LOADING_STATE,
+  overviewColumns,
+  type DetailBody,
+  type GraphAsk,
+} from './detailView';
 import { CELL_LIMITS } from '../../packages/omniviewdev-runtime/src/ui/contract/cell';
 import { clipText, COLUMN_ROOM, ONE_LINE_ROWS, TAGS_STATE, UNSHOWN_TAGS } from './sectionClip';
 import { limitSections, own, SECTION_LIMITS, type Cut } from './sectionLimits';
@@ -131,6 +139,10 @@ export type DetailPageProps = {
   readonly operationFallback?: PageOperation | undefined;
   /** Host-only: draws in place of a chart that says it needs a source (`DetailChartSection.needsSource`). Absent: such a chart is drawn as given. */
   readonly gap?: Gap | undefined;
+  /** Host-only: the person pressed Refresh, once the read it asks for has begun. A read that the page asks for by itself is none. */
+  readonly onRefresh?: (() => void) | undefined;
+  /** Host-only: draws the graph of the page's object for a tab of kind `graph`. Absent: such a tab says that it cannot be drawn. */
+  readonly graph?: ((asked: GraphAsk) => ReactNode) | undefined;
 };
 
 /** The bars of a detail body that is loading: it has no table, so the region draws lines where the content will be, under the header and the tabs, which are already there. */
@@ -720,7 +732,11 @@ function Body({
   afterMainSections,
   arranged,
   notFoundAction,
+  name,
+  graph,
 }: {
+  readonly name: string;
+  readonly graph: DetailPageProps['graph'];
   readonly body: DetailBody;
   readonly reading: boolean;
   readonly hostSections?: ReactNode;
@@ -802,6 +818,10 @@ function Body({
     case 'tab':
       if (body.content === undefined) {
         return null;
+      }
+
+      if (body.content.kind === 'graph') {
+        return <GraphTab key={body.tab} content={body.content} name={name} draw={graph} />;
       }
 
       // The plugin's own content, as given: a fragment keeps this a plain component (a node may be a promise in React's types, which only a server component can await).
@@ -945,6 +965,8 @@ export function DetailPage({
   operationFallback,
   layout,
   gap,
+  graph,
+  onRefresh,
   lone,
 }: DetailPageProps) {
   const source = useKeptObject(params, given);
@@ -987,8 +1009,8 @@ export function DetailPage({
   });
   const fill =
     model.body.kind === 'tab' &&
-    model.body.content?.kind === 'custom' &&
-    model.body.content.fill === true;
+    (model.body.content?.kind === 'graph' ||
+      (model.body.content?.kind === 'custom' && model.body.content.fill === true));
 
   // A read that failed while the object stays on screen takes no room: the header's mark says it, beside Refresh, which asks again, and nothing below moves. A sign-in alone needs a control of its own, in the header's slot.
   const { failure } = model;
@@ -1021,6 +1043,7 @@ export function DetailPage({
       onSelect: () => {
         setRefreshes(refreshes + 1);
         feedback.ask();
+        onRefresh?.();
       },
       disabledReason: refreshReason(feedback.felt || source.refreshing, waiting, signIn?.title),
     },
@@ -1082,56 +1105,69 @@ export function DetailPage({
         onPointerDownCapture={scroll.flush}
         onKeyDownCapture={scroll.flush}
       >
-        {renderStrip ? (
-          renderStrip({
-            ...strip,
-            bare,
-            header,
-            fill,
-            refreshes,
-            region: regionLabel,
-            overview:
-              model.body.kind === 'tab' && model.body.content?.kind === 'overview'
-                ? model.body.content
-                : undefined,
-            panel: (afterMainSections) => (
-              <Body
-                body={model.body}
-                reading={source.refreshing}
-                hostSections={hostSections}
-                relationships={relationships}
-                afterMainSections={afterMainSections}
-                arranged={arrangement.sections}
-                notFoundAction={notFoundAction}
-              />
-            ),
-          })
-        ) : (
-          <ViewFrame
-            label={regionLabel}
-            header={header}
-            fill={fill}
-            resetKey={model.selected}
-            tabs={bare ? undefined : <Tabs {...strip} />}
-          >
-            <TabPanel id={id} selected={model.selected} alone={bare}>
-              <Body
-                body={model.body}
-                reading={source.refreshing}
-                hostSections={hostSections}
-                relationships={relationships}
-                arranged={arrangement.sections}
-                notFoundAction={notFoundAction}
-              />
-            </TabPanel>
-          </ViewFrame>
-        )}
-        <span className={styles.live} role="status">
-          {feedback.announcement || (signIn === undefined ? said : undefined)}
-        </span>
-        {model.layer === undefined ? null : (
-          <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />
-        )}
+        <Beside
+          name="detail panel"
+          panel={model.panel}
+          aside={
+            <>
+              <span className={styles.live} role="status">
+                {feedback.announcement || (signIn === undefined ? said : undefined)}
+              </span>
+              {model.layer === undefined ? null : (
+                <PageLayer name="detail layer" layer={model.layer} data-detail-layer="" />
+              )}
+            </>
+          }
+        >
+          {renderStrip ? (
+            renderStrip({
+              ...strip,
+              bare,
+              header,
+              fill,
+              refreshes,
+              region: regionLabel,
+              overview:
+                model.body.kind === 'tab' && model.body.content?.kind === 'overview'
+                  ? model.body.content
+                  : undefined,
+              panel: (afterMainSections) => (
+                <Body
+                  body={model.body}
+                  name={model.heading}
+                  graph={graph}
+                  reading={source.refreshing}
+                  hostSections={hostSections}
+                  relationships={relationships}
+                  afterMainSections={afterMainSections}
+                  arranged={arrangement.sections}
+                  notFoundAction={notFoundAction}
+                />
+              ),
+            })
+          ) : (
+            <ViewFrame
+              label={regionLabel}
+              header={header}
+              fill={fill}
+              resetKey={model.selected}
+              tabs={bare ? undefined : <Tabs {...strip} />}
+            >
+              <TabPanel id={id} selected={model.selected} alone={bare}>
+                <Body
+                  body={model.body}
+                  name={model.heading}
+                  graph={graph}
+                  reading={source.refreshing}
+                  hostSections={hostSections}
+                  relationships={relationships}
+                  arranged={arrangement.sections}
+                  notFoundAction={notFoundAction}
+                />
+              </TabPanel>
+            </ViewFrame>
+          )}
+        </Beside>
       </div>
     </GapContext>
   );

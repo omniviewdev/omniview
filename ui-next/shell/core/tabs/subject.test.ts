@@ -144,6 +144,32 @@ describe('a face described again for the same place', () => {
     expect(Object.isFrozen(now)).toBe(true);
   });
 
+  it('keeps the name its page gave the object, until the page says that it gives none', () => {
+    const at = (named: string | undefined, title = 'z-0f1e · Zone', leaf = 'z-0f1e') =>
+      faceOf(ROUTE, {
+        title,
+        icon: 'globe',
+        path: ['Acme', leaf],
+        facets: ['north'],
+        named,
+        context: { resource: { kind: 'Zone', name: leaf } },
+      });
+    const held = at('acme.example', 'acme.example · Zone', 'acme.example');
+
+    const now = keepSaid(at(undefined), savedFace(JSON.parse(JSON.stringify(held)), ROUTE));
+    expect(now).toMatchObject({ title: 'acme.example · Zone', named: 'acme.example' });
+    expect(now.path.at(-1)?.label).toBe('acme.example');
+    expect(now.facets).toEqual(['z-0f1e', 'north']);
+
+    const failed = faceOf(ROUTE, { title: 'Acme', icon: 'status-error', path: ['Acme'] });
+    expect(keepSaid(failed, held)).toBe(failed);
+    expect(keepSaid(at(undefined, 'z-0f1e · Domain'), held).title).toBe('acme.example · Domain');
+
+    const none = at('');
+    expect(keepSaid(none, held)).toBe(none);
+    expect(keepSaid(at(undefined), none).title).toBe('z-0f1e · Zone');
+  });
+
   it('says what the plugin says when it carries a key or no subject, or when the tab had no key to keep', () => {
     const held = described({ visual: 'res:a' });
     const withKey = described({ visual: 'res:b', type: 'type:acme/items' });
