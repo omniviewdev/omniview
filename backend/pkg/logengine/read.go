@@ -28,6 +28,7 @@ type Line struct {
 	Flags  Flags
 	// Joined is how many lines of its source follow a marker.
 	Joined int
+	marks  marks
 }
 
 // Page is what one read finds. The lines held are those from First up to Next, which is the number that the next line gets, so a reader whose next line is before First has lost

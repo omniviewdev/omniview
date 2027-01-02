@@ -169,6 +169,33 @@ func TestTheSpansOfLines(t *testing.T) {
 	assert.Equal(t, []string{"a@1", "marker", colored + " https://example.com red"}, read)
 }
 
+// A log that is shown keeps what it found in its newest lines. A reader cannot tell, but by the time it takes.
+func TestTheSpansOfALogThatIsShownAreThoseOfOneThatIsNot(t *testing.T) {
+	texts := []string{"level=info n=1 path=/a", "", "\x1b[1;32mok\x1b[0m in 3ms", `{"level":"warn","msg":"x"}`}
+	spansOf := func(shown func(block int) bool) []string {
+		s := open(t)
+		for block := range 4 {
+			s.log.SetShown(shown(block))
+			lines := make([]ln, logengine.MaxBlockLines)
+			for i := range lines {
+				lines[i] = ln{source: "a", ms: int64(i), text: texts[i%len(texts)]}
+			}
+			s.send(lines[:1000]...)
+			s.send(lines[1000:]...)
+		}
+		page, err := s.log.Read(1, 4*logengine.MaxBlockLines, 1<<30)
+		require.NoError(t, err)
+		var said []string
+		s.engine.Spans(page.Lines, func(line *logengine.Line, spans []scan.Span, styles []scan.Style) {
+			said = append(said, fmt.Sprint(line.Number, spans, styles))
+		})
+		return said
+	}
+	want := spansOf(func(int) bool { return false })
+	assert.Equal(t, want, spansOf(func(int) bool { return true }))
+	assert.Equal(t, want, spansOf(func(block int) bool { return block%2 == 1 }))
+}
+
 func TestAHistogramCountsTheLinesOfEachStepByTheirLevel(t *testing.T) {
 	s := open(t)
 	s.send(at("a", 5))

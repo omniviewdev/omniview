@@ -1,6 +1,8 @@
 package logengine
 
 import (
+	"slices"
+
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	"github.com/omniviewdev/plugin-sdk/pkg/text/scan"
 )
@@ -39,8 +41,12 @@ type scanned struct {
 	ownTime int64
 }
 
-// scanFrame reads the lines of a logs frame. They stay views of the frame, which nobody changes. The level that the source gave wins over the one that the line holds.
-func (e *Engine) scanFrame(frame *signals.Frame) []scanned {
+// spansAtOnce is how many places of lines have one array.
+const spansAtOnce = 1024
+
+// scanFrame reads the lines of a logs frame. They stay views of the frame, which nobody changes. The level that the source gave wins over the one that the line holds. With marked
+// the lines have their marks.
+func (e *Engine) scanFrame(frame *signals.Frame, marked bool) []scanned {
 	if frame.Rows == 0 || len(frame.Fields) == 0 {
 		return nil
 	}
@@ -49,6 +55,7 @@ func (e *Engine) scanFrame(frame *signals.Frame) []scanned {
 	times, bodies, levels := &frame.Fields[columnTime], &frame.Fields[columnBody], &frame.Fields[columnSeverity]
 	origins, replays := &frame.Fields[columnOrigin], &frame.Fields[columnReplay]
 	lines := make([]scanned, frame.Rows)
+	var spans []scan.Span // One array for those of many lines.
 	for i := range lines {
 		text := bodies.Bytes(i)
 		s.Scan(text, &s.record)
@@ -71,21 +78,31 @@ func (e *Engine) scanFrame(frame *signals.Frame) []scanned {
 		if replays.Bool(i) {
 			line.flags |= FlagReplay
 		}
+		if marked {
+			if cap(spans)-len(spans) < len(s.record.Spans) {
+				spans = make([]scan.Span, 0, max(len(s.record.Spans), spansAtOnce))
+			}
+			at := len(spans)
+			spans = append(spans, s.record.Spans...)
+			line.marks = marks{spans: spans[at:len(spans):len(spans)], styles: slices.Clone(s.record.Styles), read: true}
+		}
 	}
 	return lines
 }
 
-// Spans reads lines again for a reader that draws them, and gives each of them in turn with the places that stand out and the styles that these name, which are its own only
-// until it returns. A marker has none.
+// Spans gives each of the lines in turn with the places that stand out and the styles that these name, for a reader that draws them. It reads a line again when the log did not
+// keep them. They are not to be changed, and are the callee's only until it returns. A marker has none.
 func (e *Engine) Spans(lines []Line, each func(line *Line, spans []scan.Span, styles []scan.Style)) {
 	s := e.scanner()
 	defer e.release(s)
 	for i := range lines {
-		s.record.Spans, s.record.Styles = s.record.Spans[:0], s.record.Styles[:0]
-		if lines[i].Flags&FlagJoined == 0 {
-			s.Scan(lines[i].Text, &s.record)
+		line := &lines[i]
+		if line.marks.read || line.Flags&FlagJoined != 0 { // A marker has no text to read.
+			each(line, line.marks.spans, line.marks.styles)
+			continue
 		}
-		each(&lines[i], s.record.Spans, s.record.Styles)
+		s.Scan(line.Text, &s.record)
+		each(line, s.record.Spans, s.record.Styles)
 	}
 }
 

@@ -99,7 +99,7 @@ func newLog(e *Engine) *Log {
 
 // Frame takes the lines of a logs frame, each of which has a source in the session's table, as the hub has checked. They are read before the log is locked.
 func (l *Log) Frame(frame signals.Frame) {
-	lines := l.engine.scanFrame(&frame)
+	lines := l.engine.scanFrame(&frame, l.isShown())
 	l.change(func(now time.Time) {
 		for i := range frame.Meta.Sources {
 			given := &frame.Meta.Sources[i]
@@ -210,11 +210,17 @@ func (l *Log) drop(why error, cause hub.EndCause) {
 	l.tellLocked()
 }
 
-// SetShown says whether somebody looks at the log. The lines of one that is shown are the last to go when the engine is over its budget.
+// SetShown says whether somebody looks at the log. The lines of one that is shown are the last to go when the engine is over its budget, and the newest of them keep their marks.
 func (l *Log) SetShown(shown bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.shown = shown
+}
+
+func (l *Log) isShown() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.shown
 }
 
 // State returns how the log is, which it still says when it refuses everything else.
@@ -369,6 +375,18 @@ func (l *Log) numberLocked(e entry) {
 		open.seal(l.engine.clock.Now())
 		l.sealed += open.size()
 		l.blocks = append(l.blocks, newBlock(open.next()))
+		l.forgetMarksLocked()
+	}
+}
+
+// forgetMarksLocked has only the two newest blocks keep the marks of their lines: a reader that follows the log is no further behind for long.
+func (l *Log) forgetMarksLocked() {
+	const marked = 2
+	if len(l.blocks) > marked {
+		old := l.blocks[len(l.blocks)-marked-1]
+		l.sealed -= old.size()
+		old.forgetMarks()
+		l.sealed += old.size()
 	}
 }
 

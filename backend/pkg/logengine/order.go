@@ -106,7 +106,7 @@ func (o *order) join(s *source) {
 	s.collecting, s.late = false, false
 	for i, count := 0, len(s.held); i < count; i++ {
 		if i == s.replay {
-			o.out(entry{text: nil, time: int64(count - i), from: s, level: 0, format: 0, flags: FlagJoined})
+			o.out(entry{text: nil, time: int64(count - i), from: s, level: 0, format: 0, flags: FlagJoined, marks: marks{spans: nil, styles: nil, read: true}})
 		}
 		o.take(s)
 	}

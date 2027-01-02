@@ -40,6 +40,14 @@ type entry struct {
 	// level is a [severity.Severity.Rank] and format a code of formatOf.
 	level, format uint8
 	flags         Flags
+	marks         marks
+}
+
+// marks are the places of a line that stand out and the styles that they name. read is false for a line that has to be read for them again.
+type marks struct {
+	spans  []scan.Span
+	styles []scan.Style
+	read   bool
 }
 
 // block is a run of entries: their text end to end, and a column for each thing that is known of them. It only grows, and it is never changed once it is sealed, so a copy of the
@@ -57,10 +65,14 @@ type block struct {
 	levels  []uint8
 	formats []uint8
 	flags   []Flags
+	// marks are those of the last lines, as many as there are, and markSize the bytes that they point to. They save the readers that follow a log from reading each line again,
+	// take more than most lines do, and so go with [block.forgetMarks] before long.
+	marks    []marks
+	markSize int64
 }
 
 func newBlock(first uint64) *block {
-	return &block{first: first, sealed: time.Time{}, text: nil, ends: nil, times: nil, sources: nil, levels: nil, formats: nil, flags: nil}
+	return &block{first: first, sealed: time.Time{}, text: nil, ends: nil, times: nil, sources: nil, levels: nil, formats: nil, flags: nil, marks: nil, markSize: 0}
 }
 
 func (b *block) len() int     { return len(b.ends) }
@@ -69,7 +81,8 @@ func (b *block) full() bool   { return len(b.ends) >= maxBlockLines || len(b.tex
 
 // size is the bytes that the block keeps from others, whether or not they are used yet.
 func (b *block) size() int64 {
-	return room(b.text) + room(b.ends) + room(b.times) + room(b.sources) + room(b.levels) + room(b.formats) + room(b.flags)
+	return room(b.text) + room(b.ends) + room(b.times) + room(b.sources) + room(b.levels) + room(b.formats) + room(b.flags) +
+		room(b.marks) + b.markSize
 }
 
 // room is the bytes that a slice can grow to without a new one.
@@ -86,7 +99,17 @@ func (b *block) add(e *entry) {
 	b.levels = append(b.levels, e.level)
 	b.formats = append(b.formats, e.format)
 	b.flags = append(b.flags, e.flags)
+	if !e.marks.read {
+		b.forgetMarks() // They are those of the last lines.
+		return
+	}
+	b.marks = append(b.marks, e.marks)
+	b.markSize += e.marks.size()
 }
+
+func (b *block) forgetMarks() { b.marks, b.markSize = nil, 0 }
+
+func (m *marks) size() int64 { return room(m.spans) + room(m.styles) }
 
 // seal gives back the room that the block had left to grow. Its columns are new ones, so what a reader has of the old stays as it was.
 func (b *block) seal(now time.Time) {
@@ -112,7 +135,10 @@ func (b *block) line(i int) Line {
 	line := Line{
 		Number: b.first + uint64(i), //nolint:gosec // A place in the block.
 		Text:   b.text[b.start(i):b.ends[i]:b.ends[i]], Time: b.times[i], Level: levelOf(b.levels[i]), Source: b.sources[i], Format: formatOf(b.formats[i]), Flags: b.flags[i],
-		Joined: 0,
+		Joined: 0, marks: marks{spans: nil, styles: nil, read: false},
+	}
+	if marked := i - (len(b.ends) - len(b.marks)); marked >= 0 {
+		line.marks = b.marks[marked]
 	}
 	if line.Flags&FlagJoined != 0 {
 		line.Joined, line.Time = int(line.Time), 0
