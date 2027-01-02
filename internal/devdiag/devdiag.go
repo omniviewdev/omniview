@@ -159,6 +159,9 @@ func applyRules(text string, has traits) string {
 	if has == 0 {
 		return text
 	}
+	if spans := commandSpans(text, has); len(spans) > 0 {
+		text = hideSpans(text, spans)
+	}
 	for _, r := range rules() {
 		if r.canMatch(has) {
 			text = r.replace(text)

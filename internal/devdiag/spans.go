@@ -20,7 +20,7 @@ type rule struct {
 
 // rules are the patterns that Redact applies, in this order, and Spans looks for. A pattern with a group keeps what the
 // group matched, which precedes the credential.
-func rules() [26]rule {
+func rules() [23]rule {
 	const kept = "${1}" + redacted
 	return [...]rule{
 		{needs: hasPrivateKey, pattern: keyBlock, with: redacted, after: 0, sentences: false},
@@ -36,9 +36,6 @@ func rules() [26]rule {
 		{needs: hasLogin, pattern: loginPassword, with: kept, after: 0, sentences: false},
 		{needs: hasLogin, pattern: basicLogin, with: kept, after: 0, sentences: false},
 		{needs: hasLogin, pattern: withPassword, with: kept, after: 0, sentences: true},
-		{needs: hasCurl, pattern: curlUser, with: kept, after: 0, sentences: false},
-		{needs: hasCurl, pattern: curlProxy, with: kept, after: 0, sentences: false},
-		{needs: hasCLI, pattern: redisPassword, with: kept, after: 0, sentences: true},
 		{needs: hasCredentialWord | hasFlag, pattern: flagValue, with: kept, after: 0, sentences: true},
 		{needs: hasCredentialWord | hasSeparator, pattern: keyValue, with: kept, after: 0, sentences: true},
 		{needs: hasCredentialWord | hasColon, pattern: keyFor, with: kept, after: 0, sentences: true},
@@ -79,7 +76,7 @@ func patternSpans(text string, limit int) ([]Span, int, bool) {
 	if has == 0 {
 		return nil, 0, true
 	}
-	var spans []Span
+	spans := commandSpans(text, has)
 	rescanned := 0
 	for _, p := range rules() {
 		if !p.canMatch(has) {

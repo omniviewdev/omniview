@@ -15,6 +15,8 @@ import (
 
 // redactPatterns applies every rule, in order, to text.
 func redactPatterns(text string) string {
+	const all = ^traits(0)
+	text = hideSpans(text, commandSpans(text, all))
 	for _, r := range rules() {
 		text = r.replace(text)
 	}
@@ -24,6 +26,9 @@ func redactPatterns(text string) string {
 // runsAPattern says whether Redact would run a pattern on text.
 func runsAPattern(text string) bool {
 	has := traitsOf(text)
+	if has&(hasCurl|hasCLI) != 0 {
+		return true
+	}
 	for _, r := range rules() {
 		if r.canMatch(has) {
 			return true
