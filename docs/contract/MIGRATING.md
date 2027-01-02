@@ -30,6 +30,28 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
+### `host/ui-runtime@2`, `host/kit@0`: the host orders and colors the lines of a log (in place)
+
+**What broke.** These are gone: `LogBatch`, `LogSessionContinuation`, `LogSession.continuation`, `LogLine.replay`, `SignalLogRequest.opening`, `maxBufferedLines` and `maxBufferedChars` of `LogSessionOpenOptions`, and `droppedBySource` of a batch from `@omniviewdev/runtime/ui/v2`; `droppedBySource`, `LogFeedLine.replay`, `LogSourceCounts.exact`, `LogViewControls.showAsWritten` and `LogViewState.asWritten` from the kit. `LogView` shows the lines of a feed in the order in which the feed gives them, with the level and the colors that come with them.
+
+**Why.** The host holds the lines of a log, puts them in order and reads them once, for every view of it. The window did that again, and lost what it had when it was loaded again.
+
+| Before | After |
+|---|---|
+| `openSignalLogs(request)`, and its session given to `LogView` | The same. The lines have `spans`, which the view draws |
+| `createPushLogFeed()` with lines as a program wrote them | The same. The feed reads the escape sequences and the level of a line as it is pushed |
+| A `LogFeed` of the plugin's own, with lines of several sources in any order | The feed gives the lines in order |
+| The same, with escape sequences in `text` | `createPushLogFeed`, or `text` without them: the view shows what is there |
+| The same, with no `level` | The feed says it, or the line has none |
+| `continuation()` to read a log on after a reload | `handover()`, whose `session` goes to `openSignalLogs(request, { resume })` |
+| `droppedBySource` | `dropped`, the count of all |
+| `controls.showAsWritten(true)` for lines of JSON | Nothing: every line is shown as it was written |
+| `opening`, a line that the log began with | Nothing takes its place |
+
+**Plugin changes.** None for a plugin that gives `openSignalLogs` or `createPushLogFeed` to the view. Else move each use as above.
+
+**First-party plugins.** `omniview-plugin-kubernetes` uses none of them.
+
 ### `host/ui-runtime@2`, the capabilities `log` and `log.v2`: logs are read as signals (in place)
 
 **What broke.** `openLogSession`, `LogSessionOpenRequest`, `LogSessionOrigin` and `LogSessionSnapshot.endMessage` are gone from `@omniviewdev/runtime/ui/v2`, and the host starts nothing for a plugin's capability `log` or `log.v2`.
@@ -43,7 +65,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 | `tailBudget`, `sinceTime` | `tail`, `since` |
 | `LogSessionOpenRequest['sourceVisual']` | `SignalLogRequest['sourceVisual']` |
 
-`plugin`, `connection`, `selection`, `limit`, `follow`, `sinceSeconds`, `previous`, `opening` and the `LogSession` that comes back are as they were.
+`plugin`, `connection`, `selection`, `limit`, `follow`, `sinceSeconds`, `previous` and the `LogSession` that comes back are as they were, but for what the entry above names.
 
 **Plugin changes.** Serve the logs as a signal, move each call as above, drop the old capability, and release. A plugin whose page imports `openLogSession` is refused until it is updated, as its build facts name it. One that only still declares `log` or `log.v2` runs, and its page under Plugins says that the capability is not used.
 
