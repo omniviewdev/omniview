@@ -64,7 +64,7 @@ v2, 2.3 KB and none with signals.
 join and starts one provider call in 250 ms, so an agent's read is slower by that much at the least, and the limits of the hub
 hold it ([limits.go](../../backend/pkg/signals/limits.go)).
 
-## The store of the host (Y1)
+## The store of the host (Y2)
 
 What it costs to hold the lines of a log in the host and to read them there, before anything uses it.
 
