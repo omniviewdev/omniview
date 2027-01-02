@@ -410,6 +410,17 @@ describe('openSignalLogs', () => {
     expect(session.stats().live).toBe(1);
   });
 
+  it('counts for a rate the lines of a source that was live before the session heard of it', async () => {
+    const { session, state, lines, answer } = await open();
+    await answer();
+    await state({ sources: [source('main')] });
+    await lines([{ n: 1, text: 'now' }]);
+    expect(session.stats().live).toBe(1);
+
+    await state({ sources: [source('main', { state: 'ended' })] });
+    expect(session.stats().live).toBeUndefined();
+  });
+
   it('says how many of the sources that the first lines wait for are ready', async () => {
     const { session, state, answer } = await open();
     await answer();

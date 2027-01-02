@@ -456,9 +456,10 @@ export function openSignalLogs(
       return;
     }
 
-    const added: SourceRecord = { ...next, replay, view: undefined };
+    // It is counted with its replay, which is over already where the log was there before the session.
+    const added: SourceRecord = { ...next, replay: 'unknown', view: undefined };
     sources.set(next.id, added);
-    change(added, {});
+    change(added, { replay });
   };
 
   const endSources = (): void => {
