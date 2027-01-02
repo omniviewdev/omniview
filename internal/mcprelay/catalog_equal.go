@@ -81,7 +81,6 @@ func sameBinding(a, b *ResourceBinding) bool {
 		a.Observation.Same(b.Observation) &&
 		// Host read lanes are singletons: the handler calls this very lane.
 		sameLane(a.Logs, b.Logs) &&
-		sameLane(a.LogsV2, b.LogsV2) &&
 		sameLane(a.Metrics, b.Metrics) &&
 		sameLane(a.Facts, b.Facts) &&
 		// The rest is advertisement data copied from the plugin's catalog.
@@ -92,6 +91,7 @@ func sameBinding(a, b *ResourceBinding) bool {
 		reflect.DeepEqual(a.QuerySchema, b.QuerySchema) &&
 		reflect.DeepEqual(a.ActionDescriptor, b.ActionDescriptor) &&
 		reflect.DeepEqual(a.MetricDescriptors, b.MetricDescriptors) &&
+		reflect.DeepEqual(a.LogSignal, b.LogSignal) &&
 		a.metricsLeftOut == b.metricsLeftOut &&
 		reflect.DeepEqual(a.Types, b.Types)
 }

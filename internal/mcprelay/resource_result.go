@@ -2,7 +2,6 @@ package mcprelay
 
 import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
@@ -69,7 +68,7 @@ type ResourceOperationResult struct {
 type ResourceLogsResult struct {
 	Route     resourcev2.AccessRoute       `json:"route"`
 	Reference resourcev2.ResourceReference `json:"reference"`
-	Logs      *hostlogs.HeadlessResult     `json:"logs"`
+	Logs      *ResourceLogs                `json:"logs"`
 	Cut       *cutNotice                   `json:"cut,omitempty"`
 }
 type ResourceScopeValuesResult struct {

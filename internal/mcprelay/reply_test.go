@@ -19,12 +19,10 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout/agentouttest"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
 
@@ -120,10 +118,10 @@ func someRecords(n, bodyBytes int, fill string) []ResourceRecord {
 	return records
 }
 
-func someLines(n int, fill string) []sdklogs.LogLine {
-	lines := make([]sdklogs.LogLine, n)
+func someLines(n int, fill string) []LogLine {
+	lines := make([]LogLine, n)
 	for i := range lines {
-		lines[i] = sdklogs.LogLine{Content: fmt.Sprintf("line-%05d %s", i, strings.Repeat(fill, 90))}
+		lines[i] = LogLine{Content: fmt.Sprintf("line-%05d %s", i, strings.Repeat(fill, 90))}
 	}
 	return lines
 }
@@ -181,7 +179,7 @@ func replyKinds(fill string) []replyKind {
 	return []replyKind{
 		resourceKind("a collection", "resource.Enumerate", "resource.Enumerate", ResourceCollection{Records: records, Operation: "resource.Enumerate", Target: fixtureTarget(),
 			SourcePages: []resource.SourcePageMetadata{}, Returned: len(records), Truncated: false}),
-		resourceKind("logs", kindLogs, "logs.CreateSession", ResourceLogsResult{Reference: fixtureReference(), Logs: &hostlogs.HeadlessResult{Lines: someLines(20000, fill)}}),
+		resourceKind("logs", kindLogs, "logs.CreateSession", ResourceLogsResult{Reference: fixtureReference(), Logs: &ResourceLogs{Lines: someLines(20000, fill)}}),
 		resourceKind("events", kindEvents, opGetResourceEvents, ResourceEventsResult{Reference: fixtureReference(), Events: someEvents(5000, fill)}),
 		resourceKind("metrics", kindMetrics, opMetricQuery, ResourceMetricsResult{Reference: fixtureReference(), Results: []sdkmetric.MetricResult{
 			{TimeSeries: &sdkmetric.TimeSeries{MetricID: "cpu", DataPoints: somePoints(20000), Labels: map[string]string{"a": fill}}},
@@ -362,7 +360,7 @@ func TestReplyCutsWholeEntries(t *testing.T) {
 // TestReplyLogsKeepTheNewestLines: a log read over the size keeps the newest lines, in order, and says how many older ones it left out.
 func TestReplyLogsKeepTheNewestLines(t *testing.T) {
 	lines := someLines(20000, "x")
-	value := ResourceLogsResult{Reference: fixtureReference(), Logs: &hostlogs.HeadlessResult{Lines: lines, Truncated: true, SourceMayBeTruncated: true}}
+	value := ResourceLogsResult{Reference: fixtureReference(), Logs: &ResourceLogs{Lines: lines, Truncated: true}}
 	for _, size := range replySizes() {
 		result, err := resourceReply(sizedContext(size), replyTool("logs.CreateSession"), value)
 		require.NoError(t, err)
@@ -424,7 +422,7 @@ func TestReplyWithNoEntryThatFitsIsTheRefusal(t *testing.T) {
 	for name, build := range map[string]func() (*mcp.CallToolResult, error){
 		"a log line": func() (*mcp.CallToolResult, error) {
 			return resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(),
-				Logs: &hostlogs.HeadlessResult{Lines: []sdklogs.LogLine{{Content: "small"}, {Content: huge}}}}) // the newest comes last
+				Logs: &ResourceLogs{Lines: []LogLine{{Content: "small"}, {Content: huge}}}}) // the newest comes last
 		},
 		"an event": func() (*mcp.CallToolResult, error) {
 			return resourceReply(ctx, replyTool(opGetResourceEvents), ResourceEventsResult{Reference: fixtureReference(), Events: []resourcev2.ResourceEvent{{Message: huge}}})
@@ -440,12 +438,12 @@ func TestReplyWithNoEntryThatFitsIsTheRefusal(t *testing.T) {
 // TestReplyRedactsBeforeItMeasures: a log line that is long only because of the credential in it is small once the credential is removed, and
 // is measured as it is shown: the lines fit whole.
 func TestReplyRedactsBeforeItMeasures(t *testing.T) {
-	lines := make([]sdklogs.LogLine, 6)
+	lines := make([]LogLine, 6)
 	for i := range lines {
-		lines[i] = sdklogs.LogLine{Content: "line " + strconv.Itoa(i) + " password=" + strings.Repeat("p", 3000)}
+		lines[i] = LogLine{Content: "line " + strconv.Itoa(i) + " password=" + strings.Repeat("p", 3000)}
 	}
 	result, err := resourceReply(sizedContext(agentout.MinPersonBytes), replyTool("logs.CreateSession"),
-		ResourceLogsResult{Reference: fixtureReference(), Logs: &hostlogs.HeadlessResult{Lines: lines}})
+		ResourceLogsResult{Reference: fixtureReference(), Logs: &ResourceLogs{Lines: lines}})
 	require.NoError(t, err)
 	require.Nil(t, cutIn(t, result), "the lines fit whole once their credentials are out")
 	require.NotContains(t, string(structuredOf(t, result)), "pppp")
@@ -617,7 +615,7 @@ func TestReplyRedactsAndQuotesTheCorpus(t *testing.T) {
 			}
 			replies := map[string]*mcp.CallToolResult{}
 			var err error
-			replies["a log line"], err = resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &hostlogs.HeadlessResult{Lines: []sdklogs.LogLine{{Content: text}}}})
+			replies["a log line"], err = resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &ResourceLogs{Lines: []LogLine{{Content: text}}}})
 			require.NoError(t, err)
 			replies["an event message"], err = resourceReply(ctx, replyTool(opGetResourceEvents), ResourceEventsResult{Reference: fixtureReference(), Events: []resourcev2.ResourceEvent{{Message: text}}})
 			require.NoError(t, err)
@@ -645,8 +643,8 @@ func TestReplyRemovesCredentials(t *testing.T) {
 		token  = "token=abc123secret"
 		bearer = "Authorization: Bearer abc.def-ghi123456"
 	)
-	logs, err := resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &hostlogs.HeadlessResult{
-		Lines: []sdklogs.LogLine{{Content: "connecting to " + url}, {Content: token}, {Content: "line one\n" + bearer}}}})
+	logs, err := resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &ResourceLogs{
+		Lines: []LogLine{{Content: "connecting to " + url}, {Content: token}, {Content: "line one\n" + bearer}}}})
 	require.NoError(t, err)
 	events, err := resourceReply(ctx, replyTool(opGetResourceEvents), ResourceEventsResult{Reference: fixtureReference(), Events: []resourcev2.ResourceEvent{{Message: url}}})
 	require.NoError(t, err)

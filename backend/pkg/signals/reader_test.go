@@ -133,6 +133,82 @@ func TestReadCursorCannotCrossRetireOrEpoch(t *testing.T) {
 	}
 }
 
+// selecting is a read of the rows of a logs signal that selects them.
+func selecting(selection *signals.Selection) (hub.ReadRequest, signals.Catalog) {
+	request, catalog := readRows(signals.KindLogs)
+	catalog.Descriptors[0].SelectsRows = true
+	request.Window.Rows.Selection = selection
+	return request, catalog
+}
+
+func TestASelectionOfRowsIsSharedAndKeptByItsContent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		first, catalog := selecting(&signals.Selection{Include: []string{"a"}})
+		same, _ := selecting(&signals.Selection{Include: []string{"a"}})
+		other, _ := selecting(&signals.Selection{Include: []string{"b"}})
+		none, _ := selecting(&signals.Selection{})
+		h, fake := setup(t)
+		fake.SetCatalog(catalog)
+		mustRead(t, h, host(), none) // The catalog is read, so that the reads below wait at their query.
+		release := fake.Hold()
+		var replies []<-chan error
+		for _, request := range []hub.ReadRequest{first, same, other, none} {
+			reply := make(chan error, 1)
+			replies = append(replies, reply)
+			go func() {
+				_, err := h.Read(t.Context(), host(), request)
+				reply <- err
+			}()
+		}
+		synctest.Wait()
+		first.Window.Rows.Selection.Include[0] = "changed by its caller"
+		release()
+		for _, reply := range replies {
+			require.NoError(t, <-reply)
+		}
+		asked := make([]signals.Selection, 0, len(replies))
+		for _, query := range fake.Queries()[1:] {
+			asked = append(asked, *query.Window.Rows.Selection)
+		}
+		require.ElementsMatch(t, []signals.Selection{{Include: []string{"a"}}, {Include: []string{"b"}}, {}}, asked)
+	})
+}
+
+func TestACursorIsOfTheSelectionItWasMadeWith(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		request, catalog := selecting(&signals.Selection{Include: []string{"a"}})
+		h, fake := setup(t)
+		fake.SetCatalog(catalog)
+		line := logsOf(t, request.Subjects[0], 1, []byte("page"))
+		fake.OnQuery(func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) {
+			return signals.QueryResponse{Frames: []signals.Frame{line}, NextCursor: "private"}, nil
+		})
+		who := host()
+		request.Cursor = mustRead(t, h, who, request).NextCursor
+		mustRead(t, h, who, request)
+		for _, selection := range []*signals.Selection{nil, {}, {Include: []string{"b"}}} {
+			request.Window.Rows.Selection = selection
+			_, err := h.Read(t.Context(), who, request)
+			require.ErrorIs(t, err, hub.NewError(hub.ClassInvalid))
+		}
+		require.Len(t, fake.Queries(), 2)
+	})
+}
+
+func TestASelectionIsUnsupportedForASignalThatDoesNotSayItSelectsRows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		request, catalog := selecting(&signals.Selection{Include: []string{"a"}})
+		catalog.Descriptors[0].SelectsRows = false
+		h, fake := setup(t)
+		fake.SetCatalog(catalog)
+		out, err := h.Read(t.Context(), host(), request)
+		require.NoError(t, err)
+		require.Len(t, out.NoData, 1)
+		require.Equal(t, signals.StatusUnsupported, out.Frames[0].Meta.Status)
+		require.Empty(t, fake.Queries())
+	})
+}
+
 func TestReadDeniedBeforeCursorAndNeverReturnsProviderDiagnostics(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		q, catalog := readRows(signals.KindLogs)

@@ -11,9 +11,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
+	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
 
@@ -54,17 +53,17 @@ func telemetryEvents(n int) []resourcev2.ResourceEvent {
 	return events
 }
 
-func telemetryLogs(n int) *hostlogs.HeadlessResult {
-	lines := make([]sdklogs.LogLine, n)
+func telemetryLogs(n int) *ResourceLogs {
+	lines := make([]LogLine, n)
 	at := time.Date(2026, time.December, 1, 10, 0, 0, 0, time.UTC)
 	for i := range lines {
-		lines[i] = sdklogs.LogLine{
-			SessionID: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d", SourceID: "api-7d9c8b5f5-x1/main", Labels: map[string]string{"pod": "api-7d9c8b5f5-x1", "container": "main"},
-			Timestamp: at.Add(time.Duration(i) * time.Second), Origin: sdklogs.LogLineOriginCurrent, Level: sdklogs.LogLevelInfo,
+		lines[i] = LogLine{
+			SourceID: "api-7d9c8b5f5-x1/main", Labels: map[string]string{"pod": "api-7d9c8b5f5-x1", "container": "main"},
+			Timestamp: at.Add(time.Duration(i) * time.Second), Origin: 0, Level: severity.Info.Rank(),
 			Content: fmt.Sprintf("GET /api/v1/orders/%06d 200 served from the cache for the caller", i),
 		}
 	}
-	return &hostlogs.HeadlessResult{Lines: lines, SourceMayBeTruncated: true}
+	return &ResourceLogs{Lines: lines}
 }
 
 func telemetryMetrics(points int) *sdkmetric.QueryResponse {
@@ -88,8 +87,8 @@ func BenchmarkTelemetryTool(b *testing.B) {
 		}},
 	}
 	metrics := &fakeMetricReader{response: telemetryMetrics(1000)}
-	logsV2 := &fakeLogsV2{plugins: fixtureItemsV2(), result: telemetryLogs(200)}
-	readers := ResourceReaders{Logs: nil, LogsV2: logsV2, Metrics: metrics}
+	logs := &fakeLogs{signals: fixtureLogSignals(), result: telemetryLogs(200)}
+	readers := ResourceReaders{Logs: logs, Metrics: metrics}
 	tools := laneTools(b, service, readers)
 	events, health := findGenerated(b, tools, "route-a", opGetResourceEvents), findGenerated(b, tools, "route-a", opGetHealth)
 	metricTool := findGenerated(b, tools, "route-a", opMetricQuery)
@@ -141,7 +140,7 @@ func BenchmarkTelemetryTool(b *testing.B) {
 	}
 	for _, lines := range []int{200, 5000} {
 		b.Run(fmt.Sprintf("logs/lines=%d", lines), func(b *testing.B) {
-			logsV2.result = telemetryLogs(lines)
+			logs.result = telemetryLogs(lines)
 			run(b, logsTool, map[string]any{"reference": laneReference(logsTool, "opaque/items"), "tailLines": lines})
 		})
 	}

@@ -103,18 +103,19 @@ func (s catalogSource) ResourceTypes(ctx context.Context, pluginID, connectionID
 	if err != nil {
 		return out, err
 	}
-	readers := ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: nil}
 	out.Catalog, out.Features = catalog, features
-	if readers.Metrics != nil {
+	if r.metrics != nil {
 		out.Metrics = func(typ string) bool {
-			metrics, _ := metricHandler(readers.Metrics, pluginID, typ)
+			metrics, _ := metricHandler(r.metrics, pluginID, typ)
 			return len(metrics) > 0
 		}
 	}
-	out.Logs = func(typ string) bool {
-		var binding ResourceBinding
-		binding.PluginID, binding.Type = pluginID, typ
-		return binding.bindLogs(readers)
+	if r.logs != nil {
+		logSignals, logErr := r.logs.LogSignals(ctx, pluginID, route)
+		if logErr != nil {
+			return out, logErr
+		}
+		out.Logs = func(typ string) bool { return logSignalOf(logSignals, catalog.Provider, typ) != nil }
 	}
 	return out, nil
 }

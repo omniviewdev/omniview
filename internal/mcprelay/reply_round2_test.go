@@ -12,9 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 )
 
 // TestEncodedSizeReservesWhatTheSDKAppends: the measure counts the member that the SDK adds to a result when the client asked for a newer protocol.
@@ -171,7 +169,7 @@ func TestCompletionIsMeasuredAsTheSDKWritesIt(t *testing.T) {
 func TestRefusalGuidanceNamesWhatTheToolAccepts(t *testing.T) {
 	ctx := sizedContext(agentout.MinPersonBytes)
 	huge := strings.Repeat("x", 20<<10)
-	logs := mustReply(resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &hostlogs.HeadlessResult{Lines: []sdklogs.LogLine{{Content: huge}}}}))
+	logs := mustReply(resourceReply(ctx, replyTool("logs.CreateSession"), ResourceLogsResult{Reference: fixtureReference(), Logs: &ResourceLogs{Lines: []LogLine{{Content: huge}}}}))
 	require.Contains(t, replyBlock(t, logs), "tailLines")
 	require.NotContains(t, replyBlock(t, logs), "limit")
 	scope := mustReply(resourceReply(ctx, replyTool("resource.ScopeValues"), ResourceScopeValuesResult{Dimension: "namespace", Values: []string{huge}}))

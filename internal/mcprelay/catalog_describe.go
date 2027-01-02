@@ -518,7 +518,7 @@ func (r *Relay) readLiveCatalog(ctx context.Context, key liveKey, start bool, to
 	}
 	route := ResourceRoute{PluginID: key.plugin, PluginName: r.pluginName(key.plugin), Route: resourcev2.AccessRoute{Connection: key.connection}}
 	catalog, err := buildResourceCatalog(ctx, r.connections, []ResourceRoute{route},
-		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Facts: r.facts}, selection)
+		ResourceReaders{Logs: r.logs, Metrics: r.metrics, Facts: r.facts}, selection)
 	if err != nil {
 		return nil, err
 	}

@@ -12,11 +12,13 @@ import (
 
 // ConnectionCatalog lists, for each signal of a connection, the claims that can be read on any of its subjects: the connection itself and each kind of resource that a descriptor applies to. A person chooses a source for a signal of a whole
 // connection, so the claims are not those of one subject. They come from what [Hub.Catalog] reads (descriptors, bindings and preferences) under the same rules: who is refused is neither asked, listed nor counted. Signals that nothing can read are
-// not listed.
-func (h *Hub) ConnectionCatalog(ctx context.Context, caller invocation.Principal, connection access.Key, current func() error) (Catalog, error) {
+// not listed. rules and current have the meaning of [QueryRequest.Rules] and [QueryRequest.Current].
+func (h *Hub) ConnectionCatalog(
+	ctx context.Context, caller invocation.Principal, connection access.Key, rules func(access.Key) bool, current func() error,
+) (Catalog, error) {
 	ctx, end := startOp(ctx, "signals.catalog")
 	subject := signals.QuerySubject{PluginID: connection.Plugin, Subject: resourcev2.Subject{Route: resourcev2.AccessRoute{Connection: connection.Connection}, Reference: nil, Part: nil}}
-	r, err := h.authorize(ctx, caller, []signals.QuerySubject{subject}, 0, nil)
+	r, err := h.authorize(ctx, caller, []signals.QuerySubject{subject}, 0, rules)
 	defer end(&err)
 	if err != nil {
 		return Catalog{}, err

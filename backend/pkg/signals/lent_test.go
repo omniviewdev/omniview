@@ -304,13 +304,13 @@ func TestTheSourcesOfAConnectionIncludeWhatIsLent(t *testing.T) {
 		h, _ := contributed(t, own, lending, map[string]*hubtest.Fake{lender: lends(of)})
 		key := route(hubtest.Alpha, connection)
 
-		catalog, err := h.ConnectionCatalog(t.Context(), host(), key, nil)
+		catalog, err := h.ConnectionCatalog(t.Context(), host(), key, nil, nil)
 		require.NoError(t, err)
 		require.Equal(t, []string{"zz ", "gamma.cpu gamma"}, listed(catalog))
 
 		lending.revoke(lender)
 		advance(hub.DispatchInterval)
-		catalog, err = h.ConnectionCatalog(t.Context(), host(), key, nil)
+		catalog, err = h.ConnectionCatalog(t.Context(), host(), key, nil, nil)
 		require.NoError(t, err)
 		require.Equal(t, []string{"zz "}, listed(catalog))
 	})

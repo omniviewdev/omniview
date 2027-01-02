@@ -3,6 +3,7 @@ package signals
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -177,8 +178,10 @@ type readWindow struct {
 	kind    signals.Kind
 	current signals.CurrentRead
 	span    signals.Window
-	rows    signals.RowsRead
-	keep    int // Reader retention, independent of the provider's page limit.
+	rows    signals.RowsRead // Without its selection, which is a pointer.
+	// selection is the selection of rows as text, and empty for none.
+	selection string
+	keep      int // Reader retention, independent of the provider's page limit.
 }
 
 func windowOf(w signals.ReadWindow) readWindow {
@@ -189,9 +192,19 @@ func windowOf(w signals.ReadWindow) readWindow {
 	case w.Range != nil:
 		out.kind, out.span = signals.KindSeries, *w.Range
 	case w.Rows != nil:
-		out.kind, out.rows = signals.KindLogs, *w.Rows
+		out.kind, out.rows, out.selection = signals.KindLogs, *w.Rows, selectionText(w.Rows.Selection)
+		out.rows.Selection = nil
 	}
 	return out
+}
+
+// selectionText is a selection by its content, which [readWindow.sdk] reads back, and empty for none.
+func selectionText(selection *signals.Selection) string {
+	if selection == nil {
+		return ""
+	}
+	text, _ := json.Marshal(selection) // It holds texts, flags and a number, none of which fails.
+	return string(text)
 }
 
 func (w readWindow) sdk() signals.ReadWindow {
@@ -202,6 +215,10 @@ func (w readWindow) sdk() signals.ReadWindow {
 	case signals.KindSeries:
 		out.Range = &w.span
 	case signals.KindLogs, signals.KindEvents:
+		if w.selection != "" {
+			w.rows.Selection = new(signals.Selection)
+			_ = json.Unmarshal([]byte(w.selection), w.rows.Selection) // It is what selectionText wrote.
+		}
 		out.Rows = &w.rows
 	}
 	return out
@@ -405,10 +422,19 @@ func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, t
 	return made.chosen, made.found, made.failure
 }
 
+// frameKind is the kind of frame that answers a read of the window for the signal, and false for a signal that takes no
+// such read: one that does not say that it selects rows takes no selection of them.
+func frameKind(desc *signals.Descriptor, window signals.ReadWindow) (signals.Kind, bool) {
+	if rows := window.Rows; rows != nil && rows.Selection != nil && !desc.SelectsRows {
+		return "", false
+	}
+	return desc.FrameKind(window)
+}
+
 func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {
 	var slot pairSlot
 	chosen, found, failure := h.claimFor(r, subject, signal, func(desc *signals.Descriptor) bool {
-		_, ok := desc.FrameKind(window)
+		_, ok := frameKind(desc, window)
 		return ok
 	})
 	if !found {
@@ -423,7 +449,7 @@ func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string,
 		return slot
 	}
 	slot.provider = chosen.provider.key
-	kind, supported := chosen.desc.FrameKind(window)
+	kind, supported := frameKind(chosen.desc, window)
 	if !supported {
 		slot.result = failureResult(windowOf(window).kind, ClassUnsupported)
 		return slot

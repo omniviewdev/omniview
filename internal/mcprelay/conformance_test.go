@@ -23,14 +23,12 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
 
@@ -127,15 +125,15 @@ func (s *conformanceService) GetHealth(_ context.Context, _ string, _ resourcev2
 
 // conformanceLogs is the host's logs controller for the fixture plugin: bulk lines, or one line of the hostile text.
 type conformanceLogs struct {
-	fakeLogsV1
+	fakeLogs
 	say *hostileSay
 }
 
-func (l *conformanceLogs) ReadResourceLogs(context.Context, string, sdklogs.CreateSessionOptions) (*hostlogs.HeadlessResult, error) {
+func (l *conformanceLogs) ReadResourceLogs(context.Context, string, ResourceLogsRequest) (*ResourceLogs, error) {
 	if text, hostile := l.say.hostile(); hostile {
-		return &hostlogs.HeadlessResult{Lines: []sdklogs.LogLine{{Content: text}}}, nil
+		return &ResourceLogs{Lines: []LogLine{{Content: text}}}, nil
 	}
-	return &hostlogs.HeadlessResult{Lines: someLines(5000, "l")}, nil
+	return &ResourceLogs{Lines: someLines(5000, "l")}, nil
 }
 
 // conformanceDev is the plugin manager of a plugin that is linked for development, with output and problems that the suite sets.
@@ -290,7 +288,7 @@ func newConformanceWorld(t *testing.T, writes bool, configure ...func(*Options))
 	source.actions = writes
 	inner := newLaneService(t, controller)
 	service := &conformanceService{laneService: inner, say: say}
-	logs := &conformanceLogs{fakeLogsV1: fakeLogsV1{handlers: fixtureItemsV1()}, say: say}
+	logs := &conformanceLogs{fakeLogs: fakeLogs{signals: fixtureLogSignals()}, say: say}
 	metrics := &fakeMetricReader{response: &sdkmetric.QueryResponse{Success: true, Results: []sdkmetric.MetricResult{
 		{TimeSeries: &sdkmetric.TimeSeries{MetricID: "cpu", DataPoints: somePoints(10000)}},
 	}}}

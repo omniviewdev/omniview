@@ -16,9 +16,9 @@ import (
 
 const backend = "github.com/omniviewdev/omniview/backend/pkg/"
 
-// A request's rules take the place of the hub's policy, so that only the reader of signals for page context, which has
-// gated what it reads, may set them.
-func TestOnlyPageContextSetsItsOwnRules(t *testing.T) {
+// A request's rules take the place of the hub's policy, so that only what has gated what it reads may set them: the reader of
+// signals for page context, and the logs tools of the relay, whose authority admits each call for its one connection.
+func TestOnlyGatedReadersSetRulesOfTheirOwn(t *testing.T) {
 	const root = "../../.."
 	var setters []string
 	err := filepath.WalkDir(root, func(file string, entry os.DirEntry, walkErr error) error {
@@ -45,7 +45,7 @@ func TestOnlyPageContextSetsItsOwnRules(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	require.Equal(t, []string{"backend/pkg/signals/contextsource/source.go"}, setters)
+	require.Equal(t, []string{"backend/pkg/signals/contextsource/source.go", "internal/mcprelay/signal_logs.go"}, setters)
 }
 
 // setsRules says whether source gives a request of the hub rules of its own, in a literal or by assignment.

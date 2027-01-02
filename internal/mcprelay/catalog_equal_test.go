@@ -9,10 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
-	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
+	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
 
@@ -26,7 +25,11 @@ type liveLogsReader struct {
 
 func newLiveLogsReader() *liveLogsReader { return &liveLogsReader{seen: map[int]int{}} }
 
-func (r *liveLogsReader) ReadResourceLogs(context.Context, string, sdklogs.CreateSessionOptions) (*hostlogs.HeadlessResult, error) {
+func (r *liveLogsReader) LogSignals(context.Context, string, resourcev2.AccessRoute) ([]signals.Descriptor, error) {
+	return nil, nil
+}
+
+func (r *liveLogsReader) ReadResourceLogs(context.Context, string, ResourceLogsRequest) (*ResourceLogs, error) {
 	return nil, nil
 }
 
@@ -142,7 +145,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"SharedName":        func(b *ResourceBinding) { b.SharedName = !b.SharedName },
 		"Dimensions":        func(b *ResourceBinding) { b.Dimensions = []string{"other"} },
 		"Logs":              func(b *ResourceBinding) { b.Logs = newLiveLogsReader() },
-		"LogsV2":            func(b *ResourceBinding) { b.LogsV2 = &fakeLogsV2{} },
+		"LogSignal":         func(b *ResourceBinding) { b.LogSignal = &signals.Descriptor{ID: "logs"} },
 		"QuerySchema":       func(b *ResourceBinding) { b.QuerySchema = closedFixtureSchema(nil) },
 		"ActionDescriptor": func(b *ResourceBinding) {
 			b.ActionDescriptor = &sdkaction.Descriptor{ID: "read", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}
@@ -162,20 +165,6 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		mutate(changed.Resource)
 		require.False(t, sameTool(resourceTool(reader), changed), "ResourceBinding.%s must make a tool different", name)
 	}
-}
-
-// The v2 read lane is a lane like the others: the handler calls the very reader the tool was bound to, so a tool bound to another reader is another tool.
-func TestSameToolComparesTheV2ReadLaneByIdentity(t *testing.T) {
-	toolOf := func(reader ResourceLogsV2Reader) ToolInfo {
-		tool := resourceTool(nil)
-		tool.Resource.LogsV2 = reader
-		return tool
-	}
-	reader := &fakeLogsV2{}
-
-	require.True(t, sameTool(toolOf(reader), toolOf(reader)), "a rebuilt copy of the same tool is the same tool")
-	require.False(t, sameTool(toolOf(reader), toolOf(&fakeLogsV2{})))
-	require.False(t, sameTool(toolOf(reader), toolOf(nil)))
 }
 
 // assertCoversEveryField fails when the compared type grows a field that the

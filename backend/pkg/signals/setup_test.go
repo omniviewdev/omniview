@@ -1005,7 +1005,7 @@ func TestASourceThatIsNotFinishedIsNotASource(t *testing.T) {
 		_, err := d.hub.Configure(t.Context(), d.caller, call(request))
 		assert.Equal(t, hub.ClassNotFound, hub.ClassOf(err), name)
 	}
-	offered, err := d.hub.ConnectionCatalog(t.Context(), d.caller, alphaKey(), stillThere)
+	offered, err := d.hub.ConnectionCatalog(t.Context(), d.caller, alphaKey(), nil, stillThere)
 	require.NoError(t, err)
 	assert.NotContains(t, strings.ToLower(toText(t, offered)), strings.ToLower(id))
 	err = d.hub.AddBinding(t.Context(), d.caller, hub.BindCall{
