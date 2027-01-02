@@ -114,6 +114,7 @@ function mount(
     readonly state?: 'starting' | 'streaming' | 'ended' | 'failed';
     readonly sources?: ReadonlyArray<{ readonly id: string; readonly label?: string }>;
     readonly stream?: boolean;
+    readonly countLines?: FakeFeed['countLines'];
   } = {},
 ): Mounted {
   const store = createPanelStore();
@@ -124,6 +125,7 @@ function mount(
   const feed = fakeFeed({
     state: options.state ?? 'streaming',
     ...(options.sources === undefined ? {} : { sources: options.sources }),
+    countLines: options.countLines,
   });
   const opened =
     options.stream === false
@@ -650,6 +652,38 @@ describe('Wrap lines', () => {
     feedLines(feed, 3);
     expect(list().getAttribute('data-ov-wrap')).toBe('true');
     expect(rowCount()).toBe('4');
+  });
+});
+
+// The lines over time: the strip is the kit's, and the choice to see it is the session's, as Wrap lines is.
+describe('Lines over time', () => {
+  const counts = () => screen.queryByRole('slider', { name: /^Lines over time/ });
+  const countLines: FakeFeed['countLines'] = async () => ({
+    fromUs: 0,
+    stepUs: 1_000_000,
+    steps: [[3, 0, 0, 0, 0, 0, 0]],
+  });
+
+  it('stand over the lines until the reader hides them, and stay hidden while the log is not on screen', async () => {
+    const { feed, show } = mount({ countLines });
+    feedLines(feed, 3);
+    await settle();
+    expect(counts()?.getAttribute('aria-label')).toBe('Lines over time: 3 lines');
+    choose('Hide lines over time');
+    expect(counts()).toBeNull();
+    show(false);
+    show(true);
+    await settle();
+    expect(counts()).toBeNull();
+    choose('Show lines over time');
+    frames(1);
+    await settle();
+    expect(counts()).not.toBeNull();
+  });
+
+  it('have no entry for a log that cannot count its lines', () => {
+    mount();
+    expect(within(more()).queryByRole('menuitem', { name: /lines over time$/ })).toBeNull();
   });
 });
 

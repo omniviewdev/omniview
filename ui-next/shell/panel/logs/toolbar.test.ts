@@ -204,6 +204,16 @@ describe('the More button and its menu', () => {
     expect(menuLabelOf(tool('wrap', {}, 'local', true))).toBe('Stop wrapping lines');
     expect(menuLabelOf(tool('timestamps'))).toBe('Show timestamps in UTC');
     expect(menuLabelOf(tool('timestamps', {}, 'utc'))).toBe('Show timestamps in local time');
+    const lines = (histogram: boolean) =>
+      logToolsOf({
+        state: RUNNING,
+        timestamps: 'local',
+        wrap: false,
+        histogram,
+        exporting: false,
+      }).find(({ id }) => id === 'histogram')!;
+    expect(menuLabelOf(lines(true))).toBe('Hide lines over time');
+    expect(menuLabelOf(lines(false))).toBe('Show lines over time');
     expect(menuLabelOf(tool('clear'))).toBe('Clear');
     expect(menuLabelOf(tool('copy'))).toBe('Copy');
     expect(menuLabelOf(tool('export'))).toBe('Export');

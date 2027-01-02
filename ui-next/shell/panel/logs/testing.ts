@@ -57,6 +57,8 @@ export type FakeFeedOptions = {
   readonly close?: (() => Promise<void> | void) | undefined;
   /** The calls that page the feed's catalog and change its selection: the feed's `sources`. Absent: the feed has none. */
   readonly catalog?: LogSourceCatalog | undefined;
+  /** How many lines were written when. Absent: the feed cannot count its lines. */
+  readonly countLines?: LogFeedHandle['countLines'];
 } & Partial<FakeSourcesStatus>;
 
 /** A feed that is `starting` (or in the state asked for), holds no line and lists no source. */
@@ -146,6 +148,7 @@ export function fakeFeed(options: FakeFeedOptions = {}): FakeFeed {
       return options.close?.();
     },
     ...(options.catalog === undefined ? {} : { sources: options.catalog }),
+    ...(options.countLines === undefined ? {} : { countLines: options.countLines }),
     listeners: () => subscribed,
     closed: () => closed,
     reads: () => reads,

@@ -86,7 +86,7 @@ const COPY_NOTE_MS = 2000;
 
 /**
  * One Logs session's body inside the box the panel gives it: the kit's log view with everything it says in one row (whose log it is, the search, how it is read, the tools), its numbers in the status bar, and the session's own choices, which are React state of this component: the clock
- * the rows show, whether the list wraps its lines (LOGS-MS D11; it is the session's, so it stays when the log is read again with another Since or Previous: the new feed's view is made with it), and the confirmation of a copy. Follow and Pause are not state of the toolbar: the view and its stream hold them (the toolbar reads them through the view's controls), so the strip, the
+ * the rows show, whether the lines over time stand over the list, whether the list wraps its lines (LOGS-MS D11; it is the session's, so it stays when the log is read again with another Since or Previous: the new feed's view is made with it), and the confirmation of a copy. Follow and Pause are not state of the toolbar: the view and its stream hold them (the toolbar reads them through the view's controls), so the strip, the
  * keys of the list and the toolbar always say the same thing. The host mounts it once per session and keeps it for as long as the session lives, so what the session chose survives another tool being shown and
  * another session being chosen; it is not saved, and a restored session starts as a new one (nothing of a stream is saved either). It lives inside the body's `Activity`: while the body is not on screen its
  * effects are released, so the toolbar holds no subscription and no timer.
@@ -172,6 +172,7 @@ export function LogSession({
   }, [carry, controls]);
   const [timestamps, setTimestamps] = useState<LogTimestamps>('local');
   const [wrap, setWrap] = useState(false);
+  const [histogram, setHistogram] = useState(true);
   // What became of a copy. Each is a new message, so a copy of the same lines twice is said twice: a live region says a text that changed, and a space nobody sees is a change.
   const [copied, setCopied] = useState<{ readonly id: number; readonly text: string } | undefined>(
     undefined,
@@ -209,6 +210,9 @@ export function LogSession({
         break;
       case 'timestamps':
         setTimestamps((now) => (now === 'utc' ? 'local' : 'utc'));
+        break;
+      case 'histogram':
+        setHistogram((now) => !now);
         break;
       case 'previous-match':
         controls.stepMatch(-1);
@@ -262,6 +266,7 @@ export function LogSession({
         controls={controls}
         timestamps={timestamps}
         wrap={wrap}
+        histogram={histogram}
         readOptions={reads?.control}
         sources={sources.sources}
         hiddenSources={sources.hiddenSources}
@@ -282,6 +287,7 @@ export function LogSession({
                   state,
                   timestamps,
                   wrap,
+                  histogram: feed.countLines === undefined ? undefined : histogram,
                   steps: step >= 2,
                   exporting: exporter.running,
                   beside,

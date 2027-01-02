@@ -20,6 +20,7 @@ export type LogToolId =
   | 'wrap'
   | 'clear'
   | 'timestamps'
+  | 'histogram'
   | 'copy'
   | 'export'
   | 'beside';
@@ -49,6 +50,8 @@ export type LogToolsInput = {
   readonly timestamps: LogTimestamps;
   /** The list wraps its long lines (the session's choice, `LogView`'s `wrap`). */
   readonly wrap: boolean;
+  /** The lines over time stand over the list (the session's choice, `LogView`'s `histogram`). Absent: the log cannot count its lines. */
+  readonly histogram?: boolean | undefined;
   /** The row has no room for the buttons of the previous and the next match: they are behind More actions. */
   readonly steps?: boolean | undefined;
   /** An export is being written. */
@@ -72,6 +75,7 @@ export function logToolsOf({
   state,
   timestamps,
   wrap,
+  histogram,
   steps = false,
   exporting,
   beside,
@@ -111,6 +115,16 @@ export function logToolsOf({
       icon: 'globe',
       pressed: timestamps === 'utc',
     },
+    ...(histogram === undefined
+      ? []
+      : [
+          {
+            id: 'histogram',
+            label: 'Show lines over time',
+            icon: 'chart-column',
+            pressed: histogram,
+          } as const,
+        ]),
     { id: 'copy', label: 'Copy', icon: 'copy', disabledReason: copyReason },
     {
       id: 'export',
@@ -181,6 +195,8 @@ function nameInMenu(tool: LogTool): string {
       return tool.pressed === true ? 'Stop wrapping lines' : tool.label;
     case 'timestamps':
       return tool.pressed === true ? 'Show timestamps in local time' : tool.label;
+    case 'histogram':
+      return tool.pressed === true ? 'Hide lines over time' : tool.label;
     case 'previous-match':
     case 'next-match':
     case 'clear':
