@@ -16,6 +16,8 @@
 //	OpenLog(request)    -> {key}
 //	SetShown(id, shown)
 //	LinesBefore(id, number)      -> {lines}
+//	ReadLine(id, number)         -> LineAnswer, or null: the log let go of the line
+//	CountLines(id, request)      -> CountsAnswer
 //	UpdateSelection(id, request) -> SelectionAnswer
 //	ListSources(id, request)     -> SourcesAnswer
 //	ListFacetValues(id, request) -> FacetValuesAnswer
@@ -198,6 +200,13 @@
 // SetShown(id, false) says that no view looks: the log goes on in the host and the session is sent no line, only how the log stands. SetShown(id, true) has it go on where it
 // was. A page that was loaded again calls OpenLog with resume: the new session reads the log on from the number, and the one before it is closed. So does a page that missed a
 // payload. NOT_FOUND says that no such session is there.
+//
+// ReadLine reads the fields of one line, which no payload has. CountLines counts the lines that the host holds by their time and level, for a picture of the whole log:
+//
+//	{"from": 1201, "exclude": ["pod-a/app"]}
+//
+// counts from the line of that number on, and without the lines of those sources. Its steps are the shortest of a round length, 100 ms and up, of which 120 are enough. Neither
+// changes what the session is sent, and a session is not told when the counts are others: lines that came say so.
 //
 // # Transports
 //

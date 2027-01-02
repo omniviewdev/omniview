@@ -97,6 +97,12 @@ type resumeRequest struct {
 	From    uint64 `json:"from"`
 }
 
+// countRequest asks for the lines of a log from a number on, without those of the sources that it excludes.
+type countRequest struct {
+	From    uint64   `json:"from"`
+	Exclude []string `json:"exclude"`
+}
+
 type selectionChange struct {
 	Selection *selectionRequest `json:"selection"`
 }

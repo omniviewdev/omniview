@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -302,13 +303,9 @@ func (s *Service) partLog(ctx context.Context, found *session, shared *heldLog, 
 	return &SelectionAnswer{Revision: 1, Limit: request.Selection.Limit}, nil
 }
 
-// LinesAnswer is a page of the lines of a log, as the lines of a payload, or null for none.
-type LinesAnswer struct {
-	Lines json.RawMessage `json:"lines"`
-}
-
-// LinesBefore reads the lines of a session's log that stand before a number, as many as one payload holds.
-func (s *Service) LinesBefore(ctx context.Context, id string, before uint64) (*LinesAnswer, error) {
+// openedLog is the log that a session of the window of ctx reads, for a call that answers with lines of it. The rules are asked again, as a log that ended is read by no hub that
+// would notice.
+func (s *Service) openedLog(ctx context.Context, id string) (*logengine.Log, error) {
 	found, log, err := s.logOf(ctx, id)
 	if err != nil {
 		return nil, err
@@ -317,7 +314,21 @@ func (s *Service) LinesBefore(ctx context.Context, id string, before uint64) (*L
 		log.lines.Revoke()
 		return nil, classError(hub.ClassDenied)
 	}
-	page, err := log.lines.ReadBack(before, pageLines, pageBytes)
+	return log.lines, nil
+}
+
+// LinesAnswer is a page of the lines of a log, as the lines of a payload, or null for none.
+type LinesAnswer struct {
+	Lines json.RawMessage `json:"lines"`
+}
+
+// LinesBefore reads the lines of a session's log that stand before a number, as many as one payload holds.
+func (s *Service) LinesBefore(ctx context.Context, id string, before uint64) (*LinesAnswer, error) {
+	log, err := s.openedLog(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	page, err := log.ReadBack(before, pageLines, pageBytes)
 	if err != nil {
 		return nil, sessionError(hub.ClassNotFound, sentenceNoSession)
 	}
@@ -325,4 +336,72 @@ func (s *Service) LinesBefore(ctx context.Context, id string, before uint64) (*L
 		return &LinesAnswer{Lines: json.RawMessage("null")}, nil
 	}
 	return &LinesAnswer{Lines: appendLines(nil, s.engine, page.Lines)}, nil
+}
+
+// LineAnswer is what a line says: the format that it was read as (json, logfmt, klog, access or plain), its message, which is the whole line where no part of it is one, and its fields in their order. Cut says that the
+// line is too long or has too many fields for all of them to be here.
+type LineAnswer struct {
+	Format  string      `json:"format"`
+	Message string      `json:"message"`
+	Fields  []LineField `json:"fields"`
+	Cut     bool        `json:"cut"`
+}
+
+// LineField is a name in a line with its value, and the color of the value as a payload writes one, zero for none.
+type LineField struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	Color int    `json:"color"`
+}
+
+// ReadLine reads what the line of the number says. It answers null for one that the log let go of.
+func (s *Service) ReadLine(ctx context.Context, id string, number uint64) (*LineAnswer, error) {
+	log, err := s.openedLog(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	detail, err := log.Detail(number)
+	if errors.Is(err, logengine.ErrNotHeld) {
+		return nil, nil //nolint:nilnil // The answer.
+	}
+	if err != nil {
+		return nil, sessionError(hub.ClassNotFound, sentenceNoSession)
+	}
+	answer := &LineAnswer{Format: string(detail.Format), Message: detail.Message, Fields: make([]LineField, len(detail.Fields)), Cut: detail.Cut}
+	for i, field := range detail.Fields {
+		answer.Fields[i] = LineField{Name: field.Name, Value: field.Value, Color: colorOfKind(field.Kind)}
+	}
+	return answer, nil
+}
+
+// maxSteps is how many bars a window has room for.
+const maxSteps = 120
+
+// CountsAnswer is how many lines of a log were written in each step of a time. Steps go on from the time From without a gap, and are none when no line has a time. Each has a count
+// for each level by its rank, the first for the lines that have none.
+type CountsAnswer struct {
+	From  int64   `json:"from"`
+	Step  int64   `json:"step"`
+	Steps [][]int `json:"steps"`
+}
+
+// CountLines counts the lines of a session's log by their time and level.
+func (s *Service) CountLines(ctx context.Context, id, request string) (*CountsAnswer, error) {
+	var in countRequest
+	if err := decode(request, &in); err != nil {
+		return nil, err
+	}
+	log, err := s.openedLog(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	counted, err := log.Histogram(in.From, in.Exclude, maxSteps)
+	if err != nil {
+		return nil, sessionError(hub.ClassNotFound, sentenceNoSession)
+	}
+	answer := &CountsAnswer{From: counted.From, Step: counted.Step, Steps: make([][]int, len(counted.Steps))}
+	for i := range counted.Steps {
+		answer.Steps[i] = counted.Steps[i][:]
+	}
+	return answer, nil
 }

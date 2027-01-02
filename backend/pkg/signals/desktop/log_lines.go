@@ -211,7 +211,11 @@ func colorOf(span *scan.Span, styles []scan.Style) int {
 	if span.Style != 0 {
 		return writerColor(styles[span.Style-1])
 	}
-	switch span.Kind {
+	return colorOfKind(span.Kind)
+}
+
+func colorOfKind(kind scan.Kind) int {
+	switch kind {
 	case scan.KindKey:
 		return colorKey
 	case scan.KindText, scan.KindPath, scan.KindURL:

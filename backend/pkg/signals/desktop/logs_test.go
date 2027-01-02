@@ -404,8 +404,9 @@ func TestALogThatIsNotTheWindowsCannotBeReadOn(t *testing.T) {
 		send(t, l.provided(t, 0), "still there")
 		settle()
 		assert.Equal(t, []string{"still there"}, l.events.texts(t, sessionOne))
-		_, before := l.service.LinesBefore(other, sessionOne, 9)
-		assert.Equal(t, "NOT_FOUND", code(t, before))
+		for _, err := range l.readings(other, sessionOne) {
+			assert.Equal(t, "NOT_FOUND", code(t, err))
+		}
 		assert.Equal(t, "NOT_FOUND", code(t, l.service.SetShown(other, sessionOne, false)))
 	})
 }
@@ -442,8 +443,9 @@ func TestAWindowThatMayNoLongerReadIsToldSoWhateverItOwes(t *testing.T) {
 
 		assert.Equal(t, "denied", l.events.end(sessionOne))
 		assert.NotContains(t, l.events.texts(t, sessionOne), "secret")
-		_, err := l.service.LinesBefore(window, sessionOne, 10)
-		assert.Equal(t, "FORBIDDEN", code(t, err))
+		for _, err := range l.readings(window, sessionOne) {
+			assert.Equal(t, "FORBIDDEN", code(t, err))
+		}
 		assert.Equal(t, "FORBIDDEN", code(t, l.openLog(window, resuming(sessionTwo, sessionOne, 0))))
 	})
 }
@@ -507,6 +509,74 @@ func TestTheLinesBeforeANumber(t *testing.T) {
 		answer, err = l.service.LinesBefore(window, sessionOne, 1)
 		require.NoError(t, err)
 		assert.Equal(t, "null", string(answer.Lines))
+	})
+}
+
+// readings are the errors of the calls that answer with something of the lines of a log.
+func (l living) readings(window context.Context, session string) []error {
+	_, before := l.service.LinesBefore(window, session, 9)
+	_, line := l.service.ReadLine(window, session, 1)
+	_, counts := l.service.CountLines(window, session, `{}`)
+	return []error{before, line, counts}
+}
+
+func TestWhatALineSays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLiving(t)
+		window, _ := l.realm.window(t)
+		require.NoError(t, l.openLog(window, linesOpen(sessionOne)))
+		send(t, l.provided(t, 0), `{"level":"error","msg":"took \"long\"","http":{"path":"/a","status":502},"id":"f3c1"}`, "just \x1b[31mwords\x1b[0m")
+		settle()
+
+		line, err := l.service.ReadLine(window, sessionOne, 1)
+		require.NoError(t, err)
+		assert.Equal(t, &desktop.LineAnswer{Format: "json", Message: `took "long"`, Cut: false, Fields: []desktop.LineField{
+			{Name: "level", Value: "error", Color: 2}, {Name: "msg", Value: `took "long"`, Color: 2},
+			{Name: "http.path", Value: "/a", Color: 2}, {Name: "http.status", Value: "502", Color: 3}, {Name: "id", Value: "f3c1", Color: 2},
+		}}, line)
+		line, err = l.service.ReadLine(window, sessionOne, 2)
+		require.NoError(t, err)
+		assert.Equal(t, &desktop.LineAnswer{Format: "plain", Message: "just words", Cut: false, Fields: []desktop.LineField{}}, line)
+		line, err = l.service.ReadLine(window, sessionOne, 3)
+		require.NoError(t, err)
+		assert.Nil(t, line, "a line that the log does not hold")
+	})
+}
+
+func TestTheLinesOfALogCountedByTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLiving(t)
+		window, _ := l.realm.window(t)
+		require.NoError(t, l.openLog(window, linesOpen(sessionOne)))
+		counted, err := l.service.CountLines(window, sessionOne, `{}`)
+		require.NoError(t, err)
+		assert.Equal(t, &desktop.CountsAnswer{From: 0, Step: 0, Steps: [][]int{}}, counted, "no line yet")
+		send(t, l.provided(t, 0), "2027-01-02T10:00:00Z level=info a", "2027-01-02T10:00:01Z level=error b", "2027-01-02T10:00:03Z c")
+		settle()
+
+		byLevel := func(request string) []int {
+			answer, countErr := l.service.CountLines(window, sessionOne, request)
+			require.NoError(t, countErr)
+			sum := make([]int, 7)
+			for _, step := range answer.Steps {
+				for level, n := range step {
+					sum[level] += n
+				}
+			}
+			return sum
+		}
+		counted, err = l.service.CountLines(window, sessionOne, `{}`)
+		require.NoError(t, err)
+		assert.Equal(t, time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC).UnixMicro(), counted.From)
+		assert.Equal(t, int64(100_000), counted.Step)
+		assert.Len(t, counted.Steps, 31)
+		assert.Equal(t, []int{1, 0, 0, 1, 0, 1, 0}, byLevel(`{}`))
+		assert.Equal(t, []int{1, 0, 0, 0, 0, 0, 0}, byLevel(`{"from":3}`))
+		assert.Equal(t, []int{0, 0, 0, 0, 0, 0, 0}, byLevel(`{"exclude":["main"]}`))
+		for name, request := range map[string]string{"another member": `{"step":5}`, "a negative number": `{"from":-1}`, "another spelling": `{"From":1}`, "no request": ``} {
+			_, err = l.service.CountLines(window, sessionOne, request)
+			assert.Equal(t, "INVALID_REQUEST", code(t, err), name)
+		}
 	})
 }
 
