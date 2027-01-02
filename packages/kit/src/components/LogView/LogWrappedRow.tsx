@@ -1,5 +1,4 @@
 import { memo } from 'react';
-import { cutRuns } from '../../log/runs';
 import { wholeEnd, type SourceTag } from '../../log/sources';
 import { formatStamp, lineInstant, timeText } from '../../log/time';
 import type { LineEntry, LogTimestamps } from '../../log/types';
@@ -74,7 +73,6 @@ export const LogWrappedRow = memo(function LogWrappedRow({
   const level = entry.level === undefined ? undefined : LEVELS[entry.level];
   const clock = formatStamp(lineInstant(entry), timestamps);
   const text = cut > 0 ? entry.text.slice(0, cut) : entry.text;
-  const runs = cut > 0 && entry.runs !== undefined ? cutRuns(entry.runs, cut) : entry.runs;
   const description =
     !active || control === undefined
       ? undefined
@@ -132,7 +130,7 @@ export const LogWrappedRow = memo(function LogWrappedRow({
       ) : null}
       <span role="gridcell" className={styles.text}>
         <span className={styles.body} data-ov-body data-ov-selectable>
-          <Text text={text} runs={runs} current={current} pattern={pattern} />
+          <Text text={text} spans={entry.spans} current={current} pattern={pattern} />
         </span>
         {control === undefined ? null : (
           <span className={styles.controls}>

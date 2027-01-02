@@ -1559,12 +1559,9 @@ describe('the source of a line (L2)', () => {
     run(() => {
       feed.push([feed.line('the sidecar speaks', 'info', 'item/sidecar')]);
     });
-    // The column is in the commit that carries the second source's first line, on every row that is on screen; the line itself is held for the stage's 150 ms and follows it.
+    // The column is in the commit that carries the second source's first line, on every row that is on screen.
     expect(commits).toBe(1);
     expect(headsOf(view)).toEqual(['Time', 'Level', 'Source', 'Message']);
-    expect(rowsOf(view)).toHaveLength(30);
-    expect(rowsOf(view).every((row) => cellsOf(row).length === 4)).toBe(true);
-    lapse();
     const rows = rowsOf(view);
     expect(rows).toHaveLength(31);
     expect(rows.every((row) => cellsOf(row).length === 4)).toBe(true);
@@ -1882,16 +1879,15 @@ describe('a log of several sources (LOGS-MS)', () => {
   });
 
   it('says how far the first screen is while it is held, and draws the lines when the sources have caught up', () => {
-    const connecting = (id: string) => ({ id, state: 'connecting', replay: 'replaying' }) as const;
-    const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b')] });
-    feed.emit(6);
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.setOpening({ ready: 0, of: 2 });
     const { view } = draw(feed);
     expect(rowsOf(view)).toHaveLength(0);
     expect(
       within(listStatus(view)).getByText('Loading the latest lines of 0 of 2 sources…'),
     ).toBeTruthy();
     act(() => {
-      feed.setSources([{ id: 'a', state: 'streaming', replay: 'live' }, connecting('b')]);
+      feed.setOpening({ ready: 1, of: 2 });
       vi.advanceTimersByTime(32);
     });
     // The words of the list change at most once a second: the change is said when the second is over.
@@ -1902,10 +1898,8 @@ describe('a log of several sources (LOGS-MS)', () => {
       within(listStatus(view)).getByText('Loading the latest lines of 1 of 2 sources…'),
     ).toBeTruthy();
     act(() => {
-      feed.setSources([
-        { id: 'a', state: 'streaming', replay: 'live' },
-        { id: 'b', state: 'streaming', replay: 'live' },
-      ]);
+      feed.setOpening(undefined);
+      feed.emit(6);
       vi.advanceTimersByTime(32);
     });
     expect(rowsOf(view)).toHaveLength(6);
@@ -1913,23 +1907,18 @@ describe('a log of several sources (LOGS-MS)', () => {
   });
 
   it('says how far the first screen is at most once a second, whatever the number of sources that catch up: a screen reader hears one sentence a second, and the last of them', () => {
-    const connecting = (id: string) => ({ id, state: 'connecting', replay: 'replaying' }) as const;
-    const caught = (id: string) => ({ id, state: 'streaming', replay: 'live' }) as const;
-    const feed = new SyntheticFeed({
-      rate: 0,
-      sources: [connecting('a'), connecting('b'), connecting('c')],
-    });
-    feed.emit(6);
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.setOpening({ ready: 0, of: 3 });
     const { view } = draw(feed);
     const said = () => listStatus(view).textContent;
     // The first thing it says is said at once.
     expect(said()).toBe('Loading the latest lines of 0 of 3 sources…');
     act(() => {
-      feed.setSources([caught('a'), connecting('b'), connecting('c')]);
+      feed.setOpening({ ready: 1, of: 3 });
       vi.advanceTimersByTime(32);
     });
     act(() => {
-      feed.setSources([caught('a'), caught('b'), connecting('c')]);
+      feed.setOpening({ ready: 2, of: 3 });
       vi.advanceTimersByTime(32);
     });
     // Two sources have caught up inside the second: what the list says has not changed for either.
@@ -1941,40 +1930,32 @@ describe('a log of several sources (LOGS-MS)', () => {
   });
 
   it('stops saying how far it is at once when the first screen is shown, whatever the second has not gone', () => {
-    const connecting = (id: string) => ({ id, state: 'connecting', replay: 'replaying' }) as const;
-    const caught = (id: string) => ({ id, state: 'streaming', replay: 'live' }) as const;
-    const feed = new SyntheticFeed({ rate: 0, sources: [connecting('a'), connecting('b')] });
-    feed.emit(6);
+    const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
+    feed.setOpening({ ready: 0, of: 2 });
     const { view } = draw(feed);
     expect(listStatus(view).textContent).toBe('Loading the latest lines of 0 of 2 sources…');
     act(() => {
-      feed.setSources([caught('a'), caught('b')]);
+      feed.setOpening(undefined);
+      feed.emit(6);
       vi.advanceTimersByTime(32);
     });
     expect(listStatuses(view)).toHaveLength(0);
     expect(rowsOf(view)).toHaveLength(6);
   });
 
-  it('draws the marker of a source that joined after the log began as a row of its own, across the columns, before the block of its replay', () => {
+  it('draws the marker of a source that joined after the log began as a row of its own, across the columns, before the lines that it held', () => {
     const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
     feed.emit(4);
     const { view } = draw(feed);
     act(() => {
-      feed.setSources([
-        ...PAIR,
-        { id: 'item/late', label: 'late', state: 'connecting', replay: 'replaying' },
-      ]);
+      feed.setSources([...PAIR, { id: 'item/late', label: 'late' }]);
       feed.push([
-        { ...feed.line('replayed one', 'info', 'item/late'), replay: true },
-        { ...feed.line('replayed two', 'info', 'item/late'), replay: true },
-      ]);
-      vi.advanceTimersByTime(16);
-    });
-    expect(rowsOf(view)).toHaveLength(4);
-    act(() => {
-      feed.setSources([
-        ...PAIR,
-        { id: 'item/late', label: 'late', state: 'streaming', replay: 'live' },
+        {
+          ...feed.line('late joined: its latest 2 lines follow', undefined, 'item/late'),
+          marker: true,
+        },
+        feed.line('held one', 'info', 'item/late'),
+        feed.line('held two', 'info', 'item/late'),
       ]);
       vi.advanceTimersByTime(32);
     });
@@ -1988,7 +1969,7 @@ describe('a log of several sources (LOGS-MS)', () => {
       rows
         .slice(5)
         .map((current) => current.querySelector('[role="gridcell"]:last-child')?.textContent),
-    ).toEqual(['replayed one', 'replayed two']);
+    ).toEqual(['held one', 'held two']);
   });
 });
 
@@ -2173,8 +2154,7 @@ describe('the words and the hue of a source (LOGS-MS D9)', () => {
       run(() => {
         feed.push([feed.line('the joiner speaks', 'info', JOINER.id)]);
       });
-      // The line is held for its order (150 ms), but what its group means for the other rows is known when the line is read, and the rows say it in that frame.
-      expect(words(view)).toEqual([
+      expect(words(view).slice(0, 5)).toEqual([
         '7d8c6f49b-f8q4m · app',
         '7d8c6f49b-f8q4m · sidecar',
         '7d8c6f49b-x2k9z · app',

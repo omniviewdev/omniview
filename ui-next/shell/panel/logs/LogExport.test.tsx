@@ -355,20 +355,13 @@ describe('an export as JSON', () => {
   it("writes an object a line with the time, level, source, its name and values and the text, the engine's own rows with the origin system", async () => {
     const { save, files } = route();
     const feed = mount(save, [{ id: 'a', label: 'Orders A' }, { id: 'b' }]);
-    // `a` writes a line that is drawn; `b` writes the engine's own line, which the ordering stage still holds when the file is asked for (150 ms): the file has it.
-    act(() => {
-      feed.lines([{ source: 'a', timestamp: STAMP, text: 'started', level: 'info' }]);
-      vi.advanceTimersByTime(200);
-    });
     act(() => {
       feed.lines([
+        { source: 'a', timestamp: STAMP, text: 'started', level: 'info' },
         { source: 'b', timestamp: STAMP, text: 'resumed', level: 'info', origin: 'system' },
       ]);
       vi.advanceTimersByTime(16);
     });
-    expect(
-      screen.getAllByRole('row').filter((row) => row.getAttribute('data-n') !== null),
-    ).toHaveLength(1);
     await choose('JSON lines');
     const file = files[0];
     expect(file?.name).toBe(`${FILE}.jsonl`);

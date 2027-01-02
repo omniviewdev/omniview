@@ -1,5 +1,5 @@
 // The sections of the logs probe (logs-probe.mjs) that are about the SOURCES of a Logs session (LOGS-MS S4b): the strip in the log's filter row, the picker over the feed's catalog, what a source is doing and says it is, what turning a source
-// off does to the log, the order the lines of several sources come out in, and the card of the session. They run on the host fixture (`?logs=1&panel=1`) over the fixture plugin's two sets of sources (plugins/fixture/src/sourcesFeed.ts, opened
+// off does to the log, and the card of the session. They run on the host fixture (`?logs=1&panel=1`) over the fixture plugin's two sets of sources (plugins/fixture/src/sourcesFeed.ts, opened
 // through `window.__logs.open(8)` and `open(9)`): `many`, a catalog of 340 sources over two dimensions (unit and part, 34 and 10 values) with a limit of 20 and a ceiling of 100, whose strip is the summary and whose picker is the way to the
 // rest; and `few`, a catalog of six (units u1 and u2, parts a to c), small enough for the strip to draw a chip for each. The fixture's own numbers are pinned by its tests (sourcesFeed.test.ts); a check here that names one says so.
 // The page's hooks (`window.__fixtureLogs`, logs.ts) make what the host must cope with: a selection that is refused, a source that fails or is removed, a page of the catalog that comes late, the lines a check writes at a time of its own.
@@ -16,7 +16,6 @@
 //                   a word with the reason in the tip, and a source that was removed stays listed, with its lines, while the log holds them
 //   sources-filter  (few) turning a source off hides its lines in the log and keeps the others', and turning it on again shows what it had and a line that says it resumed; every source off is a list that says so and offers "Choose sources",
 //                   whatever the level filter says, and the offer puts the keyboard on the chips; a selection the feed refuses puts the source back and says why
-//   ordering        (many) the lines of two sources that reached the view out of the order of their times come out in the order of their times, and a source's own lines come out in the order they came in, whatever their times say
 //   card            (many) the hover card of the session has the host's fact for its sources: how many of how many stream and how many failed, as the feed counts them, and it follows what the feed says (a source that fails, one that is removed)
 //   since-previous  (app, many, few, reads) Since and Previous are in the filter row only for a feed that declares them: the three sessions that declare neither have neither, and `reads` (index 10: three sources, the feed declares Since and Previous
 //                   in its own words, writes lines tagged with the number of the read that made them, and has no previous instance for one source) has both with those words. Choosing a range reads the log again in the SAME tab (the id and the title are
@@ -40,7 +39,6 @@ export const SOURCES_SECTIONS = [
   'sources-picker',
   'source-states',
   'sources-filter',
-  'ordering',
   'card',
   'since-previous',
   'export',
@@ -73,10 +71,6 @@ export const SOURCES_CONTROLS = {
     sections: ['sources-filter'],
     expected: /^sources-filter .*: sources and level: the list says/,
   },
-  // The rows of two sources are in the order they came in and not in the order of their times.
-  'order-arrival': { sections: ['ordering'], expected: /^ordering .*: time order: / },
-  // Two lines of one source change places: the one that came second is above the one that came first.
-  'order-source-swap': { sections: ['ordering'], expected: /^ordering .*: a source's own order: / },
   // The log is read again with the level filter on All, the find field empty and the source that was turned off turned on again, as a host that forgot what the reader had set would leave it.
   'reopen-loses-filters': {
     sections: ['since-previous'],
@@ -1070,7 +1064,7 @@ export function createSourcesSections({ fail, report, control, url, ready, until
         gone.described === 'Removed',
       `states: the chip of the source that was removed is ${JSON.stringify(gone)}, wanted u1/a with a mark, the tip "u1/a\\nRemoved" and the description "Removed"`,
     );
-    // The line that says it was removed comes with the rest of the lines the list holds back for their order, so it is waited for.
+    // The line that says it was removed is waited for.
     let after = [];
     for (let tries = 0; tries < 20; tries += 1) {
       after = (await page.evaluate(READ_LOG)).filter((row) => row.source === 'u1 · a');
@@ -1404,99 +1398,6 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     );
     await page.evaluate(() => window.__fixtureLogs.refuseSelect(undefined));
     report['sources-filter'][`${engine} ${viewportName}`] = { full, hidden, back, empty, some };
-    await finish(where, session);
-  }
-
-  // ---------------------------------------------------------------------------------------------------------------------------
-  // The order the lines of several sources come out in.
-  const ORDERED = [
-    { source: 'unit-01/part-a', at: -400, text: 'ord-a1' },
-    { source: 'unit-01/part-a', at: -360, text: 'ord-a2' },
-    { source: 'unit-01/part-b', at: -390, text: 'ord-b1' },
-    { source: 'unit-01/part-b', at: -370, text: 'ord-b2' },
-    // Older than the line of its own source before it: it keeps its place after it.
-    { source: 'unit-01/part-b', at: -395, text: 'ord-b3' },
-  ];
-
-  /** What the two controls of this section put the five lines in: the order they came in, and the order of their times with the two last lines of one source changing places. */
-  const PLANTED = {
-    'order-arrival': ['ord-a1', 'ord-a2', 'ord-b1', 'ord-b2', 'ord-b3'],
-    'order-source-swap': ['ord-a1', 'ord-b1', 'ord-b3', 'ord-b2', 'ord-a2'],
-  };
-
-  async function ordering(browser, engine, viewportName, viewport, origin) {
-    const where = `ordering ${engine} ${viewportName}`;
-    const session = await start(browser, viewport, origin, MANY_INDEX);
-    const { page } = session;
-    const ok = (condition, what) => {
-      if (!condition) fail(where, what);
-    };
-    ok(
-      await until(
-        page,
-        () =>
-          Number(
-            document
-              .querySelector('[data-log-session] [role=grid]')
-              ?.getAttribute('aria-rowcount') ?? 0,
-          ) > 60,
-        undefined,
-        15000,
-      ),
-      'the first screen of the log never filled in time',
-    );
-    // The sources go quiet and what they wrote is shown, so that the five lines of the check are the last, written in one batch (one frame reads them all, and the hold puts them in order).
-    await page.evaluate(() => window.__fixtureLogs.stopSources());
-    await sleep(700);
-    await page.evaluate((lines) => window.__fixtureLogs.write(lines), ORDERED);
-    const drawn = await until(
-      page,
-      () =>
-        ['ord-a1', 'ord-a2', 'ord-b1', 'ord-b2', 'ord-b3'].every((text) =>
-          [...document.querySelectorAll('[data-log-session] [role=grid] [role=row][data-n]')].some(
-            (row) => row.textContent?.endsWith(text),
-          ),
-        ),
-      undefined,
-      8000,
-    );
-    ok(drawn, 'the five lines of the check were not drawn in time');
-    await sleep(300);
-    // The rows in the order they are in the list. A control puts the five in another order in the page right before they are read, each in the place of another of the five (nothing else of the page changes): `order-arrival` in the order they came in, `order-source-swap` with the two last lines of one source changing places.
-    const order = await page.evaluate((arrangement) => {
-      const lines = () => [
-        ...document.querySelectorAll('[data-log-session] [role=grid] [role=row][data-n]'),
-      ];
-      const textOf = (row) => row.textContent?.match(/ord-[ab]\d$/)?.[0] ?? '';
-      if (arrangement !== null) {
-        const targets = arrangement.map((text) => lines().find((row) => textOf(row) === text));
-        const slots = lines()
-          .filter((row) => targets.includes(row))
-          .map((row) => {
-            const slot = document.createComment('');
-            row.before(slot);
-            return slot;
-          });
-        slots.forEach((slot, index) => slot.after(targets[index]));
-        for (const slot of slots) slot.remove();
-      }
-
-      return lines()
-        .map(textOf)
-        .filter((text) => text !== '');
-    }, PLANTED[control] ?? null);
-    const at = (text) => order.indexOf(text);
-    const arrangement = JSON.stringify(order);
-    ok(order.length === 5, `the five lines of the check are ${arrangement} in the list`);
-    ok(
-      at('ord-a1') < at('ord-b1') && at('ord-b1') < at('ord-a2') && at('ord-b2') < at('ord-a2'),
-      `time order: the lines of two sources that came in as a1 a2 b1 b2 b3, written at -400 -360 -390 -370 -395 ms, are in the list as ${arrangement}, wanted a1 b1 b2 b3 a2 (b1 and b2 are older than a2 and come before it)`,
-    );
-    ok(
-      at('ord-b1') < at('ord-b2') && at('ord-b2') < at('ord-b3') && at('ord-a1') < at('ord-a2'),
-      `a source's own order: the lines of the sources are in the list as ${arrangement}, wanted a1 before a2 and b1, b2 and b3 in the order they came in (b3 is written older than b2 and stays after it)`,
-    );
-    report.ordering[`${engine} ${viewportName}`] = { order };
     await finish(where, session);
   }
 
@@ -2543,7 +2444,6 @@ export function createSourcesSections({ fail, report, control, url, ready, until
     'sources-picker': sourcesPicker,
     'source-states': sourceStates,
     'sources-filter': sourcesFilter,
-    ordering,
     card,
     'since-previous': sincePrevious,
     export: exportFile,

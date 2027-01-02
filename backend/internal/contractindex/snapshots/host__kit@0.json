@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 88,
+  "revision": 89,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:53db9f365ac0c3e37083588f377b668155d268b30d42fb25014b522ee4a24c73",
+  "digest": "sha256:243770c18bc2a4d47c1f211a41e7c6c82a31481fb87b208a7ca49da6bf439b35",
   "items": [
     {
       "key": "export:AccessChip",
@@ -10822,6 +10822,10 @@
       "since": 0
     },
     {
+      "key": "member:LogFeed.show",
+      "since": 89
+    },
+    {
       "key": "member:LogFeed.stats",
       "since": 0
     },
@@ -10834,8 +10838,8 @@
       "since": 0
     },
     {
-      "key": "member:LogFeedBatch.droppedBySource",
-      "since": 0
+      "key": "member:LogFeedBatch.fresh",
+      "since": 89
     },
     {
       "key": "member:LogFeedBatch.held",
@@ -10874,11 +10878,11 @@
       "since": 0
     },
     {
-      "key": "member:LogFeedLine.origin",
-      "since": 0
+      "key": "member:LogFeedLine.marker",
+      "since": 89
     },
     {
-      "key": "member:LogFeedLine.replay",
+      "key": "member:LogFeedLine.origin",
       "since": 0
     },
     {
@@ -10888,6 +10892,10 @@
     {
       "key": "member:LogFeedLine.source",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedLine.spans",
+      "since": 89
     },
     {
       "key": "member:LogFeedLine.text",
@@ -10904,6 +10912,18 @@
     {
       "key": "member:LogFeedSnapshot.dimensions",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedSnapshot.opening",
+      "since": 89
+    },
+    {
+      "key": "member:LogFeedSnapshot.opening.of",
+      "since": 89
+    },
+    {
+      "key": "member:LogFeedSnapshot.opening.ready",
+      "since": 89
     },
     {
       "key": "member:LogFeedSnapshot.paused",
@@ -10974,10 +10994,6 @@
       "since": 0
     },
     {
-      "key": "member:LogSourceCounts.exact",
-      "since": 0
-    },
-    {
       "key": "member:LogSourceCounts.retained",
       "since": 0
     },
@@ -11004,10 +11020,6 @@
     {
       "key": "member:LogViewControls.rows",
       "since": 0
-    },
-    {
-      "key": "member:LogViewControls.showAsWritten",
-      "since": 85
     },
     {
       "key": "member:LogViewControls.sourceCounts",
@@ -11184,10 +11196,6 @@
     {
       "key": "member:LogViewRows.text",
       "since": 0
-    },
-    {
-      "key": "member:LogViewState.asWritten",
-      "since": 85
     },
     {
       "key": "member:LogViewState.drawn",
@@ -14132,6 +14140,10 @@
     {
       "key": "member:PushLogFeed.setState",
       "since": 0
+    },
+    {
+      "key": "member:PushLogFeed.show",
+      "since": 89
     },
     {
       "key": "member:PushLogFeed.stats",

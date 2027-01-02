@@ -81,7 +81,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'Enumerate':
     case 'NativeQuery':
       return { records: [], sourcePage: {} };
-    case 'signals.Open':
+    case 'signals.OpenLog':
       return { key: '' };
     case 'signals.Catalog':
       return { signals: [], failures: [] };
@@ -368,7 +368,7 @@ describe('the runtime entry a contributor’s view imports', () => {
           'ResolveTarget',
           'Open',
           'GetConnectionMetadata',
-          'signals.Open',
+          'signals.OpenLog',
           'signals.Catalog',
         ]),
       );
@@ -479,7 +479,7 @@ describe('the runtime entry a contributor’s view imports', () => {
     await waitFor(() => {
       expect(wire.calls.filter((call) => call.method === 'signals.Close')).toHaveLength(cycles);
     });
-    expect(wire.calls.filter((call) => call.method === 'signals.Open')).toHaveLength(cycles);
+    expect(wire.calls.filter((call) => call.method === 'signals.OpenLog')).toHaveLength(cycles);
     expect(new Set(seen).size).toBe(cycles);
     expect(addressed()).toEqual([PEER]);
   });

@@ -264,23 +264,4 @@ describe('one row', () => {
     again({ oneRow: { status: null, room: 'glyph' } });
     expect(row.hasAttribute('data-ov-seeking')).toBe(false);
   });
-
-  it('gives the choice of JSON as it is written to the controls, once a line of JSON was drawn', () => {
-    const feed = new SyntheticFeed({ rate: 0 });
-    const controls = createLogViewControls();
-    draw({ feed, controls, oneRow: { status: null } });
-    expect(controls.getSnapshot().asWritten).toBeUndefined();
-    act(() => {
-      feed.push([feed.line('{"level":"info","msg":"hello","port":80}', 'info')]);
-    });
-    frame();
-    expect(controls.getSnapshot().asWritten).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Raw JSON' })).toBeNull();
-    act(() => {
-      controls.showAsWritten(true);
-    });
-    frame();
-    expect(controls.getSnapshot().asWritten).toBe(true);
-    expect(screen.getByRole('grid').textContent).toContain('"port":80');
-  });
 });

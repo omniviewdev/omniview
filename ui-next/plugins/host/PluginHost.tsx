@@ -214,6 +214,7 @@ import {
   readNodes,
   unconnected,
 } from '../../../packages/omniviewdev-runtime/src/ui/contract/admit';
+import { closeSession, spareSessions } from '../../../packages/omniviewdev-runtime/src/signals/ids';
 import {
   currentIn,
   leafOf,
@@ -1351,7 +1352,12 @@ function createHost(
   const restored = session?.restore({ contributions });
   const store = panel ?? createPanelStore({ initial: restored?.panel });
   const logs = createLogStreams(store, {
-    keep: { ...sessionLogKeep(window), open: openSignalLogs },
+    keep: {
+      ...sessionLogKeep(window),
+      open: openSignalLogs,
+      spare: spareSessions,
+      close: closeSession,
+    },
   });
   // A move that leaves the drawn page drawn leaves its tab marked, also once a person has agreed to it: a form that survives it still holds its text.
   const keepsPage = (from: PageTab, to: { readonly route: TabRoute; readonly key: string }) =>

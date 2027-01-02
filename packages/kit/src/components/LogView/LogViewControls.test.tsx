@@ -412,18 +412,8 @@ describe('the counts of each source', () => {
 
   it('say what the view holds of each source, and nothing of a source it has not heard of', () => {
     const { controls } = mountSources();
-    expect(controls.sourceCounts('item/a')).toEqual({
-      retained: 10,
-      evicted: 0,
-      dropped: 0,
-      exact: true,
-    });
-    expect(controls.sourceCounts('item/b')).toEqual({
-      retained: 10,
-      evicted: 0,
-      dropped: 0,
-      exact: true,
-    });
+    expect(controls.sourceCounts('item/a')).toEqual({ retained: 10, evicted: 0, dropped: 0 });
+    expect(controls.sourceCounts('item/b')).toEqual({ retained: 10, evicted: 0, dropped: 0 });
     expect(controls.sourceCounts('item/c')).toBeUndefined();
   });
 

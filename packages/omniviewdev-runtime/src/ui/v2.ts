@@ -655,12 +655,11 @@ export type {
   PluginTelemetryValue,
 } from './pluginTelemetry';
 
-// The log viewer's data contract for a SET of sources: opens a live session of a logs signal of one subject and returns a framework-free store of the lines of the sources that stream and the status of each source, with the bounds, the pause and the
-// drop counts a viewer needs and the calls that page the catalog of the sources and change which of them stream (src/signals/logs.ts says how it works). It is a kit `LogFeed` as it is, and the contract's `LogFeedV1`.
+// The log viewer's data contract for a SET of sources: opens a live session of a logs signal of one subject and returns a framework-free store of the lines of the sources that stream and the status of each source, with the pause and the
+// counts a viewer needs and the calls that page the catalog of the sources and change which of them stream (src/signals/logs.ts says how it works). It is a kit `LogFeed` as it is, and the contract's `LogFeedV1`.
 // The contributor's copy of this entry has it, bound to the contributor's own plugin and closed when its load ends (`ui-next/plugins/host/extensionRuntime.ts`).
 export { openSignalLogs } from '../signals/logs';
 export type {
-  LogBatch,
   LogFacet,
   LogFacetValue,
   LogFacetValuePage,
@@ -673,8 +672,8 @@ export type {
   LogSessionCatalog,
   LogSessionCause,
   LogSessionDimension,
+  LogSessionHandover,
   LogSessionOpenOptions,
-  LogSessionContinuation,
   LogSessionOption,
   LogSessionSnapshot,
   LogSessionSource,

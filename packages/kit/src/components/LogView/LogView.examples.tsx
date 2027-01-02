@@ -55,8 +55,6 @@ function Session({
 function made(lines: number, options: SyntheticFeedOptions = {}): SyntheticFeed {
   const feed = new SyntheticFeed({ clock: FIXED_CLOCK, ...options });
   feed.emit(lines);
-  // A feed with a jitter has lines on their way: the example starts from a log that has them all.
-  feed.land();
   return feed;
 }
 
@@ -447,13 +445,11 @@ const SERVICE_DIMENSIONS: readonly LogFeedDimension[] = [
   { key: 'part', label: 'Part' },
 ];
 
-const makeOrdered = () =>
-  made(300, { sources: SERVICE, dimensions: SERVICE_DIMENSIONS, jitter: 80, skew: 40 });
+const makeOrdered = () => made(300, { sources: SERVICE, dimensions: SERVICE_DIMENSIONS });
 
 /**
- * Several sources whose lines reach the feed out of order: each source's clock is a little off (up to 40 ms) and each line is a little late (up to 80 ms), a source's own lines in the order it wrote them. The view
- * holds what it reads for 150 ms and shows it in the order of the clocks, so the clock column goes forward. The Source column says the values of the dimensions that vary, the group and the part, with one hue for each
- * group (the first dimension the feed declares): the three groups start alike, and the column leaves out what they share, so it says the word that tells them apart; the whole label is the tip of the name, and a copy says it too.
+ * Several sources. The Source column says the values of the dimensions that vary, the group and the part, with one hue for each group (the first dimension the feed declares): the three groups start alike, and the column leaves out what they share, so it says the
+ * word that tells them apart; the whole label is the tip of the name, and a copy says it too.
  */
 export const SourcesInOrder = () => (
   <Stage>
@@ -463,51 +459,31 @@ export const SourcesInOrder = () => (
   </Stage>
 );
 
-const APP: LogFeedSource = {
-  id: 'orders/app',
-  label: 'app',
-  state: 'connecting',
-  replay: 'replaying',
+const makeOpening = () => {
+  const feed = new SyntheticFeed({ clock: FIXED_CLOCK, sources: SERVICE });
+  feed.setOpening({ ready: 0, of: 6 });
+  return feed;
 };
-const SIDECAR: LogFeedSource = {
-  id: 'orders/sidecar',
-  label: 'sidecar',
-  state: 'connecting',
-  replay: 'replaying',
-};
-const MIGRATIONS: LogFeedSource = {
-  id: 'orders/migrations',
-  label: 'migrations',
-  state: 'connecting',
-  replay: 'replaying',
-};
-/** A source that has said its replay is over. */
-const caughtUp = (source: LogFeedSource): LogFeedSource => ({
-  ...source,
-  state: 'streaming',
-  replay: 'live',
-});
-
-const makeOpening = () => made(120, { sources: [APP, SIDECAR, MIGRATIONS] });
-/** The first source says its replay is over after a second and the second after two; the third never does. */
+/** One source after another says that it has caught up, and with the last of them the lines come. */
 const catchUp = (feed: SyntheticFeed) => {
-  const timers = [
-    setTimeout(() => {
-      feed.setSources([caughtUp(APP), SIDECAR, MIGRATIONS]);
-    }, 1000),
-    setTimeout(() => {
-      feed.setSources([caughtUp(APP), caughtUp(SIDECAR), MIGRATIONS]);
-    }, 2000),
-  ];
+  const timers = SERVICE.map((_, index) =>
+    setTimeout(
+      () => {
+        const ready = index + 1;
+        feed.setOpening(ready < SERVICE.length ? { ready, of: SERVICE.length } : undefined);
+        if (ready === SERVICE.length) {
+          feed.emit(120);
+        }
+      },
+      500 * (index + 1),
+    ),
+  );
   return () => {
     timers.forEach(clearTimeout);
   };
 };
 
-/**
- * A log that opens with many sources: the first screen waits for the sources that were started at open to catch up with what they already held, and says how far it is ("Loading the latest lines of 1 of 3
- * sources…"), then shows the lines in the order of their clocks. It does not wait for more than 3 seconds: the third source here never says its replay is over, and the lines are shown as they stand.
- */
+/** A log that opens with many sources: its first lines wait for the sources to catch up with what they already held, and the list says how far that is ("Loading the latest lines of 1 of 6 sources…"). */
 export const OpeningHold = () => (
   <Stage>
     <Session make={makeOpening} script={catchUp}>
@@ -520,12 +496,7 @@ const RUNNING: readonly LogFeedSource[] = [
   { id: 'orders/app', label: 'app' },
   { id: 'orders/sidecar', label: 'sidecar' },
 ];
-const JOINING: LogFeedSource = {
-  id: 'orders/migrations',
-  label: 'migrations',
-  state: 'connecting',
-  replay: 'replaying',
-};
+const JOINING: LogFeedSource = { id: 'orders/migrations', label: 'migrations' };
 const REPLAY = [
   'connected to the database',
   'applying 12 migrations',
@@ -534,36 +505,88 @@ const REPLAY = [
 ];
 
 const makeJoining = () => made(60, { sources: RUNNING });
-/** Half a second after the view has the first 60 lines on screen, a third source joins: it sends what it already held, flagged as its replay, and says so when the replay is over. */
+/** Half a second after the view has the first 60 lines on screen, a third source joins with what it already held. */
 const joinLate = (feed: SyntheticFeed) => {
-  const timers: Array<ReturnType<typeof setTimeout>> = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const cancel = feed.whenDrained(() => {
-    timers.push(
-      setTimeout(() => {
-        feed.setSources([...RUNNING, JOINING]);
-        feed.push(REPLAY.map((text) => ({ ...feed.line(text, 'info', JOINING.id), replay: true })));
-        timers.push(
-          setTimeout(() => {
-            feed.setSources([...RUNNING, { ...JOINING, state: 'streaming', replay: 'live' }]);
-          }, 600),
-        );
-      }, 500),
-    );
+    timer = setTimeout(() => {
+      feed.setSources([...RUNNING, JOINING]);
+      feed.push([
+        {
+          ...feed.line('migrations joined: its latest 4 lines follow', undefined, JOINING.id),
+          marker: true,
+        },
+        ...REPLAY.map((text) => feed.line(text, 'info', JOINING.id)),
+      ]);
+    }, 500);
   });
   return () => {
     cancel();
-    timers.forEach(clearTimeout);
+    clearTimeout(timer);
   };
 };
 
-/**
- * A source that joins after the log began: its replay is not mixed into the lines the reader is looking at. It is collected until the source says it is over, and then shown as one block after a marker row that
- * says which source joined and how many lines follow ("migrations joined: its latest 4 lines follow").
- */
+/** A source that joins after the log began: what it already held is one block after a marker row, which says which source joined and how many lines follow. */
 export const SourceJoinsLate = () => (
   <Stage>
     <Session make={makeJoining} script={joinLate}>
       {(feed) => <LogView label="orders · all containers" feed={feed} />}
+    </Session>
+  </Stage>
+);
+
+/** Lines of the formats that the host reads, each with its level and the places that it found in it. */
+const READ: ReadonlyArray<readonly [level: LogFeedLine['level'], text: string, spans: string]> = [
+  [
+    'info',
+    '{"ts":"2024-01-15T10:30:00.120Z","level":"info","msg":"request handled","path":"/api/v1/orders","status":200,"took_ms":12.5,"cached":true}',
+    'ABHAEBABHAaGABHAHBABHAGIABHAFBABHRBHAGBABHAQCABHAIBABHADDABHAJBABHAEDABHAIBABHAEEABH',
+  ],
+  [
+    'error',
+    '{"ts":"2024-01-15T10:30:00.480Z","level":"error","msg":"no room left","err":"write /var/data/orders.db: no space left on device","retry":null}',
+    'ABHAEBABHAaGABHAHBABHAHIABHAFBABHOBHAFBABHA0BCABHAHBABHAEEABH',
+  ],
+  [
+    'warn',
+    'time=2024-01-15T10:30:01Z level=warn msg="queue is long" depth=412 max=256 wait=1.2s size=3MiB',
+    'AEBABHAUGBFBABHAEIBDBABHQFBABHADDBDBABHADDBEBABHAEDBEBABHAED',
+  ],
+  [
+    'info',
+    'I0115 10:30:01.204118       1 controller.go:231] "Reconciled" object="shop/orders" duration="18.4ms" replicas=3',
+    'ABIAUGHBDBRCABHOGBABHANCBIBABHAICBIBABHABD',
+  ],
+  [
+    'error',
+    'E0115 10:30:01.910553       1 reflector.go:147] failed to list: Get "https://10.0.0.1:443/api": dial tcp 10.0.0.1:443: connect: connection refused',
+    'ABIAUGHBDBQCABHVaCLMF',
+  ],
+  [
+    'error',
+    '10.0.3.17 - - [15/Jan/2024:10:30:02 +0000] "GET /orders/8841?expand=items HTTP/1.1" 500 1843 "-" "curl/8.4.0"',
+    'AJFFcGCDEBZCBICCDDBEDBDCBMC',
+  ],
+  ['info', 'INFO  compiled orders in 812 ms, 2 problems', 'AEULGREGWCKgB'],
+  [
+    'debug',
+    'trace_id=4bf92f3577b34da6a3ce929d0e0e4736 DEBUG cache lookup key=alpha-8841 hit=false',
+    'AIBABHAgBFBFIODBABHAKCBDBABHAFE',
+  ],
+  [undefined, 'served 42 requests, nothing of note', 'HCD'],
+];
+
+const makeRead = () => {
+  const feed = new SyntheticFeed({ clock: FIXED_CLOCK });
+  feed.push(READ.map(([level, text, spans]) => ({ ...feed.line(text, level), spans })));
+  return feed;
+};
+
+/** What the host reads in a line is colored as in the code editor: JSON, `key=value` pairs, the log of a controller and of a web server. A writer's own colors win, and a plain sentence stays plain but for its numbers. */
+export const Highlighted = () => (
+  <Stage>
+    <Session make={makeRead}>
+      {(feed) => <LogView label="worker-0 · app" feed={feed} wrap />}
     </Session>
   </Stage>
 );

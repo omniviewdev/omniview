@@ -425,11 +425,6 @@
     white-space: pre;
   }
 
-  /* The other fields of a line that is JSON, after its message. */
-  .fields {
-    color: var(--ov-fg-muted);
-  }
-
   .head {
     flex: 0 0 auto;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset (see the clock above): a column head stands over its column */
@@ -454,6 +449,57 @@
   .head[data-ov-column='message'] {
     flex: 1 0 auto;
     padding-inline-end: var(--ov-spacing-12);
+  }
+
+  /* What the host found a place of a line to be, in the syntax colors of the code editor. */
+  .text [data-ov-syntax='key'] {
+    color: var(--ov-syntax-key);
+  }
+
+  .text [data-ov-syntax='string'] {
+    color: var(--ov-syntax-string);
+  }
+
+  .text [data-ov-syntax='number'] {
+    color: var(--ov-syntax-number);
+  }
+
+  .text [data-ov-syntax='keyword'] {
+    color: var(--ov-syntax-keyword);
+  }
+
+  .text [data-ov-syntax='variable'] {
+    color: var(--ov-syntax-variable);
+  }
+
+  .text [data-ov-syntax='comment'] {
+    color: var(--ov-syntax-comment);
+  }
+
+  .text [data-ov-syntax='operator'] {
+    color: var(--ov-syntax-operator);
+  }
+
+  /* The word of the level, in the ink that the level has in its column. */
+  :where(.row[data-ov-level='trace']) .text [data-ov-syntax='level'] {
+    color: var(--ov-fg-secondary);
+  }
+
+  :where(.row[data-ov-level='debug']) .text [data-ov-syntax='level'] {
+    color: var(--ov-fg-muted);
+  }
+
+  :where(.row[data-ov-level='warn']) .text [data-ov-syntax='level'] {
+    color: var(--ov-warning-fg);
+  }
+
+  :where(.row[data-ov-level='error']) .text [data-ov-syntax='level'] {
+    color: var(--ov-error-fg);
+  }
+
+  /* On the fill of a selected and of a fatal row these inks are too near their ground, so the line keeps the row's own. */
+  :where(.row[aria-selected='true'], .row[data-ov-level='fatal']) .text [data-ov-syntax] {
+    color: inherit;
   }
 
   /* Standard and bright ANSI foregrounds share the terminal's theme roles. */

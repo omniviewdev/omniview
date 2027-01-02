@@ -4626,6 +4626,251 @@
       ]
     },
     {
+      "id": "syntax:syntax-key/bg-island@bg-window",
+      "foreground": "syntax-key",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-key/hover-row@bg-island>bg-window",
+      "foreground": "syntax-key",
+      "background": "hover-row",
+      "normal": {
+        "level": "warning",
+        "min": 3.8
+      },
+      "high": {
+        "level": "warning",
+        "min": 6
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-string/bg-island@bg-window",
+      "foreground": "syntax-string",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-string/hover-row@bg-island>bg-window",
+      "foreground": "syntax-string",
+      "background": "hover-row",
+      "normal": {
+        "level": "warning",
+        "min": 3.8
+      },
+      "high": {
+        "level": "warning",
+        "min": 6
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-number/bg-island@bg-window",
+      "foreground": "syntax-number",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-number/hover-row@bg-island>bg-window",
+      "foreground": "syntax-number",
+      "background": "hover-row",
+      "normal": {
+        "level": "warning",
+        "min": 3.8
+      },
+      "high": {
+        "level": "warning",
+        "min": 6
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-keyword/bg-island@bg-window",
+      "foreground": "syntax-keyword",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-keyword/hover-row@bg-island>bg-window",
+      "foreground": "syntax-keyword",
+      "background": "hover-row",
+      "normal": {
+        "level": "warning",
+        "min": 3.8
+      },
+      "high": {
+        "level": "warning",
+        "min": 6
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-variable/bg-island@bg-window",
+      "foreground": "syntax-variable",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-variable/hover-row@bg-island>bg-window",
+      "foreground": "syntax-variable",
+      "background": "hover-row",
+      "normal": {
+        "level": "warning",
+        "min": 3.8
+      },
+      "high": {
+        "level": "warning",
+        "min": 6
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-comment/bg-island@bg-window",
+      "foreground": "syntax-comment",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-comment/hover-row@bg-island>bg-window",
+      "foreground": "syntax-comment",
+      "background": "hover-row",
+      "normal": {
+        "level": "warning",
+        "min": 3.8
+      },
+      "high": {
+        "level": "warning",
+        "min": 6
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-operator/bg-island@bg-window",
+      "foreground": "syntax-operator",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "syntax:syntax-operator/hover-row@bg-island>bg-window",
+      "foreground": "syntax-operator",
+      "background": "hover-row",
+      "normal": {
+        "level": "warning",
+        "min": 3.8
+      },
+      "high": {
+        "level": "warning",
+        "min": 6
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
       "id": "data-separation:data-blue/data-green@bg-island>bg-window",
       "foreground": "data-blue",
       "background": "data-green",

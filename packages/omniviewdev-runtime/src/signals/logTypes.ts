@@ -7,7 +7,7 @@
 import type { AppError } from '../errors/types';
 import type { SignalSubjectRequest } from './request';
 
-/** How serious a line is, as the BACKEND says. The SDK has the field and sets it for no line today: a consumer that wants a level detects one from the text. */
+/** How serious a line is: the source's word, or what the host read in the text of the line. */
 export type LogLineLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 /** `previous` is output kept from an earlier instance of the source, `system` a message of the plugin's reader itself. */
@@ -15,7 +15,7 @@ export type LogLineOrigin = 'current' | 'previous' | 'system';
 
 /** One line of a log. Immutable: a consumer may keep the object and compare it by identity. */
 export interface LogLine {
-  /** The line's number in this session, from 1, in arrival order. A jump is a gap: the session dropped the lines between. */
+  /** The line's number in the log, from 1, in the order that a reader sees. A jump is a gap: the host no longer had the lines between. */
   readonly seq: number;
   /** The id of the source the line came from (for a Pod, `pod/container`); '' when the backend names none. The same string for every line of a source. */
   readonly source: string;
@@ -23,28 +23,28 @@ export interface LogLine {
   readonly timestamp: string;
   /** When the source says the line was written, in microseconds since the Unix epoch: the time of a signal log's line. A view orders and shows the line by it. */
   readonly atUs?: number | undefined;
-  /** The line as the backend sent it, with its ANSI escapes. */
+  /** The line as a person reads it: the colors that its writer gave it are in `spans`, and its escapes are gone. */
   readonly text: string;
-  /** The level the backend gave the line; undefined when it gave none (it gives none today). */
+  /** The level of the line; undefined when neither its source gave one nor its text says one. */
   readonly level: LogLineLevel | undefined;
-  /** Where the backend says the line comes from; `current` for every line today. */
+  /** Where the line comes from. */
   readonly origin: LogLineOrigin;
-  /**
-   * True when the backend flags the line as part of its source's replay: one of the lines the source already held when its stream opened. Only the backend's flag, as it sent it: false for a line it did
-   * not flag, and for every line of a session without markers, where it says nothing of replay. A flag on a line of a source that is not `live` is not a fact about
-   * the line either: a plugin that cannot count a source's replay flags every line of that opening, the live ones too, and never says it is over.
-   */
-  readonly replay: boolean;
+  /** The places of the text that stand out, for the kit's log view to color (`LogFeedLine.spans`). Absent: none. */
+  readonly spans?: string | undefined;
+  /** The line is the log's own word that the lines of a source that joined later follow, and none that a source wrote. */
+  readonly marker?: boolean | undefined;
 }
 
-/** What one `read` returns. */
-export interface LogBatch {
+/** What one `read` returns. A batch ends where lines are missing, whatever it was asked for, and the batch that gives the lines after them says how many, so the row that says it stands where they were. */
+export interface LogSessionBatch {
   /** At most the `max` asked for, oldest first. Empty while the session is paused or closed, or when nothing is held. */
   readonly lines: readonly LogLine[];
-  /** How many lines the session dropped, for want of room, since the previous batch that was not paused: they sat between that batch and `lines[0]`. */
+  /** How many lines are missing between the previous batch and `lines[0]`: the host no longer had them. */
   readonly dropped: number;
   /** How many lines are still held after this batch. A consumer that stopped at `max` reads again while this is above 0. */
   readonly held: number;
+  /** These are the first lines of another log: what was read before is no part of it. It is so once a session has other sources than another that shared its log. */
+  readonly fresh?: boolean | undefined;
 }
 
 /**
@@ -64,14 +64,12 @@ export type LogSourceReplay = 'replaying' | 'live' | 'unknown';
 export interface LogStreamStats {
   /** Lines accepted since the session opened, dropped ones included. */
   readonly received: number;
-  /** Lines dropped because the buffer was full. */
+  /** Lines that the host no longer had when it came to them. */
   readonly dropped: number;
   /** Lines held now, waiting for `read`. */
   readonly held: number;
   /**
-   * The lines a rate may be made of, counted when the session accepted them (dropped ones included, and whether or not anyone has read them): those the backend did NOT flag as replay and that came from a
-   * source it has said is `live`. It only goes up. `undefined` while no source that is still going is `live`: the backend has said nothing that makes a rate (no source has finished its replay, or the
-   * session has no markers at all), and the session does not guess one.
+   * The lines a rate may be made of, counted as they come: those that are neither part of a replay nor older than the look of the view, of a source that has said that its replay is over. It only goes up. `undefined` while no source that is still going has said so.
    */
   readonly live: number | undefined;
 }
@@ -126,8 +124,6 @@ export interface SignalLogRequest {
   readonly since?: Date | undefined;
   /** Read the previous instance of each source. */
   readonly previous?: boolean | undefined;
-  /** A line that the log begins with, in its own words and of no source: what a reader has to know of the lines that follow. */
-  readonly opening?: string | undefined;
   /**
    * What each source is drawn as where it is a control of its own (a chip, a row of the picker; never a line): the keys of the window's visual store for it, made with the visual key helpers (a container is its Pod's
    * key with `['container', name]`). Called once for a source and again only when its labels change, so a source's object stays the same. Absent: sources carry no visual.
@@ -150,12 +146,10 @@ export interface LogSourceVisual {
   readonly type?: string | undefined;
 }
 
-/** How much a session may hold for a reader that reads slowly or not at all. */
+/** How a session begins. */
 export interface LogSessionOpenOptions {
-  /** The most lines held unread (default 100,000, the cap of the viewer's own buffer). */
-  readonly maxBufferedLines?: number | undefined;
-  /** The most characters the held lines may add up to (default 33,554,432). */
-  readonly maxBufferedChars?: number | undefined;
+  /** The session of a page before this one (`LogSessionHandover.session`) whose log is read on, from its first line that is held. That session ends. Absent: the log is asked for anew. */
+  readonly resume?: string | undefined;
 }
 
 /** What a source is doing, as the host says it: `available` is in the catalog and not selected, `waiting` is selected and without a slot, `pending` is not openable yet; the rest is what a stream is doing. */
@@ -173,12 +167,12 @@ export type LogSessionSourceState =
 /** Why a source waits: the session's limit on the sources that stream at once, or a breaker that holds promotions back after failures of one class. A reason this runtime does not know is none. */
 export type LogSessionWaitingReason = 'limit' | 'breaker';
 
-/** How a session is read on ({@link LogSession.continuation}). */
-export interface LogSessionContinuation {
-  /** Reads from a minute before the latest line, or before that of the source that was furthest behind, by the clocks that wrote them. A signal that knows no Since is read from its own tail. */
+/** What a page that is loaded again needs to read on the log of a session ({@link LogSession.handover}): plain data. */
+export interface LogSessionHandover {
+  /** What `LogSessionOpenOptions.resume` takes. It is another one after a connection to the host that was lost. */
+  readonly session: string;
+  /** What the log was asked for, with the sources that were chosen since. */
   readonly request: SignalLogRequest;
-  /** A source was so far behind the others that the request does not reach back to its latest line, or had not come to its first. */
-  readonly missing: boolean;
 }
 
 /** A source of a session, as far as the host's listing and events tell. An object for a source is the same until something in it changes. */
@@ -293,7 +287,7 @@ export interface LogSessionRetrying {
  * subscribers at most every 50 ms (and before the lines of a source whose change is not published yet are announced); a change of the state or the pause, at once.
  */
 export interface LogSessionSnapshot {
-  /** The session's id: the one reserved before the session was created. */
+  /** The session's id, which is another one after a connection to the host that was lost. */
   readonly id: string;
   /** Where the session is. `paused` while `pause()` holds reads, unless it has ended or failed. */
   readonly state: LogStreamState;
@@ -307,6 +301,8 @@ export interface LogSessionSnapshot {
   readonly stalled?: LogSessionStalled | undefined;
   /** Why nothing streams while the session opens its sources again after failures; undefined otherwise. */
   readonly retrying?: LogSessionRetrying | undefined;
+  /** The first lines wait until the sources that were there at the start have caught up with what they held: how many have, of how many. Undefined when nothing waits. */
+  readonly opening?: { readonly ready: number; readonly of: number } | undefined;
   /**
    * The sources the host listed, in the order the session heard of them: the whole catalog while it is small (50 sources), and otherwise the selected ones, which are those that hold a slot and then the rest in streaming order. A source
    * a line names that the host did not list is listed as streaming. To read the rest of a large catalog, page it with `sources.list`.
@@ -318,15 +314,6 @@ export interface LogSessionSnapshot {
   readonly summary: LogSessionSummary | undefined;
   /** What the resource supports of since, previous and the tail budget; none until the plugin has been asked. */
   readonly options: LogSessionSupportedOptions;
-}
-
-/** What one `read` returns: the lines, and how many were dropped before them, in all and by source. A batch ends where the host dropped lines, whatever it was asked for, and the batch that gives the lines after it says them, so the row that says it stands where they were lost. */
-export interface LogSessionBatch extends LogBatch {
-  /**
-   * Of `dropped`, how many were each source's, by the id its lines carry ('' for lines that name none): the drops of the host's own bound, which it counts for each source, and those of this session's. Absent when nothing was dropped. A view
-   * puts it before the first line of the batch (which may hold none, for a drop that no line follows yet) and counts it for each source exactly.
-   */
-  readonly droppedBySource?: Readonly<Record<string, number>> | undefined;
 }
 
 /** What a page of the catalog is asked for: the sources that match the text, every filter and one of the states. */
@@ -423,11 +410,11 @@ export interface LogSession {
   readonly subscribe: (listener: () => void) => () => void;
   /** `useSyncExternalStore`'s second argument. */
   readonly getSnapshot: () => LogSessionSnapshot;
-  /** Takes up to `maxLines` held lines out of the session, oldest first. A batch ends where the host dropped lines, and the batch after it says them. Only one consumer may read a session. */
+  /** Takes up to `maxLines` held lines out of the session, oldest first. Only one consumer may read a session. */
   readonly read: (maxLines: number) => LogSessionBatch;
   /** What the buffer has taken and let go; read when a frame draws. */
   readonly stats: () => LogStreamStats;
-  /** Holds reads: `read` returns nothing and lines go on being held (and dropped past the bound) until `resume()`. The host is not told: its streams keep going. */
+  /** Holds reads: `read` returns nothing until `resume()`. The log goes on in the host. */
   readonly pause: () => void;
   /** Lets reads through again; the lines held come out in slices of the consumer's choosing. */
   readonly resume: () => void;
@@ -438,8 +425,8 @@ export interface LogSession {
   readonly close: () => Promise<void>;
   /** The catalog of the session and its selection. */
   readonly sources: LogSessionCatalog;
-  /**
-   * How the session is read on in another one, as plain data that can be kept over a reload of the window.
-   */
-  readonly continuation: () => LogSessionContinuation;
+  /** Whether a view looks at the log (it does from the start). The lines of one that none looks at stay with the host, and come when one does. */
+  readonly show: (looked: boolean) => void;
+  /** What a page that is loaded again needs to read on this log. */
+  readonly handover: () => LogSessionHandover;
 }

@@ -1,27 +1,18 @@
-// The entry the view keeps for a line of a feed. Made ONCE, at ingest (HLT-5): the escapes are read in one pass (HLT-14), the level is the feed's or is
-// detected from the plain text (HLT-15), and nothing after this parses a line again: a row, a scroll and a search read the entry. An entry is immutable,
-// so a row compares it by identity and a flush that appends lines renders no row it already drew (HLT-2).
-import { paintedRuns } from './ansiHue';
-import { detectLevel } from './detectLevel';
-import { parseAnsi } from './parseAnsi';
+// The entry the view keeps for a line of a feed. Made ONCE, at ingest (HLT-5), from what the feed says of the line, and nothing after this reads a line again but the places to color of a row that is drawn. An entry is immutable, so a row compares it by identity and a
+// flush that appends lines renders no row it already drew (HLT-2).
 import type { LineEntry, LogFeedLine } from './types';
 
 /** The entry of a feed line, numbered `n` in its view; `sourceIndex` is the interned index of the line's source (undefined for a line that names none). */
-export function makeLineEntry(line: LogFeedLine, n: number, sourceIndex?: number): LineEntry {
-  // The fast path of the parser returns the input and no segments for a line with no escape.
-  const parsed = parseAnsi(line.text);
-  const text = parsed.plain;
-  return {
-    kind: 'line',
-    n,
-    seq: line.seq,
-    source: line.source,
-    timestamp: line.timestamp,
-    atUs: line.atUs,
-    text,
-    level: line.level ?? detectLevel(text),
-    runs: parsed.hasAnsi ? paintedRuns(parsed.segments) : undefined,
-    sourceIndex,
-    system: line.origin === 'system' ? true : undefined,
-  };
-}
+export const makeLineEntry = (line: LogFeedLine, n: number, sourceIndex?: number): LineEntry => ({
+  kind: 'line',
+  n,
+  seq: line.seq,
+  source: line.source,
+  timestamp: line.timestamp,
+  atUs: line.atUs,
+  text: line.text,
+  level: line.level,
+  spans: line.spans,
+  sourceIndex,
+  system: line.origin === 'system' ? true : undefined,
+});

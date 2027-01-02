@@ -273,7 +273,6 @@ describe('a line as it is copied', () => {
     timestamp: '',
     text: 'x',
     level,
-    runs: undefined,
   });
 
   it('says every level in capitals of five letters at most, and pads them to five when a source is named', () => {

@@ -1161,7 +1161,6 @@ describe('the row of a line that is cut', () => {
     timestamp: '',
     text: 'k'.repeat(8000),
     level: undefined,
-    runs: undefined,
   } as const;
   const props: LogWrappedRowProps = {
     entry,

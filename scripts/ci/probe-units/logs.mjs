@@ -102,8 +102,6 @@ export const units = [
       'picker-unbounded-pages',
       'failed-hidden',
       'empty-level-only',
-      'order-arrival',
-      'order-source-swap',
       'reopen-loses-filters',
       'previous-skipped',
       'export-origin-lost',

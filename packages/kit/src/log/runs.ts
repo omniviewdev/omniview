@@ -1,5 +1,4 @@
-// What a row draws for its text: the line's painted runs (the colour an ANSI escape gave it, parsed once at ingest) cut at the edges of the search matches.
-// A row asks for this only when it HAS a match; every other row renders its plain string or its painted runs as they are (HLT-3, HLT-12).
+// What a row draws for its text: the painted runs of the line (`spans.ts`) cut at the edges of the search matches. Only rows on screen ask for them, and only a row that HAS a match is cut (HLT-3, HLT-12).
 import {
   EMPTY_MATCHES_PER_CLOCK_READ,
   indexAfterEmptyMatch,
@@ -56,23 +55,22 @@ export function matchRanges(
 }
 
 /**
- * The runs of a row: the painted runs (or the whole text as one) cut where a match starts and ends, the matched pieces marked with `mark`. With no match
- * it is the painted runs themselves. The runs always add up to `text`. `ranges` are ascending and do not overlap.
+ * The runs of a row: the painted runs cut where a match starts and ends, the matched pieces marked with `mark`. With no match
+ * it is the painted runs themselves. `ranges` are ascending and do not overlap.
  */
 export function rowRuns(
-  text: string,
-  painted: readonly PaintedRun[] | undefined,
+  painted: readonly PaintedRun[],
   ranges: readonly Range[],
   mark: 'found' | 'current',
 ): readonly RowRun[] {
   if (ranges.length === 0) {
-    return painted ?? [{ text }];
+    return painted;
   }
 
   const out: RowRun[] = [];
   let offset = 0;
   let next = 0;
-  for (const run of painted ?? [{ text }]) {
+  for (const run of painted) {
     const end = offset + run.text.length;
     let at = offset;
     while (at < end) {
@@ -101,33 +99,6 @@ export function rowRuns(
   return out;
 }
 
-/**
- * The painted runs of a line that is cut after `length` characters: the runs up to them, the last of them cut, each with its paint. A wrapped list draws only the first rows of a line of more than 50, and the colours of what it draws are those of
- * the line. A run that is not cut is the line's own object.
- */
-export function cutRuns(painted: readonly PaintedRun[], length: number): readonly PaintedRun[] {
-  const out: PaintedRun[] = [];
-  let drawn = 0;
-  for (const run of painted) {
-    if (drawn >= length) {
-      break;
-    }
-
-    out.push(
-      drawn + run.text.length <= length ? run : { ...run, text: run.text.slice(0, length - drawn) },
-    );
-    drawn += run.text.length;
-  }
-
-  return out;
-}
-
 /** A piece of `run`'s text with the run's paint, and a mark when it is a match. */
-function piece(run: PaintedRun, text: string, mark: 'found' | 'current' | undefined): RowRun {
-  return {
-    text,
-    ...(run.hue === undefined ? {} : { hue: run.hue }),
-    ...(run.bold === true ? { bold: true } : {}),
-    ...(mark === undefined ? {} : { mark }),
-  };
-}
+const piece = (run: PaintedRun, text: string, mark: 'found' | 'current' | undefined): RowRun =>
+  mark === undefined ? { ...run, text } : { ...run, text, mark };

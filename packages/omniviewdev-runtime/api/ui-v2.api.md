@@ -2324,13 +2324,6 @@ export interface ListConnectionsOptions {
 export function listSourceStateOf(state: DataState, retry?: () => void): BindingListState;
 
 // @public
-export interface LogBatch {
-    readonly dropped: number;
-    readonly held: number;
-    readonly lines: readonly LogLine[];
-}
-
-// @public
 export interface LogFacet {
     // (undocumented)
     readonly key: string;
@@ -2358,10 +2351,11 @@ export interface LogFacetValuePage {
 export interface LogLine {
     readonly atUs?: number | undefined;
     readonly level: LogLineLevel | undefined;
+    readonly marker?: boolean | undefined;
     readonly origin: LogLineOrigin;
-    readonly replay: boolean;
     readonly seq: number;
     readonly source: string;
+    readonly spans?: string | undefined;
     readonly text: string;
     readonly timestamp: string;
 }
@@ -2383,20 +2377,24 @@ export interface LogSelectionResult {
 // @public
 export interface LogSession {
     readonly close: () => Promise<void>;
-    readonly continuation: () => LogSessionContinuation;
     readonly getSnapshot: () => LogSessionSnapshot;
+    readonly handover: () => LogSessionHandover;
     readonly id: string;
     readonly pause: () => void;
     readonly read: (maxLines: number) => LogSessionBatch;
     readonly resume: () => void;
+    readonly show: (looked: boolean) => void;
     readonly sources: LogSessionCatalog;
     readonly stats: () => LogStreamStats;
     readonly subscribe: (listener: () => void) => () => void;
 }
 
 // @public
-export interface LogSessionBatch extends LogBatch {
-    readonly droppedBySource?: Readonly<Record<string, number>> | undefined;
+export interface LogSessionBatch {
+    readonly dropped: number;
+    readonly fresh?: boolean | undefined;
+    readonly held: number;
+    readonly lines: readonly LogLine[];
 }
 
 // @public
@@ -2415,12 +2413,6 @@ export interface LogSessionCause {
 }
 
 // @public
-export interface LogSessionContinuation {
-    readonly missing: boolean;
-    readonly request: SignalLogRequest;
-}
-
-// @public
 export interface LogSessionDimension {
     // (undocumented)
     readonly key: string;
@@ -2428,9 +2420,14 @@ export interface LogSessionDimension {
 }
 
 // @public
+export interface LogSessionHandover {
+    readonly request: SignalLogRequest;
+    readonly session: string;
+}
+
+// @public
 export interface LogSessionOpenOptions {
-    readonly maxBufferedChars?: number | undefined;
-    readonly maxBufferedLines?: number | undefined;
+    readonly resume?: string | undefined;
 }
 
 // @public
@@ -2450,6 +2447,10 @@ export interface LogSessionSnapshot {
     readonly cause: LogSessionCause | undefined;
     readonly dimensions: readonly LogSessionDimension[] | undefined;
     readonly id: string;
+    readonly opening?: {
+        readonly ready: number;
+        readonly of: number;
+    } | undefined;
     readonly options: LogSessionSupportedOptions;
     readonly paused: boolean;
     readonly retrying?: LogSessionRetrying | undefined;
@@ -3638,7 +3639,6 @@ export interface SignalLogRequest {
     readonly connection: string;
     readonly follow?: boolean | undefined;
     readonly limit?: number | undefined;
-    readonly opening?: string | undefined;
     readonly plugin: string;
     readonly previous?: boolean | undefined;
     readonly selection?: LogSourceSelection | undefined;

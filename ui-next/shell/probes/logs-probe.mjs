@@ -61,7 +61,7 @@
 //
 // Sections added for LOGS-MS (the sources of a Logs session, in logs-sources.mjs, which has its own header and the table of its controls): `sources-strip` (the strip is a chip for each source while they fit and one summary button when they do not),
 // `sources-picker` (search, a dimension, pages on scroll, select all matching, Apply and the words of the footer), `source-states` (a state is never colour alone), `sources-filter` (turning a source off hides its lines, and every source off is a
-// list that says so), `ordering` (the lines of several sources come out in the order of their times) and `card` (the session's hover card says how many of its sources stream), on the fixture plugin's `many` (340 sources) and `few` (six).
+// list that says so), and `card` (the session's hover card says how many of its sources stream), on the fixture plugin's `many` (340 sources) and `few` (six).
 // PART=tool|set runs the sections of one of the two probes this file is, as the units of CI do (no unit may pass half a shard): the unit of this script is PART=tool and logs-sources-probe.mjs is PART=set. Every section is in one part and only one,
 // and the probe refuses to start when it is not. With no PART every section runs; SECTIONS (below) must name sections of the part.
 // SECTIONS=kept,memory runs only those sections (a draft run); a name that is no section, or a section that ran in no engine (`memory` measures in Chromium only), fails the run.
@@ -235,7 +235,6 @@ const report = {
   'sources-picker': {},
   'source-states': {},
   'sources-filter': {},
-  ordering: {},
   card: {},
   'since-previous': {},
   export: {},
@@ -3338,7 +3337,6 @@ console.log(
       'sources-picker': report['sources-picker'],
       'source-states': report['source-states'],
       'sources-filter': report['sources-filter'],
-      ordering: report.ordering,
       card: report.card,
       'since-previous': report['since-previous'],
       export: report.export,

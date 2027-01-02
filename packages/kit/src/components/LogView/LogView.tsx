@@ -15,7 +15,6 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import type { SearchOptions } from '../../log/lineSearch';
 import { DEFAULT_MAX_LINES, LogViewModel } from '../../log/logViewModel';
 import { wrapCapNote } from '../../log/statText';
-import { structuredOf } from '../../log/structured';
 import type { LogFeed, LogTimestamps } from '../../log/types';
 import { emptyText, failureWords } from '../../log/words';
 import { Button } from '../Button';
@@ -27,7 +26,7 @@ import { SourceTagsContext } from '../SourceChips/tags';
 import { FindBar } from './FindBar';
 import { LevelFilter, levelItem, LevelMenu, levelWord } from './LevelFilter';
 import { LogList } from './LogList';
-import { bindLogViewControls, bindWrittenChoice, type LogViewControls } from './LogViewControls';
+import { bindLogViewControls, type LogViewControls } from './LogViewControls';
 import { StatusStrip } from './StatusStrip';
 import { useThrottled } from './useThrottled';
 import styles from './LogView.module.css';
@@ -153,7 +152,7 @@ export type LogViewProps = {
   readonly excerpt?: number | undefined;
   /**
    * Everything the view says besides its lines stands in ONE row over them: `start`, the search, the level, `readOptions`, `sources` and `end`. The heads of the columns are read out and not drawn, there is no status strip, and the first line is whole
-   * while the list stands at its end. A pause, a list that is scrolled back and a note stand over the end of the last line, with the way back. The choice of JSON as it is written is the controls' (`LogViewState.asWritten`). Absent: the view with its three lines.
+   * while the list stands at its end. A pause, a list that is scrolled back and a note stand over the end of the last line, with the way back. Absent: the view with its three lines.
    */
   readonly oneRow?: LogViewOneRow | undefined;
 } & DataAttributes;
@@ -258,36 +257,7 @@ export function LogView({
     regex: false,
     caseSensitive: false,
   });
-  // Lines that are JSON are drawn as their message and fields. The choice to see them as written is offered once the list has drawn such a line, and stays offered: what scrolls by does not take the control away.
-  const [asWritten, setAsWritten] = useState(false);
-  const [json, setJson] = useState(false);
-  if (
-    !json &&
-    whole &&
-    snapshot.rows.some(({ entry }) => entry.kind === 'line' && structuredOf(entry) !== undefined)
-  ) {
-    setJson(true);
-  }
-
-  // A part of another page has no control to see the written lines with, and a list that wraps shows them whole: both draw them as written.
-  const formatted = whole && !wrap && !asWritten;
-  useLayoutEffect(() => {
-    model.setFormatted(formatted);
-  }, [model, formatted]);
-
   const single = oneRow !== undefined;
-  const writtenOffered = single && json && !wrap;
-  useLayoutEffect(() => {
-    if (controls !== undefined && writtenOffered) {
-      bindWrittenChoice(controls, { on: asWritten, set: setAsWritten });
-      return () => {
-        bindWrittenChoice(controls, undefined);
-      };
-    }
-
-    return undefined;
-  }, [controls, writtenOffered, asWritten]);
-
   const listRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -490,19 +460,6 @@ export function LogView({
               iconOnly={gives >= ROOMS.indexOf('tight') && snapshot.minRank === 0}
             />
           )}
-          {json && !wrap && !single ? (
-            <div className={styles.seg}>
-              <button
-                type="button"
-                aria-pressed={asWritten}
-                onClick={() => {
-                  setAsWritten(!asWritten);
-                }}
-              >
-                Raw JSON
-              </button>
-            </div>
-          ) : null}
           {set.length === 0 ? null : (
             <span className={styles.set} data-ov-part="log-set" data-ov-tip={set.join('\n')}>
               {set.map((word) => (
@@ -532,7 +489,6 @@ export function LogView({
           label={label}
           listRef={listRef}
           timestamps={timestamps}
-          formatted={formatted}
           timeColumn={whole || snapshot.timed}
           levelColumn={whole || snapshot.leveled}
           grows={!whole}

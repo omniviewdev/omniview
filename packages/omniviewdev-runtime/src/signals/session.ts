@@ -7,7 +7,7 @@
  *
  * The consumer is told that values are no longer to be shown before the host is called about it. A payload that cannot be read ends the session (cause `failed`), since a live frame says only what is new of the session's tables and what was lost
  * of them cannot be said again; it is not opened again by itself. An attempt that may have lost a payload (a number that stays missing, an acknowledgement that the host does not take, the events connection that came back) ends too: a watch is
- * then made again, and a live session says that it ended.
+ * then made again, and a live session of events says that it ended. A log is held by the host, so its next attempt reads on where the last one stopped (`resume`), and the consumer is told nothing of it.
  */
 
 import { Events } from '@wailsio/runtime';
@@ -15,6 +15,7 @@ import {
   Ack,
   Close,
   Open,
+  OpenLog,
   Watch,
 } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
 import type { SessionSource } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/models';
@@ -22,7 +23,14 @@ import { parseAppError } from '../errors/parseAppError';
 import type { AppError } from '../errors/types';
 import { onEventsReconnect } from '../eventsReconnect';
 import { decodeFrame, type SignalFrame, type SignalSource, type SignalSubject } from './frame';
-import { newSessionId, sweepSessions, topicOf } from './ids';
+import {
+  closeSession,
+  firstWaitMs,
+  longestWaitMs,
+  newSessionId,
+  sweepSessions,
+  topicOf,
+} from './ids';
 
 const endCauses = ['completed', 'failed', 'closed', 'denied', 'restarted', 'reconfigured'] as const;
 
@@ -65,7 +73,7 @@ export type SessionPayload =
       readonly frames: readonly SignalFrame[];
       readonly noData: readonly NoData[];
     }
-  /** `dropped` counts, by the number of its source or subject, the lines and events that the window lost. */
+  /** `dropped` counts, by the number of its subject, the events that the window lost. */
   | {
       readonly seq: number;
       readonly type: 'rows';
@@ -80,12 +88,27 @@ export type SessionPayload =
       readonly tables: SessionTables;
     };
 
+/** The next lines of a log and how it stands, as the host wrote them (`backend/pkg/signals/desktop/log_reader.go`): src/signals/logLines.ts reads them. Each may be left out. */
+export interface LogPayload {
+  readonly seq: number;
+  readonly type: 'log';
+  readonly state?: unknown;
+  readonly late?: unknown;
+  readonly lines?: unknown;
+}
+
 export interface SessionOptions {
-  readonly kind: 'watch' | 'live';
-  /** The members of the request of `Watch` or `Open`, without the session and the transport. Asked at each attempt, so that a range of time is that of the attempt. */
-  readonly request: () => Readonly<Record<string, unknown>>;
+  readonly kind: 'watch' | 'live' | 'log';
+  /** The members of the request of `Watch`, `Open` or `OpenLog`, without the session and the transport. Asked at each attempt, so that a range of time is that of the attempt. `from` is the session whose log the attempt reads on. */
+  readonly request: (from?: string) => Readonly<Record<string, unknown>>;
+  /** The session of a page before this one whose log the first attempt reads on. */
+  readonly resume?: string | undefined;
+  /** Whether the consumer of a log takes in more lines. While it does not, nothing is acknowledged, so the host keeps what comes: `Session.more` says when it does again. */
+  readonly hasRoom?: () => boolean;
   readonly transport?: 'inline' | 'fetch';
   readonly onPayload: (payload: SessionPayload) => void;
+  /** Takes the payloads of a log, which `onPayload` is not given. */
+  readonly onLog?: (payload: LogPayload) => void;
   readonly onState: (state: SessionState) => void;
   /** Runs `lost` once a missing number has been waited for long enough, unless the answered function is called first. */
   readonly gapClock?: (lost: () => void) => () => void;
@@ -100,6 +123,8 @@ export interface Session {
   readonly id: () => string;
   /** Settles when the host holds nothing of the last attempt, which `close` alone does not wait for. */
   readonly released: () => Promise<void>;
+  /** The consumer of a log has room again (`SessionOptions.hasRoom`). */
+  readonly more: () => void;
   /** Opens it again after it ended or failed, as soon as the last attempt is released. */
   readonly refresh: () => void;
   /**
@@ -109,8 +134,6 @@ export interface Session {
 }
 
 const ackEveryMs = 250;
-const firstWaitMs = 1000;
-const longestWaitMs = 30_000;
 const gapMs = 5000;
 // How often an acknowledgement of a live session is sent again before the session is given up.
 const ackRetries = 5;
@@ -133,8 +156,11 @@ interface Attempt {
   readonly id: string;
   /** Ends it without a word to the consumer. */
   readonly end: () => void;
+  readonly acknowledge: () => void;
+  /** The session that the host still holds of a log that is to be read on, once `released` has answered so. */
+  readonly left: () => string | undefined;
   readonly isOver: () => boolean;
-  /** Answers, when it is over and the host holds nothing of it, whether the watch is to be made again by itself. */
+  /** Answers, when it is over and the host holds nothing of it, whether it is to be made again by itself. */
   readonly released: Promise<boolean>;
 }
 
@@ -160,7 +186,7 @@ const rowsOf = (frame: unknown): number => {
   return typeof count === 'number' && count > 0 ? count : 0;
 };
 
-/** A payload of rows without its rows: the entries of its tables stay, and what left is counted by the source or the subject of each row, beside what the host had dropped. */
+/** A payload of rows without its rows: the entries of its tables stay, and what left is counted by the subject of each row, beside what the host had dropped. */
 function withoutRows(body: Body): Body {
   const dropped = new Map(
     Object.entries(
@@ -177,7 +203,7 @@ function withoutRows(body: Body): Body {
     const { f: fields } = frame as { readonly f?: unknown };
     const of = Array.isArray(fields)
       ? (fields as ReadonlyArray<{ readonly t?: unknown; readonly v?: unknown }>).find(
-          (field) => field?.t === 'source' || field?.t === 'subject',
+          (field) => field?.t === 'subject',
         )?.v
       : undefined;
     for (const n of Array.isArray(of) ? of : []) {
@@ -269,24 +295,6 @@ const after = (lost: () => void): (() => void) => {
   };
 };
 
-/** Closes a session until the host has taken it: any answer but success and NOT_FOUND leaves the session counted, and is tried again after a wait. A page that goes away leaves it to the sweep. */
-async function closeUntilGone(id: string): Promise<void> {
-  for (let waitMs = firstWaitMs; ; waitMs = Math.min(waitMs * 2, longestWaitMs)) {
-    try {
-      await Close(id);
-      return;
-    } catch (error) {
-      if (parseAppError(error).code === 'NOT_FOUND') {
-        return;
-      }
-    }
-
-    await new Promise((resolve) => {
-      setTimeout(resolve, waitMs);
-    });
-  }
-}
-
 /** The payload that a fetch session holds. The key goes in the header and nowhere else. */
 async function fetchPayload(
   id: string,
@@ -307,8 +315,18 @@ async function fetchPayload(
 }
 
 function startAttempt(
-  { kind, request, transport, onPayload, onState, gapClock = after }: SessionOptions,
+  {
+    kind,
+    request,
+    transport,
+    hasRoom = () => true,
+    onPayload,
+    onLog,
+    onState,
+    gapClock = after,
+  }: SessionOptions,
   retrying: boolean,
+  from: string | undefined,
   gotAnswer: () => void,
 ): Attempt {
   const id = newSessionId();
@@ -316,6 +334,8 @@ function startAttempt(
   let call: Promise<{ key: string } | null> | undefined;
   let settled = false;
   let answered = false;
+  // The session that the host holds of a log: the one that is read on until the call has answered, and then this one.
+  let left = from;
   // An executor, not `Promise.withResolvers`: that is ES2024, and this package compiles against ES2020.
   let giveKey: (key: string) => void = () => undefined;
   const key = new Promise<string>((resolve) => {
@@ -340,8 +360,16 @@ function startAttempt(
   let off: () => void = () => undefined;
   let offReconnect: () => void = () => undefined;
 
-  /** Tells the host that the session is over. A call that has not answered may still make it, so it is told again after the answer. NOT_FOUND says that there was none. */
+  /** Tells the host that the session is over, but for a log that the next attempt reads on. A call that has not answered may still make it, so it is told again after the answer. NOT_FOUND says that there was none. */
   const release = async (again: boolean): Promise<boolean> => {
+    if (again && kind === 'log') {
+      return again;
+    }
+
+    if (left !== undefined && left !== id) {
+      await closeSession(left);
+    }
+
     if (call !== undefined) {
       if (!settled) {
         // Whatever this one says, the host is told again once the call has answered.
@@ -353,7 +381,7 @@ function startAttempt(
         await first;
       }
 
-      await closeUntilGone(id);
+      await closeSession(id);
     }
 
     return again;
@@ -396,6 +424,11 @@ function startAttempt(
   }
 
   const lost = (): void => {
+    if (kind === 'log') {
+      end(undefined, true);
+      return;
+    }
+
     end({ status: 'ended', cause: kind === 'watch' ? 'restarted' : 'failed' }, kind === 'watch');
   };
 
@@ -403,7 +436,7 @@ function startAttempt(
     const error = parseAppError(cause);
     if (error.code === 'FORBIDDEN') {
       end({ status: 'ended', cause: 'denied', error });
-    } else if (retrying && !lastingRefusals.has(error.code ?? '')) {
+    } else if (kind !== 'log' && retrying && !lastingRefusals.has(error.code ?? '')) {
       end({ status: 'ended', cause: 'restarted', error }, true);
     } else {
       end({ status: 'failed', error });
@@ -411,7 +444,7 @@ function startAttempt(
   };
 
   const acknowledge = (): void => {
-    if (ackTimer !== undefined || taken === acknowledged) {
+    if (ackTimer !== undefined || taken === acknowledged || !hasRoom()) {
       return;
     }
 
@@ -447,8 +480,8 @@ function startAttempt(
         );
       },
     );
-    // An answer of a watch is one at a time and the next waits for this; the lines of a live session are acknowledged at most every 250 ms.
-    if (kind === 'live') {
+    // An answer of a watch is one at a time and the next waits for this; the rows of a live session and the lines of a log are acknowledged at most every 250 ms.
+    if (kind !== 'watch') {
       ackTimer = setTimeout(() => {
         ackTimer = undefined;
         acknowledge();
@@ -474,7 +507,7 @@ function startAttempt(
       : unreadable();
   };
 
-  const read = (body: Readonly<Record<string, unknown>>): SessionPayload => {
+  const read = (body: Readonly<Record<string, unknown>>): SessionPayload | LogPayload => {
     const tables = { subjects, sources };
     if (body.seq !== next) {
       return unreadable();
@@ -499,6 +532,10 @@ function startAttempt(
       return { seq: next, type: 'rows', frames: framesOf(body.frames), dropped, tables };
     }
 
+    if (body.type === 'log' && kind === 'log') {
+      return body as unknown as LogPayload;
+    }
+
     if (body.type !== 'event') {
       return unreadable();
     }
@@ -515,7 +552,7 @@ function startAttempt(
   };
 
   const apply = (given: unknown): void => {
-    let payload: SessionPayload;
+    let payload: SessionPayload | LogPayload;
     try {
       payload = read(record(given));
     } catch {
@@ -532,12 +569,16 @@ function startAttempt(
       return;
     }
 
-    if (payload.type === 'answer') {
+    if (payload.type === 'answer' || payload.type === 'log') {
       gotAnswer();
     }
 
     try {
-      onPayload(payload);
+      if (payload.type === 'log') {
+        onLog?.(payload);
+      } else {
+        onPayload(payload);
+      }
     } catch {
       console.error('A consumer of a signal session failed');
       fail();
@@ -582,7 +623,7 @@ function startAttempt(
         try {
           body = await body;
         } catch {
-          // The payload is gone: a watch is made again, and a live session cannot have what it held said again.
+          // The payload is gone: a watch is made again, a log is read on, and a live session cannot have what it held said again.
           lost();
           return;
         }
@@ -656,7 +697,7 @@ function startAttempt(
 
     try {
       const text = JSON.stringify({
-        ...request(),
+        ...request(from),
         session: id,
         ...(transport === 'fetch' ? { transport } : {}),
       });
@@ -665,9 +706,10 @@ function startAttempt(
         return;
       }
 
-      call = kind === 'watch' ? Watch(text) : Open(text);
+      call = (kind === 'watch' ? Watch : kind === 'log' ? OpenLog : Open)(text);
       const opened = await call;
       settled = true;
+      left = kind === 'log' ? id : undefined;
       if (!over.signal.aborted) {
         answered = true;
         giveKey(opened?.key ?? '');
@@ -693,7 +735,18 @@ function startAttempt(
   tell({ status: 'opening' });
   void run();
 
-  return { id, end: () => end(), isOver: () => over.signal.aborted, released };
+  return {
+    id,
+    end: () => end(),
+    acknowledge: () => {
+      if (!over.signal.aborted) {
+        acknowledge();
+      }
+    },
+    left: () => left,
+    isOver: () => over.signal.aborted,
+    released,
+  };
 }
 
 export function openSession(options: SessionOptions): Session {
@@ -707,6 +760,7 @@ export function openSession(options: SessionOptions): Session {
   let letGo: (() => void) | undefined;
   // Set where the attempt that runs was ended by a hold, and not by anything of its own.
   let cut = false;
+  let left = options.resume;
   // Set once a watch has had an answer: what is refused after that can be a plugin that is down.
   let answered = false;
 
@@ -735,7 +789,7 @@ export function openSession(options: SessionOptions): Session {
       }
 
       asked = false;
-      attempt = startAttempt(options, retrying, () => {
+      attempt = startAttempt(options, retrying, left, () => {
         waitMs = firstWaitMs;
         answered = true;
       });
@@ -748,6 +802,7 @@ export function openSession(options: SessionOptions): Session {
       }
 
       const again = await attempt.released;
+      left = again ? attempt.left() : undefined;
       if (cut) {
         // The next one is what the cut one was, and a retry where the watch had already had an answer.
         retrying ||= answered;
@@ -763,15 +818,21 @@ export function openSession(options: SessionOptions): Session {
         }
       }
     }
+
+    // Closed between two attempts of a log: no attempt is there to let go of it.
+    if (left !== undefined) {
+      await closeSession(left);
+    }
   };
 
-  void live();
+  const over = live();
 
   return {
     id: () => attempt?.id ?? '',
     released: async () => {
-      await attempt?.released;
+      await (closed ? over : attempt?.released);
     },
+    more: () => attempt?.acknowledge(),
     close: () => {
       closed = true;
       attempt?.end();

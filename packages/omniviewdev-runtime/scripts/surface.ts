@@ -904,6 +904,39 @@ export const approvedRemovals: readonly OwnerApprovedRemoval[] = [
       'The owner said on 1 January 2027: "I want all the old paths gone so it\'s all using the proper signals sdk". `openSignalLogs` is the one way to a log. The other names are types used only by openLogSession, and a member that nothing else sets.',
     revision: 71,
   },
+  {
+    surface: 'host/kit@0',
+    exports: [
+      'LogFeedBatch.droppedBySource',
+      'LogFeedLine.replay',
+      'LogSourceCounts.exact',
+      'LogViewControls.showAsWritten',
+      'LogViewState.asWritten',
+    ],
+    // The number of the pull request that lands it.
+    pr: 1,
+    reason:
+      'The owner said on 1 January 2027: "I want all the old paths gone so it\'s all using the proper signals sdk". The host orders and colors the lines of a log now, and each of these served the copy of that work in the view.',
+    revision: 89,
+  },
+  {
+    surface: 'host/ui-runtime@2',
+    exports: [
+      'LogBatch',
+      'LogSessionContinuation',
+      'LogLine.replay',
+      'LogSession.continuation',
+      'LogSessionBatch.droppedBySource',
+      'LogSessionOpenOptions.maxBufferedChars',
+      'LogSessionOpenOptions.maxBufferedLines',
+      'SignalLogRequest.opening',
+    ],
+    // The number of the pull request that lands it.
+    pr: 1,
+    reason:
+      'The owner said on 1 January 2027: "I want all the old paths gone so it\'s all using the proper signals sdk". The host holds the lines of a log now, and each of these served the copy of them in the window.',
+    revision: 72,
+  },
 ];
 
 /** An item's path: `export:Row` and `member:Row.label` are `Row` and `Row.label`. */

@@ -15,7 +15,6 @@ const line = (n: number, text: string): LineEntry => ({
   timestamp: '',
   text,
   level: undefined,
-  runs: undefined,
 });
 const gap = (n: number): GapEntry => ({ kind: 'gap', n, dropped: 5 });
 

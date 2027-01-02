@@ -236,7 +236,7 @@ describe('the body of a Logs session', () => {
 });
 
 describe('a log that was open when the window loaded again', () => {
-  it('says so in two words, and follows the log again in its tab when the person presses the one button', () => {
+  it('is drawn in its tab once its plugin is there, and says nothing before', () => {
     const store = createPanelStore();
     store.registerTool(LOGS_TOOL);
     store.syncPlugins([{ id: 'acme', tools: [] }]);
@@ -246,23 +246,24 @@ describe('a log that was open when the window loaded again', () => {
       plugin: 'acme',
       title: 'orders-api/app',
       scope: 'north',
-      state: 'ended',
+      state: 'starting',
     });
-    const feed = fakeFeed({ state: 'streaming' });
-    const open = vi.fn(() => feed);
     const streams = createLogStreams(store, {
       keep: {
         read: () => ({
           a: {
             target: 'item/orders-api/app',
+            session: 'host-1',
             request: { plugin: 'acme', connection: 'c', signal: 'acme.logs' },
+            reads: { since: undefined, previous: false },
           },
         }),
         write: () => undefined,
-        open,
+        open: () => fakeFeed({ state: 'streaming' }),
+        spare: () => undefined,
+        close: async () => undefined,
       },
     });
-    streams.attach();
     render(
       <ThemeProvider>
         <BodyFrame>
@@ -270,10 +271,10 @@ describe('a log that was open when the window loaded again', () => {
         </BodyFrame>
       </ThemeProvider>,
     );
-    expect(screen.getByRole('status')).toHaveTextContent(/^Window reloadedFollow again$/);
-    expect(open).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Follow again' }));
-    expect(open).toHaveBeenCalledOnce();
+    expect(screen.queryByText('The earlier lines are gone')).not.toBeInTheDocument();
+    act(() => {
+      streams.attach();
+    });
     expect(
       screen.getByRole('grid', { name: 'Log lines, orders-api/app · north' }),
     ).toBeInTheDocument();

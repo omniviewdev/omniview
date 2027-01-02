@@ -32,7 +32,7 @@ import { SyntheticFeed } from '../../../../packages/kit/src/components/LogView/s
 //     or is not openable yet, whatever the slots say. The states and the counts follow every change, and a change of the selection, the limit or the catalog is a new revision;
 //   - the status lists the sources that are selected (the limit and 100 more), or every source while the catalog holds 50 or fewer, each with its state and the words behind it;
 //   - the calls of the catalog page it with keyset cursors over (label, id), match a text and filter by dimension and state as the SDK's `ListSources` does, count the values of each dimension with the first page and page through them all;
-//   - it writes lines from the sources that stream, with the clocks and the delays of several writers (so a line may arrive before an older one of another source), a replay for each source that starts, flagged as one, and a line of its own
+//   - it writes lines from the sources that stream, with the clocks and the delays of several writers (so a line may arrive before an older one of another source), a replay for each source that starts, and a line of its own
 //     (`origin: 'system'`) when a source that streamed fails, is removed or comes back after it was turned off.
 //
 // A check changes what it does through `SourcesControl` and the members of the feed that `logs.ts` hands to its hooks: it can make a selection reject, a source fail, a source be removed, every source stall, a page be late and a line be written
@@ -78,7 +78,6 @@ export type FixtureLine = {
   readonly at?: number | undefined;
   readonly text: string;
   readonly level?: LogFeedLevel | undefined;
-  readonly replay?: boolean | undefined;
 };
 
 /** What the page holds for every set it has opened: the calls it was asked, and what a check set that applies to the next call and to the sets opened later. */
@@ -420,10 +419,7 @@ export class SourcesFeed {
     const now = Date.now();
     this.base.push(
       lines.map((line) =>
-        this.make(line.source, now + (line.at ?? 0), line.text, {
-          level: line.level,
-          replay: line.replay,
-        }),
+        this.make(line.source, now + (line.at ?? 0), line.text, { level: line.level }),
       ),
     );
   }
@@ -566,7 +562,7 @@ export class SourcesFeed {
     return this.replayOf(entry, now);
   }
 
-  /** The lines a source held when it was opened: older than any it writes after, flagged as a replay. */
+  /** The lines a source held when it was opened: older than any it writes after. */
   private replayOf(entry: Entry, now: number): readonly LogFeedLine[] {
     return Array.from({ length: REPLAY_LINES }, (_, index) =>
       this.make(
@@ -576,7 +572,6 @@ export class SourcesFeed {
         {
           level:
             this.tag === undefined ? 'info' : (READ_LEVELS[index % READ_LEVELS.length] ?? 'info'),
-          replay: true,
         },
       ),
     );
@@ -630,7 +625,6 @@ export class SourcesFeed {
     text: string,
     extra: {
       readonly level?: LogFeedLevel | undefined;
-      readonly replay?: boolean | undefined;
       readonly origin?: 'system' | undefined;
     } = {},
   ): LogFeedLine {
@@ -638,7 +632,6 @@ export class SourcesFeed {
     return {
       ...made,
       timestamp: new Date(at).toISOString(),
-      ...(extra.replay === true ? { replay: true } : {}),
       ...(extra.origin === undefined ? {} : { origin: extra.origin }),
     };
   }

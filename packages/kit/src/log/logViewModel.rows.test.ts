@@ -1,7 +1,7 @@
 // What a control beside the view reads to write the log to a file (LOGS-MS 4.5, Export): the rows the list draws, fixed at the moment they are asked for and read a slice at a time. They are the rows Copy writes, in the same words: the
-// level filter and the sources the reader hides apply, a search does not narrow them, a marker row and the row of dropped lines are rows, and a line the ordering stage still holds goes in first. They stay as they were when asked for
+// level filter and the sources the reader hides apply, a search does not narrow them, a marker row and the row of dropped lines are rows. They stay as they were when asked for
 // while the log goes on, is cleared or is filtered, so that a file that is written over many turns of the event loop is one log and not a mixture of several. A writer lets go of the rows it has written (`release`), so that a slow export holds
-// neither the lines the view evicted since nor the view itself. These tests drive the model with a feed and a clock they own, as logViewModel.order.test.ts does.
+// neither the lines the view evicted since nor the view itself. These tests drive the model with a feed and a clock they own.
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { setImmediate as nextTurn } from 'node:timers/promises';
@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
 import { LEVEL_RANK } from './level';
 import { LogViewModel, type LogViewRows } from './logViewModel';
-import { HOLD_MS } from './orderStage';
 import type { LogFeedLine, LogFeedSource } from './types';
 
 // What the engine holds is read through a WeakRef, after a full collection that the test asks for: node's `gc`, which a flag makes global, is taken from a context of its own so that no flag has to be given to the run.
@@ -116,7 +115,7 @@ function logged(maxLines = 100_000) {
     line('b', 200, 'b one', { level: 'warn' }),
     line('a', 300, 'a two', { level: 'error' }),
   ]);
-  world.clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+  world.clock.advance(2 * FRAME_MS);
   return world;
 }
 
@@ -214,19 +213,19 @@ describe('the rows of a log, for a file', () => {
   it('say the text of a line without its escapes, and no level for a line that has none', () => {
     const { clock, feed, model } = setup();
     feed.push([line('a', 100, '\u001b[31mboom\u001b[0m and then quiet')]);
-    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    clock.advance(2 * FRAME_MS);
     const [row] = rowsOf(model).read(0, 1);
     expect(row?.text).toBe('boom and then quiet');
     const plain = setup();
     plain.feed.push([line('a', 100, 'nothing to say')]);
-    plain.clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    plain.clock.advance(2 * FRAME_MS);
     expect(rowsOf(plain.model).read(0, 1)[0]?.level).toBeUndefined();
   });
 
   it('name no source for a line that names none: the id and the full name are empty, and so are the values', () => {
     const { clock, feed, model } = setup([]);
     feed.push([line('', 100, 'no source')]);
-    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    clock.advance(2 * FRAME_MS);
     expect(rowsOf(model).read(0, 1)[0]).toMatchObject({
       source: '',
       label: '',
@@ -238,7 +237,7 @@ describe('the rows of a log, for a file', () => {
   it('say a source that the listing does not know by its id, with no values', () => {
     const { clock, feed, model } = setup([]);
     feed.push([line('lone/app', 100, 'hello')]);
-    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    clock.advance(2 * FRAME_MS);
     expect(rowsOf(model).read(0, 1)[0]).toMatchObject({
       source: 'lone/app',
       label: 'lone/app',
@@ -288,7 +287,7 @@ describe('the rows once they were asked for', () => {
     const before = rows.text(0, rows.length, 'utc');
     const lines = rows.read(0, rows.length);
     feed.push([line('b', 400, 'b two', { level: 'error' })]);
-    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    clock.advance(2 * FRAME_MS);
     model.setMinRank(LEVEL_RANK.error);
     clock.advance(FRAME_MS);
     model.clear();
@@ -302,7 +301,7 @@ describe('the rows once they were asked for', () => {
     const { clock, feed, model } = logged(3);
     const rows = rowsOf(model);
     feed.push([line('a', 400, 'a three'), line('b', 500, 'b three')]);
-    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    clock.advance(2 * FRAME_MS);
     expect(shown(model).filter((text) => !text.startsWith('['))).toEqual([
       'a two',
       'a three',
@@ -358,7 +357,7 @@ describe('what the rows hold', () => {
     const rows = rowsOf(model);
     const entries = [0, 1, 2].map((index) => new WeakRef(model.entryAt(index)));
     feed.push([line('a', 400, 'a three'), line('b', 500, 'b three')]);
-    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    clock.advance(2 * FRAME_MS);
     // The first two lines are out of the view now: only the rows have them.
     expect(shown(model).filter((text) => !text.startsWith('['))).toEqual([
       'a two',
@@ -389,19 +388,8 @@ describe('what the rows hold', () => {
     const made = (() => {
       const world = setup([{ id: 'a' }, { id: 'b' }]);
       world.feed.push([line('a', 1000, 'a before'), line('b', 1010, 'b before')]);
-      world.clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
-      world.feed.setSources([
-        { id: 'a' },
-        { id: 'b' },
-        { id: 'c', state: 'connecting', replay: 'replaying' },
-      ]);
-      world.feed.push([line('c', 100, 'c r1', { replay: true })]);
-      world.clock.advance(FRAME_MS);
-      world.feed.setSources([
-        { id: 'a' },
-        { id: 'b' },
-        { id: 'c', state: 'streaming', replay: 'live' },
-      ]);
+      world.clock.advance(2 * FRAME_MS);
+      world.feed.push([line('c', 0, 'c joined', { marker: true }), line('c', 100, 'c r1')]);
       world.clock.advance(FRAME_MS);
       const rows = rowsOf(world.model);
       world.model.detach();
@@ -410,57 +398,23 @@ describe('what the rows hold', () => {
     await collected();
     expect(made.model.deref() !== undefined).toBe(false);
     expect(made.rows.read(0, made.rows.length).map((row) => [row.source, row.text])).toContainEqual(
-      ['c', 'c joined: its latest 1 line follows'],
+      ['c', 'c joined'],
     );
   });
 });
 
-describe('the lines the ordering stage holds', () => {
-  it('go in first, in the order of their clocks, and are in the list at once: the file has every line the view has read', () => {
-    const { clock, feed, model } = setup();
-    feed.push([line('a', 300, 'a late clock'), line('b', 100, 'b early clock')]);
-    clock.advance(FRAME_MS);
-    expect(shown(model)).toEqual([]);
-    expect(model.copyLines()).toBeUndefined();
-    const rows = rowsOf(model);
-    expect(rows.read(0, rows.length).map((row) => row.text)).toEqual([
-      'b early clock',
-      'a late clock',
-    ]);
-    expect(shown(model)).toEqual(['b early clock', 'a late clock']);
-  });
-
-  it('are not held for a log of one source, which holds nothing: the rows are what it shows', () => {
-    const { clock, feed, model } = setup([{ id: 'a' }]);
-    feed.push([line('a', 200, 'second written first'), line('a', 100, 'first written second')]);
-    clock.advance(FRAME_MS);
-    expect(
-      rowsOf(model)
-        .read(0, 2)
-        .map((row) => row.text),
-    ).toEqual(['second written first', 'first written second']);
-  });
-});
-
 describe('what the log engine says', () => {
-  /** The log has begun (`a` and `b` have shown a line each) and a third source joins with its replay. */
+  /** The log has begun (`a` and `b` have shown a line each) and a third source joins with what it held. */
   function joined() {
     const world = setup([{ id: 'a' }, { id: 'b' }]);
     world.feed.push([line('a', 1000, 'a before'), line('b', 1010, 'b before')]);
-    world.clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
-    const listing = (replay: LogFeedSource['replay']): readonly LogFeedSource[] => [
-      { id: 'a' },
-      { id: 'b' },
-      { id: 'c', state: 'connecting', replay },
-    ];
-    world.feed.setSources(listing('replaying'));
+    world.clock.advance(2 * FRAME_MS);
     world.feed.push([
       line('c', 900, 'c started', { origin: 'system' }),
-      line('c', 100, 'c r1', { replay: true }),
-      line('c', 200, 'c r2', { replay: true }),
+      line('c', 0, 'c joined: its latest 2 lines follow', { origin: 'system', marker: true }),
+      line('c', 100, 'c r1'),
+      line('c', 200, 'c r2'),
     ]);
-    world.clock.advance(FRAME_MS);
-    world.feed.setSources(listing('live'));
     world.clock.advance(FRAME_MS);
     return world;
   }
@@ -500,7 +454,7 @@ describe('what the log engine says', () => {
     const { clock, feed, model } = logged();
     feed.drop(3);
     feed.push([line('a', 400, 'a after the gap')]);
-    clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
+    clock.advance(2 * FRAME_MS);
     const rows = rowsOf(model);
     const gap = rows.read(3, 4)[0];
     expect(gap).toEqual({

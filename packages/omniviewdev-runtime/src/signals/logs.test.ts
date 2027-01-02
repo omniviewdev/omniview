@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resetSweep } from './ids';
+import { resetSweep, spareSessions } from './ids';
 import { openSignalLogs } from './logs';
 import type { SignalLogRequest } from './logTypes';
 
@@ -20,6 +22,9 @@ const host = vi.hoisted(() => {
     asked: [] as Asked[],
     topics: new Map<string, (event: { data: string }) => void>(),
     closed: [] as string[],
+    acks: [] as string[],
+    shown: [] as string[],
+    listed: [] as string[],
     catalog: { signals: [] as unknown[], failures: [] as unknown[] },
     answers: {} as Record<string, unknown>,
     /** Set, the calls of the catalog, `Catalog` among them, answer when the test says. */
@@ -58,7 +63,7 @@ vi.mock('@wailsio/runtime', async (original) => ({
   },
 }));
 vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service', () => ({
-  Open: (request: string) => {
+  OpenLog: (request: string) => {
     let resolve!: () => void;
     let reject!: (error: unknown) => void;
     const promise = new Promise<{ key: string }>((yes, no) => {
@@ -70,12 +75,16 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
     host.opens.push({ request: JSON.parse(request) as Record<string, unknown>, resolve, reject });
     return Object.assign(promise, { cancel: () => undefined });
   },
-  Watch: () => Promise.reject(new Error('a log is never watched')),
-  Ack: async () => undefined,
+  Ack: async (id: string, seq: number) => {
+    host.acks.push(`${id} ${String(seq)}`);
+  },
+  SetShown: async (id: string, shown: boolean) => {
+    host.shown.push(`${id} ${String(shown)}`);
+  },
   Close: async (id: string) => {
     host.closed.push(id);
   },
-  ListSessions: async () => [],
+  ListSessions: async () => host.listed.map((session) => ({ session })),
   Catalog: (request: string) => {
     host.asked.push({
       call: 'catalog',
@@ -106,76 +115,69 @@ const request: SignalLogRequest = {
   },
 };
 
-/** A frame of lines, each of a source number, as the host writes one, with the entries of the sources new to the session. */
-function frame(
-  lines: ReadonlyArray<{
-    n: number;
-    text: string;
-    at?: number;
-    severity?: number;
-    replay?: boolean;
-  }>,
-  entries: ReadonlyArray<{
-    n: number;
-    id: string;
-    labels?: ReadonlyArray<readonly [string, string]>;
-  }> = [],
-) {
+interface Sent {
+  n: number;
+  text: string;
+  at?: number;
+  /** The digit of its level. */
+  level?: number;
+  /** The digit of its flags. */
+  flags?: string;
+  spans?: string;
+}
+
+/** The columns of lines as the host writes them, of which the first has the number. */
+function columns(first: number, lines: readonly Sent[]) {
   let before = 0;
   return {
-    k: 'logs',
-    v: [1, 0],
-    r: lines.length,
-    f: [
-      {
-        n: 'time',
-        t: 'time',
-        d: lines.map(({ at }) => {
-          if (at === undefined) {
-            return null;
-          }
+    first,
+    levels: lines.map(({ level = 0 }) => String(level)).join(''),
+    flags: lines.map(({ flags = 'A' }) => flags).join(''),
+    sources: lines.map(({ n }) => n),
+    times: lines.map(({ at }) => {
+      if (at === undefined) {
+        return null;
+      }
 
-          const delta = at - before;
-          before = at;
-          return delta;
-        }),
-      },
-      { n: 'body', t: 'string', v: lines.map(({ text }) => text) },
-      { n: 'severity', t: 'enum', v: lines.map(({ severity }) => severity ?? null) },
-      { n: 'source', t: 'source', v: lines.map(({ n }) => n) },
-      { n: 'origin', t: 'enum', v: lines.map(() => 1) },
-      { n: 'replay', t: 'bool', v: lines.map(({ replay }) => replay ?? false) },
-    ],
-    m: {
-      status: 'ok',
-      source: { pluginId: 'alpha', connectionId: 'a' },
-      sources: entries.map((entry) => ({ ...entry, subject: 0 })),
-      seq: 1,
-    },
+      const step = at - before;
+      before = at;
+      return step;
+    }),
+    texts: lines.map(({ text }) => text),
+    spans: lines.map(({ spans = '' }) => spans),
   };
 }
 
-/** A session with its topic, which sends payloads numbered as the host numbers them. */
-async function open(over: Partial<SignalLogRequest> = {}, options = {}) {
-  const session = openSignalLogs({ ...request, ...over }, options);
-  await settle();
-  const opened = host.opens[host.opens.length - 1]!;
+/** What the host says and a log sends for a session that is open now, its payloads numbered as the host numbers them. */
+function carrier(at = host.opens.length - 1) {
+  const opened = host.opens[at]!;
   const id = opened.request.session as string;
   let seq = 0;
+  let first = 1;
   const send = async (body: Record<string, unknown>) => {
     seq += 1;
-    host.topics.get(`signals/${id}`)?.({ data: JSON.stringify({ seq, ...body }) });
+    host.topics.get(`signals/${id}`)?.({ data: JSON.stringify({ seq, type: 'log', ...body }) });
     await settle();
   };
-  const rows = async (frames: unknown[], dropped?: Record<string, number>) =>
-    send({ type: 'rows', frames, ...(dropped === undefined ? {} : { dropped }) });
-  const event = async (said: Record<string, unknown>) => send({ type: 'event', event: said });
+  const state = async (over: Record<string, unknown> = {}) =>
+    send({ state: { status: 'streaming', cause: '', opening: null, ...over } });
+  const lines = async (sent: readonly Sent[], over: Record<string, unknown> = {}, from = first) => {
+    first = from + sent.length;
+    await send({ lines: columns(from, sent), ...over });
+  };
   const answer = async () => {
     opened.resolve();
     await settle();
   };
+  const denied = async () => send({ type: 'event', event: { kind: 'ended', cause: 'denied' } });
+  return { opened, id, state, lines, answer, denied };
+}
 
-  return { session, opened, id, send, rows, event, answer };
+/** A session with its topic. */
+async function open(over: Partial<SignalLogRequest> = {}, options = {}) {
+  const session = openSignalLogs({ ...request, ...over }, options);
+  await settle();
+  return { session, ...carrier() };
 }
 
 const source = (id: string, over: Record<string, unknown> = {}) => ({
@@ -191,6 +193,9 @@ const source = (id: string, over: Record<string, unknown> = {}) => ({
   endedMessage: '',
   selected: true,
   pinned: false,
+  n: 1,
+  replay: 'live',
+  retired: false,
   ...over,
 });
 
@@ -200,6 +205,9 @@ beforeEach(() => {
   host.opens.length = 0;
   host.asked.length = 0;
   host.closed.length = 0;
+  host.acks.length = 0;
+  host.shown.length = 0;
+  host.listed.length = 0;
   host.topics.clear();
   host.answers = {};
   host.deferred = false;
@@ -251,163 +259,217 @@ describe('openSignalLogs', () => {
     });
   });
 
-  it('gives each line its number, source, time, level and words, as they were sent, also those sent before the call answered', async () => {
-    const { session, rows, answer } = await open();
-    await rows([
-      frame(
-        [
-          { n: 1, text: 'first', at: 1_000_000, severity: 4 },
-          { n: 1, text: 'second' },
-        ],
-        [{ n: 1, id: 'main' }],
+  it('reads what the host wrote: lines with their places to color, sources, a marker, the counts and the end', async () => {
+    const golden = JSON.parse(
+      readFileSync(
+        resolve(__dirname, '../../../../backend/pkg/signals/desktop/testdata/log_payloads.json'),
+        'utf8',
       ),
-    ]);
+    ) as Array<Record<string, unknown>>;
+    const { session, id, answer } = await open();
+    // What is sent before the call answers waits for it.
+    for (const payload of golden) {
+      host.topics.get(`signals/${id}`)?.({ data: JSON.stringify(payload) });
+    }
+
     expect(session.getSnapshot().state).toBe('starting');
     await answer();
 
-    expect(session.getSnapshot().state).toBe('streaming');
-    expect(session.read(10).lines).toEqual([
-      {
-        seq: 1,
-        source: 'main',
-        timestamp: '',
-        atUs: 1_000_000,
-        text: 'first',
-        level: 'warn',
-        origin: 'current',
-        replay: false,
-      },
-      {
-        seq: 2,
-        source: 'main',
-        timestamp: '',
-        text: 'second',
-        level: undefined,
-        origin: 'current',
-        replay: false,
-      },
-    ]);
-    expect(session.getSnapshot().sources.map(({ id }) => id)).toEqual(['main']);
+    expect(session.getSnapshot()).toMatchObject({
+      state: 'ended',
+      opening: undefined,
+      sources: [{ id: 'a', state: 'ended', replay: 'live' }],
+      summary: { total: 2, streaming: 1, revision: 1 },
+    });
+    const line = { source: 'a', timestamp: '', level: undefined, origin: 'current' };
+    expect(session.read(10)).toEqual({
+      dropped: 0,
+      held: 0,
+      lines: [
+        {
+          ...line,
+          seq: 1,
+          atUs: 1_767_225_600_123_456,
+          text: '{"level":"warn","msg":"one <line> \\"quoted\\" é"}',
+          level: 'warn',
+          spans: 'ABHAHBABHAGIABHAFBABHZBH',
+        },
+        {
+          ...line,
+          seq: 2,
+          atUs: 1_767_225_600_123_461,
+          text: 'ok took=12ms',
+          level: 'info',
+          spans: 'ACUBEBABHAED',
+        },
+        { ...line, seq: 3, text: 'no time', origin: 'previous' },
+        {
+          ...line,
+          seq: 4,
+          atUs: 1_767_225_600_123_465,
+          text: 'the container started again',
+          origin: 'system',
+        },
+        {
+          ...line,
+          seq: 5,
+          source: 'b',
+          text: 'b joined: its latest 1 line follows',
+          origin: 'system',
+          marker: true,
+        },
+        { ...line, seq: 6, source: 'b', atUs: 1_767_225_600_123_455, text: 'held before' },
+      ],
+    });
   });
 
-  it('counts what the host dropped for its source, and ends a batch where it was lost', async () => {
-    const { session, rows, answer } = await open();
+  it('ends a batch where lines are missing, and says with the next how many', async () => {
+    const { session, lines, answer } = await open();
     await answer();
-    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
-    await rows([frame([{ n: 1, text: 'b' }])], { 1: 5 });
+    await lines([{ n: 1, text: 'a' }], {}, 40);
+    await lines([{ n: 1, text: 'b' }], {}, 46);
 
     expect(session.read(10)).toMatchObject({ lines: [{ text: 'a' }], dropped: 0, held: 1 });
-    expect(session.read(10)).toMatchObject({
-      lines: [{ seq: 7, text: 'b' }],
-      dropped: 5,
-      droppedBySource: { main: 5 },
-    });
+    expect(session.read(10)).toMatchObject({ lines: [{ seq: 46, text: 'b' }], dropped: 5 });
     expect(session.stats()).toMatchObject({ received: 7, dropped: 5 });
   });
 
-  it('keeps no more characters than it may, and counts the oldest as dropped', async () => {
-    const { session, rows, answer } = await open({}, { maxBufferedChars: 6 });
-    await answer();
-    await rows([
-      frame(
-        [
-          { n: 1, text: 'aaaa' },
-          { n: 1, text: 'bbbb' },
-        ],
-        [{ n: 1, id: 'main' }],
-      ),
-    ]);
-
-    expect(session.read(10)).toMatchObject({
-      lines: [{ text: 'bbbb' }],
-      dropped: 1,
-      droppedBySource: { main: 1 },
-    });
-  });
-
-  it('lists a source that only its lines and the table of the session name with the labels of the table', async () => {
-    const { session, rows, answer } = await open();
-    await answer();
-    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main', labels: [['zone', 'a']] }])]);
-    await vi.advanceTimersByTimeAsync(50);
-
-    expect(session.getSnapshot().sources).toMatchObject([{ id: 'main', labels: { zone: 'a' } }]);
-  });
-
   it('takes a retired source from the list and keeps its lines, with their source', async () => {
-    const { session, rows, event, answer } = await open();
+    const { session, state, lines, answer } = await open();
     await answer();
-    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
-    await event({ kind: 'source', source: source('main') });
-    await event({ kind: 'retired', retired: { subjects: [], sources: [1] } });
+    await state({ sources: [source('main')] });
+    await lines([{ n: 1, text: 'a' }]);
+    await state({ sources: [source('main', { retired: true })] });
+    await lines([{ n: 1, text: 'b' }]);
     await vi.advanceTimersByTimeAsync(50);
 
     expect(session.getSnapshot().sources).toEqual([]);
-    expect(session.read(10).lines).toMatchObject([{ source: 'main', text: 'a' }]);
+    expect(session.read(10).lines).toMatchObject([{ source: 'main' }, { source: 'main' }]);
   });
 
-  it('lists what the source says of its sources, a line of one that is no longer selected still its own', async () => {
-    const { session, rows, event, answer } = await open();
+  it('lists what the host says of its sources, each the same object until something of it changes', async () => {
+    const { session, state, answer } = await open();
     await answer();
-    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
-    await event({
-      kind: 'source',
-      source: source('main', { state: 'available', selected: false }),
-    });
-    await rows([frame([{ n: 1, text: 'late' }])]);
+    await state({ sources: [source('main'), source('other', { n: 2, replay: 'replaying' })] });
+    await vi.advanceTimersByTimeAsync(50);
+    const [main] = session.getSnapshot().sources;
+    await state({ sources: [source('other', { n: 2, state: 'ended' })] });
     await vi.advanceTimersByTimeAsync(50);
 
+    expect(session.getSnapshot().sources[0]).toBe(main);
     expect(session.getSnapshot().sources).toEqual([
       {
         id: 'main',
         label: 'the main',
         labels: { zone: 'a' },
-        state: 'available',
+        state: 'streaming',
         message: undefined,
         code: undefined,
         waitingReason: undefined,
-        replay: 'unknown',
-        selected: false,
+        replay: 'live',
+        selected: true,
         pinned: false,
       },
+      expect.objectContaining({ id: 'other', state: 'ended', replay: 'live' }),
     ]);
-    expect(session.read(10).lines.map(({ source: from }) => from)).toEqual(['main', 'main']);
   });
 
-  it('counts for a rate only the lines of a source whose replay is over', async () => {
-    const { session, rows, event, answer } = await open();
+  it('knows what the sources of lines are called before it says that there are lines', async () => {
+    const { session, state, lines, answer } = await open();
     await answer();
-    await rows([frame([{ n: 1, text: 'old', replay: true }], [{ n: 1, id: 'main' }])]);
+    await state();
+    const heard: string[] = [];
+    session.subscribe(() => {
+      heard.push(
+        session
+          .getSnapshot()
+          .sources.map(({ label }) => label)
+          .join(),
+      );
+    });
+    await lines([{ n: 1, text: 'a' }], {
+      state: { status: 'streaming', cause: '', opening: null, sources: [source('main')] },
+    });
+
+    expect(heard[0]).toBe('the main');
+  });
+
+  it('counts for a rate only the lines that come now, of a source whose replay is over', async () => {
+    const { session, state, lines, answer } = await open();
+    await answer();
+    await state({ sources: [source('main', { replay: 'replaying' })] });
+    await lines([{ n: 1, text: 'held', flags: 'I' }]);
     expect(session.stats().live).toBeUndefined();
-    await event({ kind: 'caughtUp', sourceId: 'main' });
-    await rows([frame([{ n: 1, text: 'new' }])]);
+    await state({ sources: [source('main')] });
+    await lines([{ n: 1, text: 'while nobody looked' }], { late: true });
+    await lines([
+      { n: 1, text: 'held too', flags: 'I' },
+      { n: 1, text: 'now' },
+    ]);
 
     expect(session.stats().live).toBe(1);
   });
 
-  it('keeps the counts of the highest revision, with the sources the catalog leaves out only where the source says them', async () => {
-    const { session, event, answer } = await open();
+  it('says how many of the sources that the first lines wait for are ready', async () => {
+    const { session, state, answer } = await open();
     await answer();
-    const summary = {
-      streaming: 1,
-      failureClass: '',
-      limit: 20,
-      ceiling: 100,
-      revision: 7,
-      catalogStopped: false,
-    };
-    await event({ kind: 'summary', summary: { ...summary, total: 3, dropped: 2 } });
-    await event({ kind: 'summary', summary: { ...summary, total: 9, revision: 6 } });
+    await state({ opening: { ready: 12, of: 20 } });
     await vi.advanceTimersByTimeAsync(50);
-    expect(session.getSnapshot().summary).toMatchObject({ total: 3, unlisted: 2, revision: 7 });
+    expect(session.getSnapshot().opening).toEqual({ ready: 12, of: 20 });
+    await state();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(session.getSnapshot().opening).toBeUndefined();
+  });
 
-    await event({ kind: 'summary', summary: { ...summary, revision: 8 } });
-    await vi.advanceTimersByTimeAsync(50);
-    expect(session.getSnapshot().summary).toMatchObject({
-      total: undefined,
-      unlisted: undefined,
-      revision: 8,
+  it('has the host wait while many lines are unread, and go on once they are read', async () => {
+    const { session, id, lines, answer } = await open();
+    await answer();
+    await lines(Array.from({ length: 10_000 }, () => ({ n: 1, text: 'x' })));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(host.acks).toEqual([]);
+
+    session.read(1);
+    await settle();
+    expect(host.acks).toEqual([`${id} 1`]);
+  });
+
+  it('begins anew when the host says that it is another log from here on', async () => {
+    const { session, state, lines, answer } = await open();
+    await answer();
+    await state({ sources: [source('main')], summary: { streaming: 1, revision: 9 } });
+    await lines([{ n: 1, text: 'of the log before' }], {}, 50);
+    await state({
+      fresh: true,
+      sources: [source('other')],
+      summary: { streaming: 2, revision: 1 },
     });
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(session.read(10)).toEqual({ lines: [], dropped: 0, held: 0, fresh: true });
+    expect(session.getSnapshot()).toMatchObject({
+      sources: [{ id: 'other' }],
+      summary: { streaming: 2, revision: 1 },
+    });
+    await lines([{ n: 1, text: 'a' }], {}, 3);
+    expect(session.read(10)).toEqual({
+      lines: [expect.objectContaining({ source: 'other', seq: 3 })],
+      dropped: 0,
+      held: 0,
+    });
+  });
+
+  it('tells the host in turn whether a view looks, and again when the session is opened after it', async () => {
+    const { session, id, answer } = await open();
+    session.show(true);
+    session.show(false);
+    await answer();
+    session.show(true);
+    session.show(false);
+    session.show(true);
+    await settle();
+
+    expect(host.shown.at(-1)).toBe(`${id} true`);
+    expect(host.shown).toContain(`${id} false`);
   });
 
   it.each([
@@ -421,23 +483,27 @@ describe('openSignalLogs', () => {
     ],
     ['reconfigured', 'failed', 'The log session ended because a connection changed.'],
   ])('says of an end %s that the session %s, and opens no other', async (cause, state, message) => {
-    const { session, rows, event, answer } = await open();
+    const { session, id, state: say, lines, answer } = await open();
     await answer();
-    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
-    await event({ kind: 'ended', cause });
+    await lines([{ n: 1, text: 'a' }]);
+    await say({ status: 'ended', cause });
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(session.getSnapshot()).toMatchObject({ state });
     expect(session.getSnapshot().cause?.message).toBe(message);
     expect(session.read(10).lines).toHaveLength(1);
     expect(host.opens).toHaveLength(1);
+    expect(host.closed, 'its lines stay with the host until the session is closed').toEqual([]);
+    await session.close();
+    expect(host.closed).toEqual([id]);
   });
 
   it('drops what it holds when the log may no longer be read', async () => {
-    const { session, rows, event, answer } = await open();
+    const { session, state, lines, denied, answer } = await open();
     await answer();
-    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
-    await event({ kind: 'ended', cause: 'denied' });
+    await state({ sources: [source('main')] });
+    await lines([{ n: 1, text: 'a' }]);
+    await denied();
 
     expect(session.getSnapshot()).toMatchObject({
       state: 'failed',
@@ -538,13 +604,13 @@ describe('openSignalLogs', () => {
     async (how) => {
       host.deferred = true;
       const visual = vi.fn(() => undefined);
-      const { session, event, answer } = await open({ sourceVisual: visual });
+      const { session, denied, answer } = await open({ sourceVisual: visual });
       await answer();
       const page = session.sources.list({}, undefined);
       const refused = expect(page).rejects.toThrow('The log session is closed.');
       await settle();
       if (how === 'denied') {
-        await event({ kind: 'ended', cause: 'denied' });
+        await denied();
       } else {
         await session.close();
       }
@@ -574,21 +640,6 @@ describe('openSignalLogs', () => {
     },
   );
 
-  it('keeps the newest lines that came before the answer, though one payload holds more than the bound', async () => {
-    const { session, rows, answer } = await open();
-    await rows([frame([{ n: 1, text: 'old' }], [{ n: 1, id: 'main' }])]);
-    // Two frames: a frame holds 10,000 rows at most.
-    const half = frame(
-      Array.from({ length: 6000 }, (_, at) => ({ n: 1, text: `line ${String(at)}` })),
-    );
-    await rows([half, half]);
-    await answer();
-
-    expect(session.stats().received).toBe(12_001);
-    expect(session.stats().held).toBeGreaterThan(0);
-    expect(session.read(1).held).toBeGreaterThan(0);
-  });
-
   it("says why the host refused to open it, in the host's words", async () => {
     const { session, opened } = await open();
     opened.reject(
@@ -612,13 +663,13 @@ describe('openSignalLogs', () => {
   });
 
   it('says for good that what it gave may no longer be shown, when access ends', async () => {
-    const { session, rows, event, answer } = await open();
+    const { session, lines, denied, answer } = await open();
     await answer();
-    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
+    await lines([{ n: 1, text: 'a' }]);
     expect(session.getSnapshot().revoked).toBeUndefined();
     const listener = vi.fn(() => session.getSnapshot().revoked);
     session.subscribe(listener);
-    await event({ kind: 'ended', cause: 'denied' });
+    await denied();
 
     expect(listener).toHaveReturnedWith(true);
     await session.close();
@@ -627,7 +678,7 @@ describe('openSignalLogs', () => {
 
   it('sends one change of the selection at a time, so that the last one asked for stands, and counts no older summary', async () => {
     host.deferred = true;
-    const { session, event, answer } = await open();
+    const { session, state, answer } = await open();
     await answer();
     const first = session.sources.select({ rules: [], include: ['a'], exclude: [] });
     const second = session.sources.select({ rules: [], include: ['b'], exclude: [] });
@@ -644,8 +695,7 @@ describe('openSignalLogs', () => {
     await expect(first).resolves.toEqual({ revision: 8, limit: 20 });
     await expect(second).resolves.toEqual({ revision: 9, limit: 20 });
 
-    await event({
-      kind: 'summary',
+    await state({
       summary: {
         streaming: 1,
         failureClass: '',
@@ -659,54 +709,11 @@ describe('openSignalLogs', () => {
     expect(session.getSnapshot().summary).toBeUndefined();
   });
 
-  it('holds at most 10,000 lines of what is sent before the call answers, and counts the rest for their sources', async () => {
-    const { session, rows, answer } = await open();
-    const lines = (n: number, count: number, from: number) =>
-      Array.from({ length: count }, (_, at) => ({ n, text: `${String(n)}:${String(from + at)}` }));
-    await rows([frame(lines(1, 5050, 0), [{ n: 1, id: 'one' }])]);
-    await rows([frame(lines(2, 5050, 0), [{ n: 2, id: 'two' }])]);
-    await answer();
-
-    const batch = session.read(20_000);
-    expect(batch.lines).toHaveLength(5050);
-    expect(batch.lines[0]).toMatchObject({ source: 'two' });
-    expect(batch).toMatchObject({ dropped: 5050, droppedBySource: { one: 5050 } });
-  });
-
-  it('forgets that a retired source had caught up, though it was never listed', async () => {
-    const { session, rows, event, answer } = await open();
-    await answer();
-    await rows([frame([], [{ n: 1, id: 'main' }])]);
-    await event({ kind: 'caughtUp', sourceId: 'main' });
-    await event({ kind: 'retired', retired: { subjects: [], sources: [1] } });
-    await event({ kind: 'source', source: source('main') });
-    await vi.advanceTimersByTimeAsync(50);
-
-    expect(session.getSnapshot().sources).toMatchObject([{ id: 'main', replay: 'replaying' }]);
-  });
-
-  it('lists an opening source as replaying until it says it has caught up, and as unknown when its first line is no replay', async () => {
-    const { session, rows, event, answer } = await open();
-    await answer();
-    await event({ kind: 'source', source: source('late', { state: 'connecting' }) });
-    await event({ kind: 'source', source: source('plain') });
-    await event({ kind: 'source', source: source('asleep', { state: 'waiting' }) });
-    await vi.advanceTimersByTimeAsync(50);
-    const replays = () => session.getSnapshot().sources.map(({ id, replay }) => `${id} ${replay}`);
-    expect(replays()).toEqual(['late replaying', 'plain replaying', 'asleep unknown']);
-
-    await rows([frame([{ n: 1, text: 'new' }], [{ n: 1, id: 'plain' }])]);
-    await event({ kind: 'source', source: source('asleep', { state: 'connecting' }) });
-    await event({ kind: 'caughtUp', sourceId: 'late' });
-    await vi.advanceTimersByTimeAsync(50);
-    expect(replays()).toEqual(['late live', 'plain unknown', 'asleep replaying']);
-  });
-
   it('holds what it is sent while paused, and gives it when it resumes', async () => {
-    const { session, rows, answer } = await open();
+    const { session, lines, answer } = await open();
     await answer();
     session.pause();
-    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
+    await lines([{ n: 1, text: 'a' }]);
 
     expect(session.read(10)).toMatchObject({ lines: [], held: 1 });
     expect(session.getSnapshot()).toMatchObject({ state: 'paused' });
@@ -743,9 +750,9 @@ describe('openSignalLogs', () => {
   });
 
   it('closes its session in the host, releases what it holds and refuses later calls', async () => {
-    const { session, id, rows, answer } = await open();
+    const { session, id, lines, answer } = await open();
     await answer();
-    await rows([frame([{ n: 1, text: 'a' }], [{ n: 1, id: 'main' }])]);
+    await lines([{ n: 1, text: 'a' }]);
 
     await session.close();
 
@@ -755,140 +762,111 @@ describe('openSignalLogs', () => {
     await expect(session.sources.list({}, undefined)).rejects.toThrow('The log session is closed.');
   });
 
-  it('lists at most 1,000 sources that were removed, but never lets go of one that is pinned, has a line that is held, or came back', async () => {
-    const { session, rows, event, answer } = await open();
-    await answer();
-    const removed = async (id: string, over = {}) =>
-      event({ kind: 'source', source: source(id, { state: 'removed', selected: false, ...over }) });
-    const ids = async () => {
-      await vi.advanceTimersByTimeAsync(50);
-      return session.getSnapshot().sources.map(({ id }) => id);
-    };
-    await rows([frame([{ n: 1, text: 'its last words' }], [{ n: 1, id: 'read' }])]);
-    await removed('read');
-    await removed('pinned', { pinned: true });
-    await removed('back');
-    await event({ kind: 'source', source: source('back') });
-    for (let index = 0; index < 1000; index += 1) {
-      await removed(`pod-${String(index)}`);
-    }
+  describe('a log that is read on', () => {
+    const left = '00000000-0000-4000-8000-000000000009';
 
-    expect((await ids()).slice(0, 4)).toEqual(['read', 'pinned', 'back', 'pod-2']);
-    expect(session.read(10).lines).toMatchObject([{ text: 'its last words' }]);
-    await removed('pod-1000');
-    expect((await ids()).slice(0, 3)).toEqual(['pinned', 'back', 'pod-2']);
-  });
-
-  describe('how it is read on in another session', () => {
-    const now = 1_764_000_000_000;
-    beforeEach(() => {
-      vi.setSystemTime(now);
-      host.catalog = {
-        failures: [],
-        signals: [
-          { id: 'alpha.logs', dimensions: [], options: [{ kind: 'since', label: 'Since' }] },
-        ],
-      };
-    });
-    const at = (n: number, seconds: number) => ({
-      n,
-      text: 'x',
-      at: (now - seconds * 1000) * 1000,
-    });
-
-    it('reads from a minute before its latest line, as plain data without a function or what it opened with', async () => {
-      const { session, rows, answer } = await open({
-        limit: 5,
-        tail: 10,
+    it('hands over its session and what it was asked for, with the sources that were chosen since, as plain data', async () => {
+      host.answers = { select: { revision: 2, limit: 5 } };
+      const since = new Date(5000);
+      const { session, id, answer } = await open({
+        since,
         previous: true,
         sourceVisual: () => undefined,
-        opening: 'Followed again',
       });
       await answer();
-      const kept = { ...request, limit: 5, previous: true };
-      expect(session.read(10).lines).toMatchObject([
-        { text: 'Followed again', source: '', timestamp: '', origin: 'system' },
-      ]);
-      expect(session.continuation()).toEqual({ request: { ...kept, tail: 10 }, missing: false });
-      await rows([
-        frame([at(1, 1), at(1, 900), { n: 1, text: 'no time' }], [{ n: 1, id: 'main' }]),
-      ]);
-      expect(session.continuation()).toEqual({
-        request: { ...kept, since: new Date(now - 61_000) },
-        missing: false,
+      const selection = { rules: [], include: ['main'], exclude: [] };
+      await session.sources.select(selection, 5);
+
+      const handed = session.handover();
+      expect(handed).toEqual({
+        session: id,
+        request: { ...request, since, selection, limit: 5, follow: true, previous: true },
       });
-      expect(JSON.parse(JSON.stringify(session.continuation().request))).toEqual({
-        ...kept,
-        since: new Date(now - 61_000).toISOString(),
-      });
+      expect(JSON.parse(JSON.stringify(handed))).toMatchObject({ session: id });
     });
 
-    it('begins where it began when nothing was written since, and reads its own tail where the signal knows no Since', async () => {
-      const since = new Date(now - 3_600_000);
-      const quiet = await open({ since });
-      await quiet.answer();
-      expect(quiet.session.continuation().request.since).toBe(since);
-
-      host.catalog = { failures: [], signals: [] };
-      const other = await open();
-      await other.answer();
-      await other.rows([frame([at(1, 1)], [{ n: 1, id: 'main' }])]);
-      expect(other.session.continuation().request).not.toHaveProperty('since');
-    });
-
-    it('reads from the source that is behind the others, and says when that is further back than it reads', async () => {
-      const { session, rows, event, answer } = await open();
+    it('reads the log of the page before it from its first line that is held, whose session the sweep spares', async () => {
+      host.listed.push(left, 'another');
+      spareSessions([left]);
+      const { session, opened, lines, answer } = await open({}, { resume: left });
+      expect(opened.request).toEqual({
+        session: opened.request.session,
+        resume: { session: left, from: 0 },
+      });
+      expect(host.closed).toEqual(['another']);
       await answer();
-      for (const id of ['a', 'b', 'quiet']) {
-        await event({ kind: 'source', source: source(id) });
-        await event({ kind: 'caughtUp', sourceId: id });
-      }
-      const from = () => (now - (session.continuation().request.since?.getTime() ?? 0)) / 1000;
-      await rows([
-        frame(
-          [at(3, 3000), at(1, 0)],
-          [
-            { n: 1, id: 'a' },
-            { n: 2, id: 'b' },
-            { n: 3, id: 'quiet' },
-          ],
+      await lines([{ n: 1, text: 'a' }], {}, 7000);
+
+      expect(session.read(10)).toMatchObject({ lines: [{ seq: 7000 }], dropped: 0 });
+    });
+
+    it('lets go of the session before it when the host has it no more or is not asked', async () => {
+      const gone = await open({}, { resume: left });
+      gone.opened.reject(
+        new Error(
+          JSON.stringify({
+            type: 't',
+            title: 'x',
+            status: 404,
+            detail: 'There is no such session.',
+            code: 'NOT_FOUND',
+          }),
         ),
-      ]);
-      expect(from(), 'a source that has written nothing for long is not behind').toBe(60);
-      await rows([frame([at(2, 300)])]);
-      expect(from(), 'its lines come live with the time of a clock that is behind').toBe(360);
-      expect(session.continuation().missing).toBe(false);
-      await rows([frame([at(2, 10)])]);
-      expect(from()).toBe(60);
-      await event({ kind: 'source', source: source('b', { state: 'reconnecting' }) });
-      vi.setSystemTime(now + 900_000);
-      await rows([frame([at(1, -900)])]);
-      expect(from(), 'its stream broke 900 s before the latest line, which is too far').toBe(
-        60 + 600 - 900,
       );
-      expect(session.continuation().missing).toBe(true);
-      await event({ kind: 'source', source: source('b') });
-      expect(from()).toBe(60 - 900);
-      expect(session.continuation().missing).toBe(false);
+      await settle();
+      expect(gone.session.getSnapshot()).toMatchObject({
+        state: 'failed',
+        cause: { failureClass: 'NOT_FOUND' },
+      });
+      expect(host.closed).toContain(left);
+
+      host.closed.length = 0;
+      const never = openSignalLogs(request, { resume: left });
+      await never.close();
+      expect(host.closed).toEqual([left]);
     });
 
-    it('never reads from the future, where a node whose clock is ahead has written', async () => {
-      const { session, rows, answer } = await open();
+    it('goes on by itself from the next line, in a session of its own, when a payload was lost', async () => {
+      const { session, id, state, lines, answer } = await open();
       await answer();
-      await rows([
-        frame(
-          [at(1, -3600), at(2, 1)],
-          [
-            { n: 1, id: 'ahead' },
-            { n: 2, id: 'right' },
-          ],
-        ),
+      await state({ sources: [source('main')] });
+      await lines([
+        { n: 1, text: 'a' },
+        { n: 1, text: 'b' },
       ]);
-      // The other one's line came live, and yet an hour behind the latest of all.
-      expect(session.continuation()).toMatchObject({
-        request: { since: new Date(now - 61_000) },
-        missing: false,
+      session.show(false);
+      host.topics.get(`signals/${id}`)?.({ data: JSON.stringify({ seq: 9, type: 'log' }) });
+      await vi.advanceTimersByTimeAsync(5000 + 1000);
+
+      const again = carrier();
+      expect(again.opened.request.resume).toEqual({ session: id, from: 3 });
+      expect(host.closed, 'the host ends the one that is read on').toEqual([]);
+      expect(session.getSnapshot().state).toBe('streaming');
+      await again.answer();
+      await again.state({ sources: [source('main')] });
+      await again.lines([{ n: 1, text: 'c' }], {}, 3);
+      expect(session.read(10)).toMatchObject({
+        lines: [{ text: 'a' }, { text: 'b' }, { text: 'c' }],
+        dropped: 0,
       });
+      expect(session.id).toBe(again.id);
+      expect(session.getSnapshot().id).toBe(again.id);
+      expect(host.shown.at(-1)).toBe(`${again.id} false`);
+      await session.close();
+      expect(host.closed).toEqual([again.id]);
+    });
+
+    it('closes the session that is left when it is closed between two attempts', async () => {
+      const { session, id, lines, answer } = await open();
+      await answer();
+      await lines([{ n: 1, text: 'a' }]);
+      host.topics.get(`signals/${id}`)?.({ data: JSON.stringify({ seq: 9, type: 'log' }) });
+      await vi.advanceTimersByTimeAsync(5000);
+
+      await session.close();
+
+      expect(host.closed).toEqual([id]);
+      expect(host.opens).toHaveLength(1);
     });
   });
 });

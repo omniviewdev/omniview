@@ -727,15 +727,14 @@ describe('what a check does to a set of sources', () => {
 });
 
 describe('the lines of a set of sources', () => {
-  it('opens with every source that holds a slot replaying, and its replay: six lines flagged as a replay and older than any that follows, and live once the replay is over', async () => {
+  it('opens with every source that holds a slot replaying, and its replay: six lines older than any that follows, and live once the replay is over', async () => {
     const feed = open(MANY);
     expect(
       listing(feed)
         .filter((source) => source.state === 'streaming')
         .every((source) => source.replay === 'replaying'),
     ).toBe(true);
-    const lines = linesOf(feed);
-    const replayed = lines.filter((line) => line.replay === true);
+    const replayed = linesOf(feed);
     expect(new Set(replayed.map((line) => line.source))).toEqual(
       new Set([...STREAMING_AT_OPEN, 'unit-01/part-e', 'unit-02/part-f']),
     );
@@ -752,7 +751,6 @@ describe('the lines of a set of sources', () => {
     ).toBe(true);
     const live = linesOf(feed);
     expect(live.length).toBeGreaterThan(10);
-    expect(live.every((line) => line.replay !== true)).toBe(true);
   });
 
   it('writes lines with timestamps from several sources and from none that waits: neutral text, levels, and a time that is a time', async () => {
@@ -797,7 +795,7 @@ describe('the lines of a set of sources', () => {
     }
   });
 
-  it('gives a source that joins later its replay, flagged and older than the lines of the sources that were there, and then its lines as they are made', async () => {
+  it('gives a source that joins later its replay, older than the lines of the sources that were there, and then its lines as they are made', async () => {
     const feed = open(MANY);
     await vi.advanceTimersByTimeAsync(1_000);
     linesOf(feed);
@@ -808,9 +806,8 @@ describe('the lines of a set of sources', () => {
     });
     await vi.advanceTimersByTimeAsync(3_000);
     const lines = linesOf(feed).filter((line) => line.source === 'unit-30/part-a');
-    expect(lines.slice(0, 6).every((line) => line.replay === true)).toBe(true);
+    expect(lines.slice(0, 6).every((line) => line.text.startsWith('earlier '))).toBe(true);
     expect(lines.slice(6).length).toBeGreaterThan(0);
-    expect(lines.slice(6).every((line) => line.replay !== true)).toBe(true);
     expect(Math.max(...lines.slice(0, 6).map(at))).toBeLessThan(
       Math.min(...lines.slice(6).map(at)),
     );
@@ -831,20 +828,19 @@ describe('the lines of a set of sources', () => {
     expect(back.find((line) => line.origin === 'system')?.text).toContain('resumed');
   });
 
-  it('writes the lines a check gives it as it gives them: in that order, each stamped at its own offset from now, and flagged as it says', () => {
+  it('writes the lines a check gives it as it gives them: in that order, each stamped at its own offset from now', () => {
     const feed = open(MANY);
     linesOf(feed);
     const now = Date.now();
     hooks().write([
       { source: 'unit-01/part-a', at: -20, text: 'first' },
       { source: 'unit-01/part-b', at: -50, text: 'second', level: 'warn' },
-      { source: 'unit-30/part-a', at: -900, text: 'third', replay: true },
+      { source: 'unit-30/part-a', at: -900, text: 'third' },
     ]);
     const lines = linesOf(feed).filter((line) => ['first', 'second', 'third'].includes(line.text));
     expect(lines.map((line) => line.text)).toEqual(['first', 'second', 'third']);
     expect(lines.map(at)).toEqual([now - 20, now - 50, now - 900]);
     expect(lines.map((line) => line.level)).toEqual([undefined, 'warn', undefined]);
-    expect(lines.map((line) => line.replay === true)).toEqual([false, false, true]);
     expect(new Set(lines.map((line) => line.seq)).size).toBe(3);
   });
 

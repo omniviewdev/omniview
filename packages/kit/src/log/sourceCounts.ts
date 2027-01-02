@@ -9,13 +9,8 @@ export type LogSourceCounts = {
   readonly retained: number;
   /** Lines of the source the buffer gave up to make room for newer ones. */
   readonly evicted: number;
-  /** Lines the feed dropped before the view read them, as far as they can be told to a source (see `drop`). */
+  /** Lines that are lost before the view read them: an estimate, as nobody knows whose they were. Each loss is told to the source of the line that follows it, so the sum over the sources is exact. */
   readonly dropped: number;
-  /**
-   * `dropped` is the feed's own word, for every drop since the last Clear (`LogFeedBatch.droppedBySource`). False: the feed did not say whose lines it dropped, or not all of them, and the rest was told to the
-   * source of the line that follows the gap, which is an estimate: the sum over the sources is still exact.
-   */
-  readonly exact: boolean;
 };
 
 const INITIAL_SLOTS = 32;
@@ -26,9 +21,6 @@ export class SourceCounters {
   private retained = new Float64Array(INITIAL_SLOTS);
   private evicted = new Float64Array(INITIAL_SLOTS);
   private dropped = new Float64Array(INITIAL_SLOTS);
-  /** A drop has been told to a source that the feed did not name: the dropped counts are no longer all the feed's word. */
-  private estimated = false;
-
   /** The buffer took a line of the source. */
   add(slot: number): void {
     this.room(slot);
@@ -44,27 +36,18 @@ export class SourceCounters {
     this.version += 1;
   }
 
-  /**
-   * The feed dropped `lines` lines of the source in a slot before the view read them. `exact`: the feed said so (`LogFeedBatch.droppedBySource`). Otherwise the feed did not say whose lines it dropped (they were the
-   * oldest it held, from whichever source), so the caller tells them to the source of the line that follows the gap, which is the one most likely to be filling the feed, and the counts say they are an estimate.
-   * Slot 0 takes what no line follows.
-   */
-  drop(slot: number, lines: number, exact: boolean): void {
+  /** `lines` lines are lost, and counted for the source in a slot: 0 for a loss that no line follows. */
+  drop(slot: number, lines: number): void {
     this.room(slot);
     this.dropped[slot] = (this.dropped[slot] ?? 0) + lines;
-    if (!exact) {
-      this.estimated = true;
-    }
-
     this.version += 1;
   }
 
-  /** The view forgot everything it made (Clear): nothing is held, evicted or dropped any more, and what was estimated is forgotten with it. */
+  /** The view forgot everything it made (Clear): nothing is held, evicted or dropped any more. */
   clear(): void {
     this.retained.fill(0);
     this.evicted.fill(0);
     this.dropped.fill(0);
-    this.estimated = false;
     this.version += 1;
   }
 
@@ -74,18 +57,12 @@ export class SourceCounters {
       retained: this.retained[slot] ?? 0,
       evicted: this.evicted[slot] ?? 0,
       dropped: this.dropped[slot] ?? 0,
-      exact: !this.estimated,
     };
   }
 
   /** The lines the buffer holds of the source in a slot: what is read for every shown source when the list is empty, so it is its own read. */
   retainedAt(slot: number): number {
     return this.retained[slot] ?? 0;
-  }
-
-  /** Whether the buffer has taken a line of the source since the last Clear, whether it holds it still or gave it up: the source has a line in the log. */
-  seen(slot: number): boolean {
-    return (this.retained[slot] ?? 0) + (this.evicted[slot] ?? 0) > 0;
   }
 
   /** Makes room for `slot`, doubling the arrays: a source is heard of rarely and a line often. */

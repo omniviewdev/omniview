@@ -75,11 +75,8 @@ describe('the object `openSignalLogs` returns', () => {
     expect(typeof source).toBe('function');
   });
 
-  it('reads in batches that say whose lines were dropped, which the kit takes as the exact split of the drop', () => {
+  it('reads in batches that the kit takes as they are', () => {
     expectTypeOf<LogSessionBatch>().toExtend<LogFeedBatch>();
-    expectTypeOf<LogSessionBatch['droppedBySource']>().toEqualTypeOf<
-      LogFeedBatch['droppedBySource']
-    >();
     expectTypeOf<LogSession['read']>().returns.toEqualTypeOf<LogSessionBatch>();
     const batch = (given: LogSessionBatch): LogFeedBatch => given;
     expect(typeof batch).toBe('function');
@@ -121,16 +118,6 @@ describe('the checks above can fail', () => {
       source: Omit<LogSessionSource, 'state'> & { readonly state: 'hibernating' },
       // @ts-expect-error `hibernating` is not one of the states a feed says of a source
     ): LogFeedSource => source;
-    expect(typeof odd).toBe('function');
-  });
-
-  it("a split of the drops that is not a count of lines is not the kit's", () => {
-    const odd = (
-      batch: Omit<LogSessionBatch, 'droppedBySource'> & {
-        readonly droppedBySource: Readonly<Record<string, string>>;
-      },
-      // @ts-expect-error a count of the dropped lines of a source is a number
-    ): LogFeedBatch => batch;
     expect(typeof odd).toBe('function');
   });
 

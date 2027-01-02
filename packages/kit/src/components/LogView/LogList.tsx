@@ -32,7 +32,6 @@ type LogListProps = {
   readonly listRef: RefObject<HTMLDivElement | null>;
   /** The clock the rows show, and a copy carries. */
   readonly timestamps: LogTimestamps;
-  readonly formatted: boolean;
   /** The rows have a cell for the clock. */
   readonly timeColumn: boolean;
   /** The rows have a cell for the level. */
@@ -53,7 +52,6 @@ export function LogList({
   label,
   listRef,
   timestamps,
-  formatted,
   timeColumn,
   levelColumn,
   grows,
@@ -338,7 +336,6 @@ export function LogList({
           levelColumn={levelColumn}
           source={source}
           timestamps={timestamps}
-          formatted={formatted}
         />
       ),
     );

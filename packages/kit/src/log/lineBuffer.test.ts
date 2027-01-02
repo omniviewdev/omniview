@@ -6,16 +6,7 @@ import type { GapEntry, LineEntry } from './types';
 
 describe('the characters the buffer holds', () => {
   const line = (n: number, text: string) =>
-    ({
-      kind: 'line',
-      n,
-      seq: n,
-      source: '',
-      timestamp: '',
-      text,
-      level: undefined,
-      runs: undefined,
-    }) as const;
+    ({ kind: 'line', n, seq: n, source: '', timestamp: '', text, level: undefined }) as const;
 
   it('gives up the oldest past its cap, and never the newest', () => {
     const buffer = new LineBuffer(10, 6);
@@ -38,7 +29,6 @@ const line = (n: number, text = `line ${n}`): LineEntry => ({
   timestamp: '',
   text,
   level: undefined,
-  runs: undefined,
 });
 const gap = (n: number, dropped = 3): GapEntry => ({ kind: 'gap', n, dropped });
 

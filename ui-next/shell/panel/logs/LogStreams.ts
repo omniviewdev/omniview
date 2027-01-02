@@ -1,5 +1,5 @@
-import type { SignalLogRequest } from '@omniviewdev/runtime/ui/v2';
-import type { PanelResult, PanelStore, SessionId } from '../../core/panel';
+import type { LogSessionOpenOptions, SignalLogRequest } from '@omniviewdev/runtime/ui/v2';
+import type { PanelResult, PanelStore, Session, SessionId } from '../../core/panel';
 import { askBodyFocus, dropBodyFocus, takeBodyFocus } from '../bodyFocus';
 import { subjectOfResource } from '../resourceSubject';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
@@ -21,7 +21,7 @@ import {
   type LogSince,
 } from './reads';
 import { sessionStateOf } from './state';
-import { followedAgain, LOGS_RELOADED, LOGS_TOOL_ID } from './tool';
+import { LOGS_TOOL_ID } from './tool';
 import { addListener, tellAll } from '../../../listen';
 
 // The registry of the feeds of the Logs tool, beside the panel model (framework-free: no React, no DOM). A plugin hands the host a TARGET (`open(target)`, the one entry point: a plugin's page or command
@@ -114,14 +114,18 @@ export type LogStreamsOptions = {
   readonly newId?: (() => SessionId) | undefined;
   /** Where the host says what it could not do for a plugin. Default: the console, with the `[panel]` prefix the panel's other messages have. */
   readonly warn?: ((message: string, error?: unknown) => void) | undefined;
-  /** Where the logs that are open are kept over a reload of the window, and what opens one again from what was kept (`openSignalLogs`). Absent: none is. */
+  /** Where the logs that are open are kept over a reload of the window, and the calls of the runtime that take them over (`openSignalLogs`, `spareSessions` and `closeSession`). Absent: none is. */
   readonly keep?:
-    | (LogKeep & { readonly open: (request: SignalLogRequest) => LogFeedHandle })
+    | (LogKeep & {
+        readonly open: (
+          request: SignalLogRequest,
+          options?: LogSessionOpenOptions,
+        ) => LogFeedHandle;
+        readonly spare: (sessions: readonly string[]) => void;
+        readonly close: (session: string) => Promise<void>;
+      })
     | undefined;
 };
-
-/** How often what is kept of the open logs is brought up to their latest line. A page that crashes tells nobody, and what was read twice is better than what was not. */
-const KEEP_EVERY_MS = 5000;
 
 export type LogStreams = {
   /**
@@ -144,8 +148,6 @@ export type LogStreams = {
   readonly feedOf: (session: SessionId) => LogFeedHandle | undefined;
   /** What stops this session and keeps its tab, which then says it ended (Stop session): `undefined` for a session that holds no stream now. */
   readonly stopOf: (session: SessionId) => (() => void) | undefined;
-  /** What follows the log of this session again, in its tab, from its latest line on: for a log that was open when the window loaded again. `undefined` for any other. It has no change to tell: it goes with the session's new feed (`subscribeFeeds`). */
-  readonly followOf: (session: SessionId) => (() => void) | undefined;
   /** What the card of a session needs of its stream; `undefined` when it has none. */
   readonly recordOf: (session: SessionId) => LogSessionRecord | undefined;
   /**
@@ -208,6 +210,8 @@ type Entry = {
   /** The stream the session has now: the feed its target made, or the one a reading made in its place. */
   feed: LogFeedHandle;
   stop: () => void;
+  /** The session of the host that is kept for the feed (`LogFeedHandle.handover`). */
+  kept: string | undefined;
   /** The status the registry last copied to the session. */
   last: LogFeedStatus;
   /**
@@ -371,41 +375,32 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
   const warn = options.warn ?? consoleWarn;
   const entries = new Map<SessionId, Entry>();
   const { keep } = options;
-  /** The logs that were open when the window loaded again, and were not followed since. */
+  /** The logs that were open when the window loaded again, and wait for their plugin. */
   const left = new Map<SessionId, KeptLog>(Object.entries(keep?.read() ?? {}));
-  let keeping: ReturnType<typeof setInterval> | undefined;
-  /** The window goes: what it lets go of now stays kept, for it may only load again. */
-  let leaving = false;
+  keep?.spare([...left.values()].map((log) => log.session));
 
-  /** Keeps what is open now, and what was left. A log that ended is over: there is nothing to follow. */
+  /** Keeps what is open now, and what was left. The host holds the lines of a log that ended too, until its session is closed. */
   const keepOpen = (): void => {
-    if (keep === undefined || leaving) {
+    if (keep === undefined) {
       return;
     }
 
     const open = new Map(left);
     for (const [id, entry] of entries) {
-      const on =
-        entry.ended || entry.last.state === 'ended' || entry.last.state === 'failed'
-          ? undefined
-          : entry.feed.continuation?.();
+      const on = entry.ended ? undefined : entry.feed.handover?.();
+      entry.kept = on?.session;
       if (on !== undefined) {
         open.set(id, {
           target: entry.target,
           resource: entry.resource,
+          reads: { since: entry.since, previous: entry.previous },
+          session: on.session,
           request: { ...on.request, selection: entry.selection, limit: entry.limit },
-          missing: on.missing,
         });
       }
     }
 
     keep.write(Object.fromEntries(open));
-    if (entries.size === 0) {
-      clearInterval(keeping);
-      keeping = undefined;
-    } else {
-      keeping ??= setInterval(keepOpen, KEEP_EVERY_MS);
-    }
   };
 
   /** Closes a feed. A close that throws or rejects is the plugin's: it goes to the log, and the feed is closed either way. */
@@ -507,10 +502,15 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     }
 
     const state = store.getSnapshot();
-    for (const id of [...left.keys()]) {
-      if (!Object.hasOwn(state.sessions, id)) {
+    for (const [id, log] of [...left]) {
+      const session = Object.hasOwn(state.sessions, id) ? state.sessions[id] : undefined;
+      if (session === undefined) {
         left.delete(id);
+        void keep?.close(log.session);
         keepOpen();
+      } else if (state.live.includes(session.plugin)) {
+        left.delete(id);
+        takeOver(session, log);
       }
     }
 
@@ -554,7 +554,8 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
 
     store.setSessionState(id, sessionStateOf(snapshot));
     tell(entry);
-    if (snapshot.state === 'ended' || snapshot.state === 'failed') {
+    // A connection to the host that was lost gives the log another session there.
+    if (entry.feed.handover?.().session !== entry.kept) {
       keepOpen();
     }
   };
@@ -627,6 +628,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         entry.applied = call;
         entry.selection = selection;
         entry.limit = result.limit;
+        keepOpen();
       }
 
       return result;
@@ -677,6 +679,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     }
 
     letGo(entry.plugin, old.feed, old.stop);
+    keepOpen();
     store.setSessionState(session, sessionStateOf(first));
     tell(entry);
     feedsChanged();
@@ -762,6 +765,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       resource: target.resource,
       feed,
       stop: () => undefined,
+      kept: undefined,
       last: first,
       ended: false,
       closed: undefined,
@@ -815,75 +819,58 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       restoreChoice(id, entry);
     }
 
-    // The press that opened these logs wants to read them: the keyboard goes to the session it made (./bodyFocus.ts), which takes it once its view is drawn.
-    askBodyFocus(store, id);
     keepOpen();
     return handleOf(id);
   };
 
-  const follow = (id: SessionId, { target, resource, request, missing }: KeptLog): void => {
-    const session = store.getSnapshot().sessions[id];
-    if (session === undefined || keep === undefined) {
+  /** Gives a session, in the tab it had before the window loaded again, the log that the host went on holding for it. */
+  const takeOver = (tab: Session, log: KeptLog): void => {
+    if (keep === undefined) {
       return;
     }
 
-    // The person opened the same log meanwhile: a target has one live session.
-    const existing = sessionOf(session.plugin, target);
-    if (existing !== undefined) {
-      store.revealSession(existing);
-      return;
-    }
-
-    const { since, tail, ...rest } = request;
-    const { selection, limit, previous } = request;
-    const again: LogTarget = {
-      plugin: session.plugin,
-      id: target,
-      title: session.title,
-      scope: session.scope,
-      resource,
-      // The first opening reads on; a later one is the reader's own choice of Since and Previous.
-      open: (asked) =>
-        keep.open({
-          ...rest,
-          selection: asked?.selection,
-          limit: asked?.limit,
-          ...(asked?.previous === undefined
-            ? { since, tail, opening: followedAgain(since, missing) }
-            : { since: asked.since, previous: asked.previous }),
-        }),
+    // Only the first opening takes the log over: a later one is the reader's own choice of Since and Previous.
+    let resume: string | undefined = log.session;
+    const { tail, ...request } = log.request;
+    const target: LogTarget = {
+      plugin: tab.plugin,
+      id: log.target,
+      title: tab.title,
+      scope: tab.scope,
+      resource: log.resource,
+      open: (asked) => {
+        const session = resume;
+        resume = undefined;
+        return session === undefined
+          ? keep.open({ ...request, ...asked, tail: asked?.since === undefined ? tail : undefined })
+          : keep.open(log.request, { resume: session });
+      },
     };
-    if (
-      start(id, again, target, { selection, limit }, (_, first) =>
-        store.setSessionState(id, sessionStateOf(first)),
-      ) !== undefined
-    ) {
-      left.delete(id);
-      const entry = entries.get(id);
-      if (entry !== undefined) {
-        entry.previous = previous === true;
-      }
-
-      keepOpen();
-      feedsChanged();
+    start(tab.id, target, log.target, undefined, (_, first) =>
+      store.setSessionState(tab.id, sessionStateOf(first)),
+    );
+    const entry = entries.get(tab.id);
+    if (entry !== undefined) {
+      entry.selection = log.request.selection ?? DEFAULT_SELECTION;
+      entry.limit = log.request.limit;
+      entry.since = log.reads.since;
+      entry.previous = log.reads.previous;
     }
+
+    keepOpen();
+    feedsChanged();
   };
 
   return {
     attach: () => {
-      leaving = false;
       const stop = store.subscribe(reconcile);
-      reconcile();
       for (const id of left.keys()) {
-        store.setSessionState(id, { state: 'ended', cause: `${LOGS_RELOADED.title}.` });
+        store.setSessionState(id, { state: 'starting' });
       }
 
+      reconcile();
       return () => {
         stop();
-        keepOpen();
-        leaving = true;
-        clearInterval(keeping);
-        keeping = undefined;
         for (const id of [...entries.keys()]) {
           release(id);
         }
@@ -916,7 +903,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         return handleOf(existing);
       }
 
-      return start(newId(), target, targetId, options, (id, first) =>
+      const opened = start(newId(), target, targetId, options, (id, first) =>
         store.openSession({
           id,
           tool: LOGS_TOOL_ID,
@@ -929,20 +916,17 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
           ...sessionStateOf(first),
         }),
       );
+      // The press that opened these logs wants to read them: the keyboard goes to the session it made (./bodyFocus.ts), which takes it once its view is drawn.
+      if (opened !== undefined) {
+        askBodyFocus(store, opened.id);
+      }
+
+      return opened;
     },
 
     feedOf: (session) => entries.get(session)?.feed,
     releasedOf: (session) => entries.get(session)?.released.signal,
     takeFocus: (session) => takeBodyFocus(store, session),
-    followOf: (session) => {
-      const log = left.get(session);
-      return log === undefined
-        ? undefined
-        : () => {
-            follow(session, log);
-          };
-    },
-
     stopOf: (session) => {
       const entry = entries.get(session);
       if (entry === undefined || entry.ended) {

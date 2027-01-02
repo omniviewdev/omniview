@@ -78,6 +78,9 @@ const status = pair('status', mark);
 const terminalText = pair('terminal', advisoryText);
 const terminalAnsi = pair('terminal', { normal: warning(3), high: error(4.5) });
 const syntax = pair('syntax', advisoryText);
+// As advisoryMark, for the syntax colours of a log line. The tint under the pointer takes a little from every ink: its floor holds what the built-in themes give, so that a hover cannot cost more.
+const logSyntax = pair('syntax', { normal: warning(4.5), high: warning(7) });
+const hoveredSyntax = pair('syntax', { normal: warning(3.8), high: warning(6) });
 const dataDistance = distance('data-separation', { normal: warning(15), high: warning(20) });
 const statusDistance = distance('status-separation', { normal: warning(10), high: warning(10) });
 const levelDistance = distance('level-separation', { normal: warning(10), high: warning(10) });
@@ -107,6 +110,17 @@ const statusInks = COLOR_ROLE_GROUPS.status.filter(
   (role): role is StatusInk => !role.endsWith('-tint'),
 );
 const identityFills = COLOR_ROLE_GROUPS.identity.filter((role) => role !== 'identity-ink');
+
+// The classes of a log line's text (LogView.module.css). A selected and a fatal row, and a word that a search found, draw the row's own ink instead: see `fg` on their fills.
+const logInks = [
+  'syntax-key',
+  'syntax-string',
+  'syntax-number',
+  'syntax-keyword',
+  'syntax-variable',
+  'syntax-comment',
+  'syntax-operator',
+] as const;
 const dataInks = DATA_COLORS.map((hue): `data-${typeof hue}` => `data-${hue}`);
 
 // Compare neighboring hues in the categorical order, not brand colors or the chart's grid/axis guides.
@@ -251,7 +265,13 @@ const groups = {
         }),
       ),
   ],
-  syntax: COLOR_ROLE_GROUPS.syntax.map((ink) => syntax(ink, 'bg-editor', overWindow)),
+  syntax: [
+    ...COLOR_ROLE_GROUPS.syntax.map((ink) => syntax(ink, 'bg-editor', overWindow)),
+    ...logInks.flatMap((ink) => [
+      logSyntax(ink, 'bg-island', overWindow),
+      hoveredSyntax(ink, 'hover-row', overIsland),
+    ]),
+  ],
   'data-separation': dataSeparations,
   // Status meaning still comes from the glyph or label. Compare hues within each status vocabulary, not across aliases.
   'status-separation': [

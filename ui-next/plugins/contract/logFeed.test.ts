@@ -59,8 +59,7 @@ describe('the count a rate is told from', () => {
     expect(typeof older).toBe('function');
   });
 
-  it("carries the backend's own words about replay on the runtime's lines and sources, and the kit's line and source accept them as they are", () => {
-    expectTypeOf<LogLine['replay']>().toEqualTypeOf<boolean>();
+  it("carries the backend's own words about replay on the runtime's sources, and the kit's line and source accept the runtime's as they are", () => {
     expectTypeOf<LogSessionSource['replay']>().toEqualTypeOf<'replaying' | 'live' | 'unknown'>();
     expectTypeOf<LogLine>().toExtend<LogFeedLine>();
     expectTypeOf<LogSessionSource>().toExtend<LogFeedSource>();

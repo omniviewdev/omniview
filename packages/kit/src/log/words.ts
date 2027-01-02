@@ -1,14 +1,13 @@
 // The sentences of the log view that are decisions, not layout. The mock's words (shell-panel.js `countText`, `syncEmpty`, `failureText`) in plain
 // functions of state, so a test pins each.
 import type { SearchSnapshot } from './logViewModel';
-import type { OpeningProgress } from './openingHold';
-import type { LogFeedCause, LogFeedState } from './types';
+import type { LogFeedCause, LogFeedSnapshot, LogFeedState } from './types';
 
 const NUMBER = new Intl.NumberFormat('en-US');
 
 export type CountInput = Pick<
   SearchSnapshot,
-  'options' | 'status' | 'count' | 'position' | 'capped' | 'deepening'
+  'options' | 'status' | 'count' | 'position' | 'capped'
 >;
 
 /**
@@ -17,21 +16,9 @@ export type CountInput = Pick<
  * a bound stopped before it found a line has not searched the whole log, and says it stopped (the mock has no such state: its search ends at "5,000+"
  * with matches, and this one can also be stopped by its clock on a slow pattern).
  */
-export function countText({
-  options,
-  status,
-  count,
-  position,
-  capped,
-  deepening,
-}: CountInput): string {
+export function countText({ options, status, count, position, capped }: CountInput): string {
   if (status === 'invalid') {
     return 'Invalid pattern';
-  }
-
-  // The lines as written are searched and their drawn text still is: what is there, and that there may be more, in the room of the lane.
-  if (deepening) {
-    return count === 0 ? 'Searching…' : `${NUMBER.format(count)} · Searching…`;
   }
 
   if (options.query === '' || (status === 'scanning' && count === 0)) {
@@ -51,8 +38,8 @@ export type EmptyInput = {
   readonly filtered: boolean;
   /** Lines the view holds, whatever the filter shows. */
   readonly buffered: number;
-  /** The first screen is held for the sources that were started at open: how many have caught up, of how many. */
-  readonly opening?: OpeningProgress | undefined;
+  /** The first lines wait for sources to catch up: how many have, of how many. */
+  readonly opening?: LogFeedSnapshot['opening'];
   /** The sources the reader hides hold every line the view has. */
   readonly sourcesHidden?: boolean | undefined;
   /** What the host says of why nothing streams ("No source is streaming · 2 failed: Forbidden"): said when the log holds no line and nothing above explains the empty list. */

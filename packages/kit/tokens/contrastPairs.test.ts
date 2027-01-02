@@ -232,6 +232,31 @@ describe('contrast pair coverage', () => {
     }
   });
 
+  it("covers the inks of a log line's text, which give way to the row's own on a filled row", async () => {
+    const rules = cssRules(await componentCss('LogView/LogView.module.css'));
+    const inks = rules.filter(
+      ({ selector, declarations }) =>
+        /^\.text \[data-ov-syntax='[a-z]+'\]$/u.test(selector) && declarations.color !== undefined,
+    );
+    expect(inks).toHaveLength(7);
+    for (const { selector, declarations } of inks) {
+      expectRatio(roleOf(declarations.color), 'bg-island', selector);
+      expectRatio(roleOf(declarations.color), 'hover-row', selector);
+    }
+
+    const filled = rules.findIndex(
+      ({ selector, declarations }) =>
+        selector.includes("[aria-selected='true']") &&
+        selector.includes("[data-ov-level='fatal']") &&
+        selector.endsWith('.text [data-ov-syntax]') &&
+        declarations.color === 'inherit',
+    );
+    expect(filled).toBeGreaterThan(rules.indexOf(inks.at(-1)!));
+    for (const fill of ['selection-active', 'selection-inactive', 'error-bg', 'warning-bg']) {
+      expectRatio('fg', fill, fill);
+    }
+  });
+
   it('covers the private paint aliases for actual button, avatar, meter and status fills', async () => {
     const command = await readFile(
       new URL('../src/shared/command.module.css', import.meta.url),

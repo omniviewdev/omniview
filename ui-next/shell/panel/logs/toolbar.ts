@@ -20,7 +20,6 @@ export type LogToolId =
   | 'wrap'
   | 'clear'
   | 'timestamps'
-  | 'written'
   | 'copy'
   | 'export'
   | 'beside';
@@ -66,7 +65,7 @@ const EXPORT_CHOICES: readonly LogToolChoice[] = [
 ];
 
 /**
- * The tools in their order: what a person reaches for while a log runs comes first and stands in the row; what is done once in a while comes after. The choice of raw JSON is there once the list drew a line of JSON. Copy and Export write the same rows, so
+ * The tools in their order: what a person reaches for while a log runs comes first and stands in the row; what is done once in a while comes after. Copy and Export write the same rows, so
  * they cannot apply for the same reasons.
  */
 export function logToolsOf({
@@ -112,9 +111,6 @@ export function logToolsOf({
       icon: 'globe',
       pressed: timestamps === 'utc',
     },
-    ...(state.asWritten === undefined
-      ? []
-      : [{ id: 'written', label: 'Raw JSON', icon: 'braces', pressed: state.asWritten } as const]),
     { id: 'copy', label: 'Copy', icon: 'copy', disabledReason: copyReason },
     {
       id: 'export',
@@ -185,8 +181,6 @@ function nameInMenu(tool: LogTool): string {
       return tool.pressed === true ? 'Stop wrapping lines' : tool.label;
     case 'timestamps':
       return tool.pressed === true ? 'Show timestamps in local time' : tool.label;
-    case 'written':
-      return tool.pressed === true ? 'Show JSON as message and fields' : 'Show raw JSON';
     case 'previous-match':
     case 'next-match':
     case 'clear':

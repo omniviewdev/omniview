@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 71,
+  "revision": 72,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:fdc80cf6c6c522e695b09dc39688b811f46edec657cc020e6fe05e7d44d56efd",
+  "digest": "sha256:982c844944c7c17d59cf26e930197a5ca853452bc86ce6b02b5493eadff805ab",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -714,10 +714,6 @@
       "since": 0
     },
     {
-      "key": "export:LogBatch",
-      "since": 0
-    },
-    {
       "key": "export:LogFacet",
       "since": 0
     },
@@ -762,12 +758,12 @@
       "since": 0
     },
     {
-      "key": "export:LogSessionContinuation",
-      "since": 53
-    },
-    {
       "key": "export:LogSessionDimension",
       "since": 0
+    },
+    {
+      "key": "export:LogSessionHandover",
+      "since": 72
     },
     {
       "key": "export:LogSessionOpenOptions",
@@ -6418,18 +6414,6 @@
       "since": 0
     },
     {
-      "key": "member:LogBatch.dropped",
-      "since": 0
-    },
-    {
-      "key": "member:LogBatch.held",
-      "since": 0
-    },
-    {
-      "key": "member:LogBatch.lines",
-      "since": 0
-    },
-    {
       "key": "member:LogFacet.key",
       "since": 0
     },
@@ -6466,11 +6450,11 @@
       "since": 0
     },
     {
-      "key": "member:LogLine.origin",
-      "since": 0
+      "key": "member:LogLine.marker",
+      "since": 72
     },
     {
-      "key": "member:LogLine.replay",
+      "key": "member:LogLine.origin",
       "since": 0
     },
     {
@@ -6480,6 +6464,10 @@
     {
       "key": "member:LogLine.source",
       "since": 0
+    },
+    {
+      "key": "member:LogLine.spans",
+      "since": 72
     },
     {
       "key": "member:LogLine.text",
@@ -6502,12 +6490,12 @@
       "since": 0
     },
     {
-      "key": "member:LogSession.continuation",
-      "since": 53
-    },
-    {
       "key": "member:LogSession.getSnapshot",
       "since": 0
+    },
+    {
+      "key": "member:LogSession.handover",
+      "since": 72
     },
     {
       "key": "member:LogSession.id",
@@ -6526,6 +6514,10 @@
       "since": 0
     },
     {
+      "key": "member:LogSession.show",
+      "since": 72
+    },
+    {
       "key": "member:LogSession.sources",
       "since": 0
     },
@@ -6542,8 +6534,8 @@
       "since": 0
     },
     {
-      "key": "member:LogSessionBatch.droppedBySource",
-      "since": 0
+      "key": "member:LogSessionBatch.fresh",
+      "since": 72
     },
     {
       "key": "member:LogSessionBatch.held",
@@ -6582,14 +6574,6 @@
       "since": 0
     },
     {
-      "key": "member:LogSessionContinuation.missing",
-      "since": 53
-    },
-    {
-      "key": "member:LogSessionContinuation.request",
-      "since": 53
-    },
-    {
       "key": "member:LogSessionDimension.key",
       "since": 0
     },
@@ -6598,12 +6582,16 @@
       "since": 0
     },
     {
-      "key": "member:LogSessionOpenOptions.maxBufferedChars",
-      "since": 0
+      "key": "member:LogSessionHandover.request",
+      "since": 72
     },
     {
-      "key": "member:LogSessionOpenOptions.maxBufferedLines",
-      "since": 0
+      "key": "member:LogSessionHandover.session",
+      "since": 72
+    },
+    {
+      "key": "member:LogSessionOpenOptions.resume",
+      "since": 72
     },
     {
       "key": "member:LogSessionOption.label",
@@ -6628,6 +6616,18 @@
     {
       "key": "member:LogSessionSnapshot.id",
       "since": 0
+    },
+    {
+      "key": "member:LogSessionSnapshot.opening",
+      "since": 72
+    },
+    {
+      "key": "member:LogSessionSnapshot.opening.of",
+      "since": 72
+    },
+    {
+      "key": "member:LogSessionSnapshot.opening.ready",
+      "since": 72
     },
     {
       "key": "member:LogSessionSnapshot.options",
@@ -9108,10 +9108,6 @@
     {
       "key": "member:SignalLogRequest.limit",
       "since": 26
-    },
-    {
-      "key": "member:SignalLogRequest.opening",
-      "since": 71
     },
     {
       "key": "member:SignalLogRequest.plugin",

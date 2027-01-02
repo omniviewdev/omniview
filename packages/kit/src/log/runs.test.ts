@@ -7,7 +7,7 @@ import {
   execSafeSearch,
   SEARCH_TIME_BUDGET_MS,
 } from './regexSafety';
-import { cutRuns, matchRanges, rowRuns } from './runs';
+import { matchRanges, rowRuns } from './runs';
 
 describe('matchRanges', () => {
   it('lists where a pattern matches in a line, in order', () => {
@@ -118,17 +118,13 @@ describe('matchRanges', () => {
 describe('rowRuns', () => {
   const join = (runs: ReadonlyArray<{ text: string }>) => runs.map((run) => run.text).join('');
 
-  it('is one run of the whole text when nothing is painted and nothing matches', () => {
-    expect(rowRuns('plain text', undefined, [], 'found')).toEqual([{ text: 'plain text' }]);
-  });
-
   it('is the painted runs themselves when nothing matches', () => {
     const painted = [{ text: 'a ' }, { text: 'b', hue: 'red' as const }];
-    expect(rowRuns('a b', painted, [], 'found')).toBe(painted);
+    expect(rowRuns(painted, [], 'found')).toBe(painted);
   });
 
   it('marks the match inside a plain line, with the text before and after', () => {
-    expect(rowRuns('request failed', undefined, [[8, 14]], 'found')).toEqual([
+    expect(rowRuns([{ text: 'request failed' }], [[8, 14]], 'found')).toEqual([
       { text: 'request ' },
       { text: 'failed', mark: 'found' },
     ]);
@@ -137,8 +133,7 @@ describe('rowRuns', () => {
   it('marks every match, and gives each the mark it was asked for (the current line is marked apart)', () => {
     expect(
       rowRuns(
-        'ab-ab',
-        undefined,
+        [{ text: 'ab-ab' }],
         [
           [0, 2],
           [3, 5],
@@ -154,7 +149,7 @@ describe('rowRuns', () => {
       { text: '1233ms', hue: 'amber' as const, bold: true },
       { text: ' over' },
     ];
-    const runs = rowRuns('status 1233ms over', painted, [[9, 11]], 'found');
+    const runs = rowRuns(painted, [[9, 11]], 'found');
     expect(runs).toEqual([
       { text: 'status ' },
       { text: '12', hue: 'amber', bold: true },
@@ -167,7 +162,7 @@ describe('rowRuns', () => {
 
   it('marks a match that spans two painted runs in both', () => {
     const painted = [{ text: 'ab', hue: 'red' as const }, { text: 'cd' }];
-    expect(rowRuns('abcd', painted, [[1, 3]], 'found')).toEqual([
+    expect(rowRuns(painted, [[1, 3]], 'found')).toEqual([
       { text: 'a', hue: 'red' },
       { text: 'b', hue: 'red', mark: 'found' },
       { text: 'c', mark: 'found' },
@@ -178,8 +173,7 @@ describe('rowRuns', () => {
   it('handles matches at the very start and the very end', () => {
     expect(
       rowRuns(
-        'abc',
-        undefined,
+        [{ text: 'abc' }],
         [
           [0, 1],
           [2, 3],
@@ -197,7 +191,6 @@ describe('rowRuns', () => {
       { text: ' brown fox' },
     ];
     const runs = rowRuns(
-      text,
       painted,
       [
         [0, 3],
@@ -207,46 +200,5 @@ describe('rowRuns', () => {
       'found',
     );
     expect(join(runs)).toBe(text);
-  });
-});
-
-describe('cutRuns', () => {
-  it('keeps the runs of a line up to the characters that are drawn, the last of them cut, and the paint of each', () => {
-    const painted = [
-      { text: 'abc', hue: 'red' as const },
-      { text: 'defg', bold: true },
-      { text: 'hij', hue: 'green' as const },
-    ];
-    expect(cutRuns(painted, 5)).toEqual([
-      { text: 'abc', hue: 'red' },
-      { text: 'de', bold: true },
-    ]);
-    expect(cutRuns(painted, 3)).toEqual([{ text: 'abc', hue: 'red' }]);
-    expect(cutRuns(painted, 1)).toEqual([{ text: 'a', hue: 'red' }]);
-  });
-
-  it('is the runs as they are when the line is not longer than what is drawn, and the same objects', () => {
-    const painted = [{ text: 'abc', hue: 'red' as const }, { text: 'de' }];
-    const cut = cutRuns(painted, 5);
-    expect(cut).toEqual(painted);
-    expect(cut[0]).toBe(painted[0]);
-    expect(cutRuns(painted, 100)).toEqual(painted);
-  });
-
-  it('adds up to the text that is drawn', () => {
-    const painted = [
-      { text: 'the ' },
-      { text: 'quick', hue: 'green' as const },
-      { text: ' brown fox' },
-    ];
-    expect(
-      cutRuns(painted, 11)
-        .map((run) => run.text)
-        .join(''),
-    ).toBe('the quick b');
-  });
-
-  it('draws nothing of no characters', () => {
-    expect(cutRuns([{ text: 'abc' }], 0)).toEqual([]);
   });
 });

@@ -10,8 +10,8 @@ import { createLogStreams } from './LogStreams';
 import { LogsBody } from './LogsBody';
 import { LOGS_TOOL } from './tool';
 
-// The two ends of the log path together (S1-host): the runtime's REAL session (`openSignalLogs`, over a transport this test drives as the host's Go lane would: lines in payloads, events after the lines before them, the caught-up
-// event after the replay) read by the host's REAL Logs body and the kit's real view, and the strip's text read every 250 ms. The unit tests of each end say what each does with a word of the
+// The two ends of the log path together (S1-host): the runtime's REAL session (`openSignalLogs`, over a transport this test drives as the host's reader of a log would: lines in payloads, and how the log and its sources stand after
+// the lines that came before) read by the host's REAL Logs body and the kit's real view, and the strip's text read every 250 ms. The unit tests of each end say what each does with a word of the
 // backend; this says what the user reads when the words come in the orders a real host and a real plugin make: a replay of thousands of lines and the marker after it, a second container
 // whose replay comes after the first one's first live line, a marker that never comes, a source that reconnects, a view that is hidden. The end-state invariant of all of them is the same: the strip never reads
 // above twice the rate the sources make, and says no rate, in the mock's words, whenever the backend has not said what the rate is.
@@ -28,7 +28,8 @@ const transport = vi.hoisted(() => ({
 vi.mock(
   '../../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service',
   () => ({
-    Open: transport.open,
+    OpenLog: transport.open,
+    SetShown: async () => undefined,
     Ack: async () => undefined,
     Close: async () => undefined,
     ListSessions: async () => [],
@@ -113,11 +114,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// What the host says of a source, in the words of the session's event topic.
+// What becomes of a source.
 type Word = 'added' | 'caught-up' | 'reconnecting' | 'reconnected';
 
-/** A source as the host writes it. */
-const info = (id: string, state: string): Record<string, unknown> => ({
+/** A source as the host writes it: where it stands in its replay is the host's to say. */
+type Source = { readonly n: number; state: string; replay: 'unknown' | 'replaying' | 'live' };
+const info = (id: string, source: Source): Record<string, unknown> => ({
   id,
   kind: 'container',
   label: id,
@@ -126,13 +128,14 @@ const info = (id: string, state: string): Record<string, unknown> => ({
     ['part', 'app'],
   ],
   default: true,
-  state,
   waitingReason: '',
   failureCode: '',
   failureMessage: '',
   endedMessage: '',
   selected: true,
   pinned: false,
+  retired: false,
+  ...source,
 });
 
 type Harness = {
@@ -140,9 +143,9 @@ type Harness = {
   /** The call that opens the session answers, and the host says the sources that stream. */
   readonly created: (sources: readonly string[]) => Promise<void>;
   readonly show: (visible: boolean) => void;
-  /** Lines as the host's lane emits a payload: one JSON string, with the entry of a source that the session has none of yet. */
+  /** Lines as the host emits a payload: one JSON string. */
   readonly lines: (source: string, count: number, replay: boolean) => void;
-  /** An event as the lane emits it: at once, as its own payload. */
+  /** What became of a source, as its own payload. */
   readonly event: (word: Word, source: string) => void;
   /** The strip's text. */
   readonly strip: () => string;
@@ -194,21 +197,31 @@ function open(): Harness {
       }
     });
   };
-  const hear = (source: string, state: string): void => {
-    emit({ type: 'event', event: { kind: 'source', source: info(source, state) } });
+  const sources = new Map<string, Source>();
+  const say = (id: string): void => {
+    const source = sources.get(id);
+    emit({
+      type: 'log',
+      state: {
+        status: 'streaming',
+        cause: '',
+        opening: null,
+        sources: source === undefined ? [] : [info(id, source)],
+      },
+    });
   };
 
-  /** The number the session gives a source, from 1 in the order it is first heard of. */
-  const numbers = new Map<string, number>();
+  let first = 1;
   return {
     session,
-    created: async (sources) => {
+    created: async (ids) => {
       opening.resolve({ key: '' });
       for (let turn = 0; turn < 20; turn++) {
         await Promise.resolve();
       }
-      for (const source of sources) {
-        hear(source, 'streaming');
+      for (const id of ids) {
+        sources.set(id, { n: sources.size + 1, state: 'streaming', replay: 'unknown' });
+        say(id);
       }
     },
     show: (visible) => {
@@ -216,48 +229,44 @@ function open(): Harness {
         view.rerender(body(visible));
       });
     },
-    lines: (source, count, replay) => {
-      const known = numbers.get(source);
-      const n = known ?? numbers.size + 1;
-      numbers.set(source, n);
+    lines: (id, count, replay) => {
+      const source = sources.get(id);
+      if (source === undefined) {
+        throw new Error(`${id} is no source`);
+      }
+
+      // A source that sends what it held is replaying, until it says that it has caught up.
+      if (replay && source.replay !== 'replaying') {
+        source.replay = 'replaying';
+        say(id);
+      }
+
       const each = <Value,>(value: (index: number) => Value): Value[] =>
         Array.from({ length: count }, (_, index) => value(index));
       emit({
-        type: 'rows',
-        frames: [
-          {
-            k: 'logs',
-            v: [1, 0],
-            r: count,
-            f: [
-              // A time is written as its distance from the one before it.
-              {
-                n: 'time',
-                t: 'time',
-                d: each((index) => (index === 0 ? 1_764_000_000_123_456 : 0)),
-              },
-              { n: 'body', t: 'string', v: each((index) => `line ${String(index)}`) },
-              { n: 'severity', t: 'enum', v: each(() => null) },
-              { n: 'source', t: 'source', v: each(() => n) },
-              { n: 'origin', t: 'enum', v: each(() => 1) },
-              { n: 'replay', t: 'bool', v: each(() => replay) },
-            ],
-            m: {
-              status: 'ok',
-              source: { pluginId: 'acme', connectionId: 'c1' },
-              sources: known === undefined ? [{ n, id: source, subject: 0 }] : [],
-              seq,
-            },
-          },
-        ],
+        type: 'log',
+        lines: {
+          first,
+          levels: '0'.repeat(count),
+          flags: (replay ? 'I' : 'A').repeat(count),
+          sources: each(() => source.n),
+          // A time is written as its distance from the one before it.
+          times: each((index) => (index === 0 ? 1_764_000_000_123_456 : 0)),
+          texts: each((index) => `line ${String(index)}`),
+          spans: each(() => ''),
+        },
       });
+      first += count;
     },
-    event: (word, source) => {
-      if (word === 'caught-up') {
-        emit({ type: 'event', event: { kind: 'caughtUp', sourceId: source } });
-      } else {
-        hear(source, word === 'reconnecting' ? 'reconnecting' : 'streaming');
+    event: (word, id) => {
+      const source = sources.get(id);
+      if (source !== undefined) {
+        source.state = word === 'reconnecting' ? 'reconnecting' : 'streaming';
+        source.replay =
+          word === 'caught-up' ? 'live' : word === 'reconnecting' ? 'replaying' : source.replay;
       }
+
+      say(id);
     },
     strip: () => statusBarText(),
     advance: (ms) => {

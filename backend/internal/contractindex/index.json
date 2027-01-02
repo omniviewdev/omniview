@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 71,
+      "revision": 72,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:fdc80cf6c6c522e695b09dc39688b811f46edec657cc020e6fe05e7d44d56efd",
+      "digest": "sha256:982c844944c7c17d59cf26e930197a5ca853452bc86ce6b02b5493eadff805ab",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -721,10 +721,6 @@
           "since": 0
         },
         {
-          "key": "export:LogBatch",
-          "since": 0
-        },
-        {
           "key": "export:LogFacet",
           "since": 0
         },
@@ -769,12 +765,12 @@
           "since": 0
         },
         {
-          "key": "export:LogSessionContinuation",
-          "since": 53
-        },
-        {
           "key": "export:LogSessionDimension",
           "since": 0
+        },
+        {
+          "key": "export:LogSessionHandover",
+          "since": 72
         },
         {
           "key": "export:LogSessionOpenOptions",
@@ -1757,12 +1753,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 30,
+      "revision": 31,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:561d8b2428008678190118a4339b35e479bfecd2b5ef0f80a80e859f7edd1ebc",
+      "digest": "sha256:aa10cdad1cc1aee0615d538963957b2ef7d439649763a315a9bb1b4c5b43af14",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2654,13 +2650,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 88,
+      "revision": 89,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:53db9f365ac0c3e37083588f377b668155d268b30d42fb25014b522ee4a24c73",
+      "digest": "sha256:243770c18bc2a4d47c1f211a41e7c6c82a31481fb87b208a7ca49da6bf439b35",
       "items": [
         {
           "key": "export:AccessChip",

@@ -97,7 +97,7 @@ describe('an output that is read', () => {
     expect(host.listening().log).toBe(1);
   });
 
-  it('gives the view the line as it was written: its number, its time, its level and its colours, and names no source', async () => {
+  it('gives the view the line: its number, its time, its level, its text and the colours that were written in it, and names no source', async () => {
     const { host, output } = world();
     host.write(ID, [{ text: '\u001b[31mfailed\u001b[0m', level: 'error' }], { quiet: true });
     output.subscribe(() => undefined);
@@ -107,8 +107,9 @@ describe('an output that is read', () => {
         seq: 1,
         source: '',
         timestamp: '2026-12-08T10:30:00Z',
-        text: '\u001b[31mfailed\u001b[0m',
+        text: 'failed',
         level: 'error',
+        spans: 'AGS',
       },
     ]);
   });

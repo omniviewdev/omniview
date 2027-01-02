@@ -3357,14 +3357,15 @@ export type LogFeed = {
     readonly stats: () => LogFeedStats;
     readonly pause: () => void;
     readonly resume: () => void;
+    readonly show?: ((looked: boolean) => void) | undefined;
 };
 
 // @public
 export type LogFeedBatch = {
     readonly lines: readonly LogFeedLine[];
     readonly dropped: number;
-    readonly droppedBySource?: Readonly<Record<string, number>> | undefined;
     readonly held: number;
+    readonly fresh?: boolean | undefined;
 };
 
 // @public
@@ -3391,8 +3392,9 @@ export type LogFeedLine = {
     readonly atUs?: number | undefined;
     readonly text: string;
     readonly level: LogFeedLevel | undefined;
-    readonly replay?: boolean | undefined;
+    readonly spans?: string | undefined;
     readonly origin?: LogFeedOrigin | undefined;
+    readonly marker?: boolean | undefined;
 };
 
 // @public
@@ -3406,6 +3408,10 @@ export type LogFeedSnapshot = {
     readonly revoked?: boolean | undefined;
     readonly sources?: readonly LogFeedSource[] | undefined;
     readonly dimensions?: readonly LogFeedDimension[] | undefined;
+    readonly opening?: {
+        readonly ready: number;
+        readonly of: number;
+    } | undefined;
 };
 
 // @public
@@ -3447,7 +3453,6 @@ export type LogSourceCounts = {
     readonly retained: number;
     readonly evicted: number;
     readonly dropped: number;
-    readonly exact: boolean;
 };
 
 // @public
@@ -3463,7 +3468,6 @@ export type LogViewControls = {
     readonly follow: (on: boolean) => void;
     readonly pause: (on: boolean) => void;
     readonly clear: () => void;
-    readonly showAsWritten: (on: boolean) => void;
     readonly stepMatch: (by: 1 | -1) => void;
     readonly copy: (timestamps?: LogTimestamps) => LogViewCopy | undefined;
     readonly rows: () => LogViewRows | undefined;
@@ -3542,7 +3546,6 @@ export type LogViewState = {
     readonly held: boolean;
     readonly paused: boolean;
     readonly feed: LogFeedState;
-    readonly asWritten?: boolean | undefined;
 };
 
 // @public

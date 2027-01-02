@@ -216,9 +216,6 @@ export function LogSession({
       case 'next-match':
         controls.stepMatch(1);
         break;
-      case 'written':
-        controls.showAsWritten(controls.getSnapshot().asWritten !== true);
-        break;
       case 'wrap':
         setWrap((now) => !now);
         break;

@@ -1,6 +1,7 @@
 // A feed that its producer pushes lines into: the smallest `LogFeed` for a stream that already exists somewhere (a process's output that an event carries, a file followed by the host) and has to be handed to a `LogView`. It keeps the contract of a real
 // feed and nothing more: reads are the consumer's (`read` takes what is held, oldest first, at the view's pace), a bound drops the oldest lines and counts them, a pause holds the lines back and a wake-up is one call, once, between two reads.
-// It numbers and stamps no line: the producer's lines carry their own `seq` and `timestamp`, as the stream's own did.
+// It numbers and stamps no line: the producer's lines carry their own `seq` and `timestamp`, as the stream's own did. It reads each as it comes: its escapes and, where the producer gave none, its level (`plainLine.ts`).
+import { readPlainLine } from './plainLine';
 import type {
   LogFeed,
   LogFeedBatch,
@@ -25,7 +26,7 @@ export type PushLogFeedOptions = {
  * It never says `revoked` (`LogFeedSnapshot.revoked`): what was pushed stays readable until the view is given another feed. A producer whose readers can lose access writes its own `LogFeed`.
  */
 export type PushLogFeed = LogFeed & {
-  /** Holds lines the producer has, oldest first. One wake-up for the batch, however many lines it holds, and none while the reader has not read what the last one woke it for. */
+  /** Holds lines the producer has, oldest first, whose texts may have the escapes that they were written with. One wake-up for the batch, however many lines it holds, and none while the reader has not read what the last one woke it for. */
   readonly push: (lines: readonly LogFeedLine[]) => void;
   /**
    * `count` lines were lost on the way to the feed (the producer's own buffer rolled over before they could be sent): the next batch with a line in it says that many were dropped ahead of its first line. The lines are
@@ -105,7 +106,8 @@ export function createPushLogFeed({
 
     // A line that comes when the ring is full takes the place of the oldest, which is dropped and counted: the same lines are kept as if all had been held and the oldest cut off after.
     let over = 0;
-    for (const line of lines) {
+    for (const given of lines) {
+      const line = readPlainLine(given);
       if (count < bound) {
         if (count === slots.length) {
           grow();
