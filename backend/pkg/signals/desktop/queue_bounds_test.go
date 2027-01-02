@@ -60,14 +60,6 @@ func encoded(t *testing.T, frame signals.Frame) int {
 	return len(out)
 }
 
-// entriesOf is what the table entries of a frame cost on the wire.
-func entriesOf(t *testing.T, frame signals.Frame) int {
-	t.Helper()
-	total := encoded(t, frame)
-	frame.Meta.Subjects, frame.Meta.Sources = nil, nil
-	return total - encoded(t, frame)
-}
-
 func (s *screen) longest() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

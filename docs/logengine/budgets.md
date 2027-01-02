@@ -88,43 +88,16 @@ What it costs to hold the lines of a log in the host and to read them there, bef
 Most of an ingest is the reading of the line. The engine counts 20.1 B for `Held` as well. A frame of 100 lines makes 3 allocations of 109 KB in all, most of it the
 text that a block copies as it grows and when it is sealed.
 
-## The window reads the store (Y3)
+## The window reads the store (Y2)
 
 A window's log from the hub to the payloads, before and after the store came between: before, the lines went to a queue for each window and were read in the page; after, the host orders and reads them
 and the window draws.
 
 | | |
 |---|---|
-| Machine | As above. Load average 0.9 before. The rise to 1.4 during the run is the run's own. |
-| Commits | `a28349f7c` and `3f74f5770`, with the plugin SDK of `69b163a` |
-| Rows | The benchmarks of `backend/pkg/signals/desktop`. `Throughput` and `HostToWindow`: ten samples of each at `-benchtime 300ms`, the two sides in turn: the median. The scenarios ran once. |
-
-### Host to window
-
-Times are for a row of 100 lines, or one of 1 MiB. Each difference is beyond noise (p < 0.001).
-
-| Row | Before | After |
-|-----|--------|-------|
-| `Throughput/plain-120B` | 27.0 µs | **163 µs** (6.0 times) |
-| `Throughput/json-167B` | 42.5 µs | **141 µs** (3.3 times) |
-| `Throughput/escapes-120B` | 30.2 µs | **209 µs** (6.9 times) |
-| `Throughput/4KB` | 419 µs | **3.25 ms** (7.8 times) |
-| `Throughput/1MiB` | 1.05 ms | **2.82 ms** (2.7 times) |
-| `HostToWindow/windows=1/plain-120B` | 60.6 µs | **350 µs** (5.8 times) |
-| `HostToWindow/windows=1/json-167B` | 101 µs | **296 µs** (2.9 times) |
-| `HostToWindow/windows=1/escapes-120B` | 101 µs | **448 µs** (4.4 times) |
-| `HostToWindow/windows=1/4KB` | 978 µs | **6.54 ms** (6.7 times) |
-| `HostToWindow/windows=1/1MiB` | 2.22 ms | **5.06 ms** (2.3 times) |
-| `HostToWindow/windows=3/plain-120B` | 104 µs | **393 µs** (3.8 times) |
-| `HostToWindow/windows=3/json-167B` | 204 µs | **403 µs** (2.0 times) |
-| `HostToWindow/windows=3/escapes-120B` | 227 µs | **601 µs** (2.6 times) |
-| `HostToWindow/windows=3/4KB` | 2.07 ms | **7.47 ms** (3.6 times) |
-| `HostToWindow/windows=3/1MiB` | 5.05 ms | **7.34 ms** (1.5 times) |
-
-**Every row is slower, and this is the reading of the lines.** The host now does for each line what it did not do before, its level, its time and the places to color, and it does so twice: when the line
-comes, and again when it is sent, since the places are not kept ([decision 10](decisions.md)). The scanner of the SDK is 62% of the time of a row of short lines and 73% of one of 4 KB. Two things would take
-most of it back: a faster scanner (its searches for an address and for a level are 37% to 48% of it), and to keep the places of the newest lines until they are sent, which ends the second reading. A window
-beside another costs as much as before. The page reads no line any more, which was 0.1 to 1.6 µs of its one thread for each.
+| Machine | As above. |
+| Commits | `37b55f6b0` and `95ed0ec8b`, with the plugin SDK of `69b163a` and of `f18759b`, whose `pkg/text/scan` is not released |
+| Rows | The benchmarks of `backend/pkg/signals/desktop`. `Throughput` and `HostToWindow`: five samples of each at `-benchtime 200ms`, the two sides in turn: the median. The scenarios ran once. |
 
 ### End to end
 
@@ -132,16 +105,42 @@ Writer to window, p95 in ms and CPU in % of one core. One run each.
 
 | Lines/s, sources | Before | After |
 |------------------|--------|-------|
-| 2, 1 (`LowRate`) | 73.2, 1.3% | 22.2, 1.1% |
-| 1,000, 1 | 69.0, 5.5% | 63.6, 6.6% |
-| 1,000, 20 | 72.1, 4.9% | 214.5, 6.4% |
-| 10,000, 1 | 10.3, 10.5% | 10.6, 14.4% |
-| 10,000, 20 | 9.7, 14.0% | 167.2, 17.9% |
-| 50,000, 1 | 2.8, 32.9% | 3.1, 43.8% |
-| 50,000, 20 | 2.8, 38.8% | 154.7, 49.0% |
+| 2, 1 (`LowRate`) | 73.2, 1.3% | 22.2, 1.0% |
+| 1,000, 1 | 69.0, 5.5% | 62.3, 5.6% |
+| 1,000, 20 | 72.1, 4.9% | 217.1, 5.3% |
+| 10,000, 1 | 10.3, 10.5% | 10.4, 11.3% |
+| 10,000, 20 | 9.7, 14.0% | 160.7, 15.0% |
+| 50,000, 1 | 2.8, 32.9% | 2.9, 34.7% |
+| 50,000, 20 | 2.8, 38.8% | 155.0, 41.4% |
 
 With 20 sources the time has the 150 ms in it for which a line waits for its place among those of the other sources. The page had the same wait before, after these times were taken, so a line is seen
 when it was. No line was lost.
 
-A window that acknowledges nothing for 300,000 lines was sent 224 payloads and lost 277,600 lines. It is now sent 111 and loses none that the store still holds: 246,700 lines wait there, in 40 MiB of the
-host's budget for logs. An idle session holds 7.6 KB and one goroutine, and held 2.2 KB and none.
+A window that acknowledges nothing for 300,000 lines was sent 224 payloads and lost 277,600 lines. It now loses none that the store still holds: 275,200 lines wait there, in 41 MiB of the host's budget
+for logs. An idle session holds 7.5 KB and one goroutine, and held 2.2 KB and none.
+
+### Host to window
+
+Times are for a row of 100 lines, or one of 1 MiB.
+
+| Row | Before | After |
+|-----|--------|-------|
+| `Throughput/plain-120B` | 26.9 µs | 130 µs (4.8 times) |
+| `Throughput/json-167B` | 43.3 µs | 107 µs (2.5 times) |
+| `Throughput/escapes-120B` | 30.2 µs | 176 µs (5.8 times) |
+| `Throughput/4KB` | 416 µs | 1.88 ms (4.5 times) |
+| `Throughput/1MiB` | 1.05 ms | 2.62 ms (2.5 times) |
+| `HostToWindow/windows=1/plain-120B` | 58.8 µs | 200 µs (3.4 times) |
+| `HostToWindow/windows=1/json-167B` | 97.3 µs | 251 µs (2.6 times) |
+| `HostToWindow/windows=1/escapes-120B` | 100 µs | 317 µs (3.2 times) |
+| `HostToWindow/windows=1/4KB` | 937 µs | 2.8 ms (3.0 times) |
+| `HostToWindow/windows=1/1MiB` | 2.18 ms | 4.15 ms (1.9 times) |
+| `HostToWindow/windows=3/plain-120B` | 103 µs | 246 µs (2.4 times) |
+| `HostToWindow/windows=3/json-167B` | 194 µs | 358 µs (1.8 times) |
+| `HostToWindow/windows=3/escapes-120B` | 226 µs | 467 µs (2.1 times) |
+| `HostToWindow/windows=3/4KB` | 2.03 ms | 3.65 ms (1.8 times) |
+| `HostToWindow/windows=3/1MiB` | 4.86 ms | 6.21 ms (1.3 times) |
+
+**Every row is slower, and this is the reading of the lines.** The host now does for each line what it did not do before, its level, its time and the places to color: 0.8 to 2.2 µs for a short line, and
+19 µs for one of 4 KB. The page reads no line any more, which was 0.1 to 1.6 µs of its one thread for each. A window beside another costs as much as before. The newest lines of a log that is shown
+are read once ([decision 10](decisions.md)); before they kept what was found, they were read twice and a row of plain lines took 350 µs.
