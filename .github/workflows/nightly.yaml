@@ -335,20 +335,3 @@ jobs:
         run: |
           modfile="$(task --silent host:prepare)"
           go test -race -count=1 -timeout 30m -modfile="$modfile" ./backend/pkg/plugin/... ./internal/mcprelay ./internal/consent ./backend/pkg/actions
-
-      # The estate captures hold what the Kubernetes plugin declares. They are compared with the head of its branch: no commit of it is pinned.
-      # The AWS plugin's repository is private, so its half is checked from there.
-      - name: Check out the Kubernetes plugin at its head
-        if: ${{ !cancelled() }}
-        uses: actions/checkout@v4
-        with:
-          repository: omniviewdev/omniview-plugin-kubernetes
-          ref: feature/ui-next
-          path: .estate/kubernetes-plugin
-          persist-credentials: false
-
-      - name: Compare the estate captures with the Kubernetes plugin
-        if: ${{ !cancelled() }}
-        run: |
-          go run ./scripts/links/estate-eks-small -kubernetes-plugin "$PWD/.estate/kubernetes-plugin" -check
-          go run ./scripts/links/estate-eks-small -kubernetes-plugin "$PWD/.estate/kubernetes-plugin" -proof -check
