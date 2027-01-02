@@ -57,6 +57,7 @@ describe('installedOf', () => {
       installedAt: '',
       declarationsKnown: true,
       undeclaredCapabilities: [],
+      unservedCapabilities: [],
       iconUrl: '',
       description: 'Dashboards and data sources for the alpha service.',
       publisher: 'Fixture Labs',

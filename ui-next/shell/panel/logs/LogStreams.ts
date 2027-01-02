@@ -1,4 +1,4 @@
-import type { LogSessionOpenRequest } from '@omniviewdev/runtime/ui/v2';
+import type { SignalLogRequest } from '@omniviewdev/runtime/ui/v2';
 import type { PanelResult, PanelStore, SessionId } from '../../core/panel';
 import { askBodyFocus, dropBodyFocus, takeBodyFocus } from '../bodyFocus';
 import { subjectOfResource } from '../resourceSubject';
@@ -114,9 +114,9 @@ export type LogStreamsOptions = {
   readonly newId?: (() => SessionId) | undefined;
   /** Where the host says what it could not do for a plugin. Default: the console, with the `[panel]` prefix the panel's other messages have. */
   readonly warn?: ((message: string, error?: unknown) => void) | undefined;
-  /** Where the logs that are open are kept over a reload of the window, and what opens one again from what was kept (`openLogSession`). Absent: none is. */
+  /** Where the logs that are open are kept over a reload of the window, and what opens one again from what was kept (`openSignalLogs`). Absent: none is. */
   readonly keep?:
-    | (LogKeep & { readonly open: (request: LogSessionOpenRequest) => LogFeedHandle })
+    | (LogKeep & { readonly open: (request: SignalLogRequest) => LogFeedHandle })
     | undefined;
 };
 
@@ -834,7 +834,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       return;
     }
 
-    const { sinceTime, tailBudget, ...rest } = request;
+    const { since, tail, ...rest } = request;
     const { selection, limit, previous } = request;
     const again: LogTarget = {
       plugin: session.plugin,
@@ -849,8 +849,8 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
           selection: asked?.selection,
           limit: asked?.limit,
           ...(asked?.previous === undefined
-            ? { sinceTime, tailBudget, opening: followedAgain(sinceTime, missing) }
-            : { sinceTime: asked.since, previous: asked.previous }),
+            ? { since, tail, opening: followedAgain(since, missing) }
+            : { since: asked.since, previous: asked.previous }),
         }),
     };
     if (

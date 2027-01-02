@@ -60,6 +60,8 @@ type PluginInfo struct {
 	Fits bool `json:"fits,omitempty"`
 	// UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
 	UndeclaredCapabilities []capability.Capability `json:"undeclaredCapabilities,omitempty"`
+	// UnservedCapabilities lists the capabilities that the running process reports and its manifest declares, and that this host serves nothing for (HostServes). The window words the notice itself.
+	UnservedCapabilities []capability.Capability `json:"unservedCapabilities,omitempty"`
 	// RefusedRequirements are the connection requirements that give less than they ask now: an optional one that gives
 	// nothing or a part, and a required one of which the owner does not export all. Like IconURL, it is made by the inventory
 	// reads (ListPlugins, GetPlugin).
@@ -172,7 +174,9 @@ type PluginRecord struct {
 	Capabilities  []capability.Capability `json:"-"`
 	// UndeclaredCapabilities are the capabilities on the host's list that the process reported and the manifest does not declare. They are not active.
 	UndeclaredCapabilities []capability.Capability `json:"-"`
-	ProtocolVersion        int                     `json:"-"`
+	// UnservedCapabilities is PluginInfo.UnservedCapabilities of this load.
+	UnservedCapabilities []capability.Capability `json:"-"`
+	ProtocolVersion      int                     `json:"-"`
 	// Incompatible is why the host refused the plugin's protocol, when it did: set when the failed record is stored, never persisted (the next load decides again).
 	Incompatible *Incompatibility `json:"-"`
 	// Unfit goes with Incompatible where the refusal is by a contract.json. It is not changed after it is set.
@@ -203,7 +207,7 @@ func (r *PluginRecord) ToInfo() PluginInfo {
 		Lends:  lentTypes(r.Metadata),
 		Origin: origin, FrontendModule: r.FrontendModule, ReleaseChannel: r.ReleaseChannel,
 		Revision: r.Revision, InstalledAt: r.InstalledAt, ArchiveProvenance: r.ArchiveProvenance, DeclarationsKnown: r.Metadata.Capabilities != nil,
-		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, Unfit: r.Unfit, Fits: r.Fits, IDRefused: nil, Interrupted: r.Interrupted, InterruptedProcess: r.InterruptedProcess, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), RefusedRequirements: nil, ConnectionAccess: nil, PluginInfo: sdktypes.PluginInfo{
+		HasPage: nil, Extension: nil, ExtensionsOff: false, Incompatible: nil, Unfit: r.Unfit, Fits: r.Fits, IDRefused: nil, Interrupted: r.Interrupted, InterruptedProcess: r.InterruptedProcess, UndeclaredCapabilities: slices.Clone(r.UndeclaredCapabilities), UnservedCapabilities: slices.Clone(r.UnservedCapabilities), RefusedRequirements: nil, ConnectionAccess: nil, PluginInfo: sdktypes.PluginInfo{
 			ID:           r.ID,
 			Metadata:     r.Metadata,
 			Phase:        phase,

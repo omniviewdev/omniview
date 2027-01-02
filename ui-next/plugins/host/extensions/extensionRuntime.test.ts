@@ -24,7 +24,6 @@ const BOUND = [
   'useResourceTypes',
   'useResolvedResourceTarget',
   'useBinding',
-  'openLogSession',
   'openSignalLogs',
   'listConnections',
   'useSignalCatalog',
@@ -119,7 +118,7 @@ function entry() {
     BOUND.map((name) => [
       name,
       vi.fn<(...args: unknown[]) => unknown>(() =>
-        name === 'openLogSession' || name === 'openSignalLogs' ? stream() : { called: name },
+        name === 'openSignalLogs' ? stream() : { called: name },
       ),
     ]),
   );
@@ -558,8 +557,8 @@ describe('the curated entry as a contributor sees it', () => {
     expect(opened.close).toHaveBeenCalledTimes(1);
   });
 
-  it('closes the log sessions it opened with openLogSession when its load ends, once, and a session that cannot be closed costs no other its close', async () => {
-    const open = 'openLogSession';
+  it('closes the log sessions it opened with openSignalLogs when its load ends, once, and a session that cannot be closed costs no other its close', async () => {
+    const open = 'openSignalLogs';
     const { copy: seen, spies, controller, stream } = copy();
     const [a, b, c] = [stream(), stream(), stream()];
     a.close.mockImplementation(() => {
@@ -578,8 +577,8 @@ describe('the curated entry as a contributor sees it', () => {
     expect([a, b, c].map(({ close }) => close.mock.calls.length)).toEqual([1, 1, 1]);
   });
 
-  it('hands back the members of what openLogSession opened and a close of its own, and a store that was closed is not closed again when its load ends', async () => {
-    const open = 'openLogSession';
+  it('hands back the members of what openSignalLogs opened and a close of its own, and a store that was closed is not closed again when its load ends', async () => {
+    const open = 'openSignalLogs';
     const { copy: seen, spies, controller, stream } = copy();
     const opened = { ...stream(), id: 'one', read: vi.fn() };
     spies[open].mockReturnValueOnce(opened);
@@ -599,8 +598,8 @@ describe('the curated entry as a contributor sees it', () => {
     expect(opened.close).toHaveBeenCalledOnce();
   });
 
-  it('closes what openLogSession opened when its load ends, though its code let go of it without closing it: nothing refers to a store but the copy, and an engine may collect what nothing refers to', async () => {
-    const open = 'openLogSession';
+  it('closes what openSignalLogs opened when its load ends, though its code let go of it without closing it: nothing refers to a store but the copy, and an engine may collect what nothing refers to', async () => {
+    const open = 'openSignalLogs';
     // A weak reference answers nothing once its object was collected, which the engine may do whenever nothing refers to the object: this stands in for a collection that comes between the last use of the store and the end of the load.
     const collected = new Set<Record<string, unknown>>();
     class Collectable {
@@ -629,21 +628,21 @@ describe('the curated entry as a contributor sees it', () => {
   it('closes the log sessions it opened together, and gives the entry the contributor as their plugin, whatever the caller names', async () => {
     const { copy: seen, spies, controller, stream } = copy();
     const [first, second] = [stream(), stream()];
-    spies.openLogSession.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    spies.openSignalLogs.mockReturnValueOnce(first).mockReturnValueOnce(second);
     expect(
-      seen.openLogSession({ plugin: OWNER, connection: 'c', origins: [] }, { maxBufferedLines: 5 }),
+      seen.openSignalLogs({ plugin: OWNER, connection: 'c', signal: 's' }, { maxBufferedLines: 5 }),
     ).toHaveProperty('close');
     expect(
-      seen.openLogSession({ plugin: OWNER, connection: 'd', origins: [] }, { maxBufferedLines: 6 }),
+      seen.openSignalLogs({ plugin: OWNER, connection: 'd', signal: 's' }, { maxBufferedLines: 6 }),
     ).toHaveProperty('close');
-    expect(spies.openLogSession).toHaveBeenNthCalledWith(
+    expect(spies.openSignalLogs).toHaveBeenNthCalledWith(
       1,
-      { plugin: CONTRIBUTOR, connection: 'c', origins: [] },
+      { plugin: CONTRIBUTOR, connection: 'c', signal: 's' },
       { maxBufferedLines: 5 },
     );
-    expect(spies.openLogSession).toHaveBeenNthCalledWith(
+    expect(spies.openSignalLogs).toHaveBeenNthCalledWith(
       2,
-      { plugin: CONTRIBUTOR, connection: 'd', origins: [] },
+      { plugin: CONTRIBUTOR, connection: 'd', signal: 's' },
       { maxBufferedLines: 6 },
     );
     expect([first, second].map(({ close }) => close.mock.calls.length)).toEqual([0, 0]);
@@ -652,13 +651,13 @@ describe('the curated entry as a contributor sees it', () => {
     expect([first, second].map(({ close }) => close.mock.calls.length)).toEqual([1, 1]);
   });
 
-  it('counts every call of a hook, of a function a hook handed back and of openLogSession, keeps the latest by name and time, and counts the helpers as nothing', () => {
+  it('counts every call of a hook, of a function a hook handed back and of openSignalLogs, keeps the latest by name and time, and counts the helpers as nothing', () => {
     const { copy: seen, calls, spies } = copy();
     spies.useConnectionReadiness.mockReturnValue({ connect: vi.fn() });
     seen.useConnections({});
     seen.useConnections({});
-    seen.openLogSession({ connection: 'c', origins: [] });
-    expect(calls).toMatchObject({ calls: 3, failed: 0, last: { call: 'openLogSession' } });
+    seen.openSignalLogs({ connection: 'c', signal: 's' });
+    expect(calls).toMatchObject({ calls: 3, failed: 0, last: { call: 'openSignalLogs' } });
     const readiness = seen.useConnectionReadiness({ connectionID: 'c' }) as { connect: () => void };
     readiness.connect();
     // The pure helpers take what they are made for: text for a key, a list for populations and scopes, an address for a resource, a record for its body.

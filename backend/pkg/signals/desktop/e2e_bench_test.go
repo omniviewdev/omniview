@@ -34,7 +34,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/utils"
 )
 
-// The end-to-end rows of the comparison suite for signals, as far as Go goes, in the shape of the rows of logs v2: a source that writes lines at a set rate with the
+// The end-to-end rows, as far as Go goes: a source that writes lines at a set rate with the
 // time it wrote each at its start, read by the SDK's logs provider in a plugin, carried over gRPC on a unix socket (as go-plugin carries it), admitted by the hub and
 // written by the queue for a window that acknowledges as the runtime does. What the window does with a payload after the host emitted it (Wails, the page) is not in it.
 //
@@ -43,7 +43,7 @@ import (
 // endToEndSize is the bytes of the content of a line of the end-to-end rows, after the time that starts it.
 const endToEndSize = 120
 
-// rateStream is the stream of a source that writes a line every `period`, the first when it opened, as the rows of logs v2 have it: a read gives the lines that are
+// rateStream is the stream of a source that writes a line every `period`, the first when it opened: a read gives the lines that are
 // due, and waits for the next one when none is.
 type rateStream struct {
 	start    time.Time

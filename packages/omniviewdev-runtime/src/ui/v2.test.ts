@@ -40,7 +40,6 @@ const VALUES = [
   'newPress',
   'notedGroups',
   'offeredGraphLenses',
-  'openLogSession',
   'openResource',
   'openSignalLogs',
   'parseAppError',

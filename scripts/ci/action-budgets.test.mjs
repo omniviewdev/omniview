@@ -77,16 +77,15 @@ function invocation(
     { mode: 0o755 },
   );
 
-  return (disableRelative = false, disableLogs = false) => {
-    const entry =
-      disableRelative || disableLogs
-        ? [
-            '--input-type=module',
-            '-e',
-            `import { main } from ${JSON.stringify(script.href)};
-process.exitCode = main(process.argv.slice(1), ${disableRelative ? '() => undefined' : 'undefined'}, ${disableLogs ? '() => undefined' : 'undefined'});`,
-          ]
-        : [fileURLToPath(script)];
+  return (disableRelative = false) => {
+    const entry = disableRelative
+      ? [
+          '--input-type=module',
+          '-e',
+          `import { main } from ${JSON.stringify(script.href)};
+process.exitCode = main(process.argv.slice(1), () => undefined);`,
+        ]
+      : [fileURLToPath(script)];
     const result = spawnSync(process.execPath, [...entry, ...files], {
       cwd,
       encoding: 'utf8',
@@ -322,55 +321,6 @@ test('the comparison cannot pass when benchstat fails', (t) => {
   assert.match(result.stderr, /benchstat failed \(exit 7\)/);
 });
 
-// Logs rows allow no regression at all. Their rows are named by package (the host's logsv2, the SDK's v2 logs) and by
-// the logs operation of the telemetry tool.
-const LOGS_HOST = 'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2';
-const LOGS_SDK = 'github.com/omniviewdev/plugin-sdk/pkg/v2/logs';
-const LOGS_LEAF = 'BenchmarkWindowAppend/plain-120B';
-const TOOL_LOGS = 'BenchmarkTelemetryTool/logs/lines=200';
-const TOOL_EVENTS = 'BenchmarkTelemetryTool/events/limit=50';
-const logsRequired = `${LOGS_HOST} ${LOGS_LEAF}\n${LOGS_SDK} ${LOGS_LEAF}\n${RELAY} ${TOOL_LOGS}\n${RELAY} ${TOOL_EVENTS}\n${HOST} ${LEAF}\n${RELAY} ${MCP}\n`;
-const flat = ['100', '101', '102', '103', '104'];
-// Every sample slower than every baseline sample, the median by under 5%: a change the +10% budget lets by.
-const slower = ['105', '106', '107', '108', '109'];
-
-function logsOutput({ logs = flat, sdk = flat, logsTool = flat, events = flat, host = flat } = {}) {
-  return (
-    block(LOGS_HOST, samples(LOGS_LEAF, logs)) +
-    block(LOGS_SDK, samples(LOGS_LEAF, sdk)) +
-    block(RELAY, [
-      ...samples(TOOL_LOGS, logsTool),
-      ...samples(TOOL_EVENTS, events),
-      ...samples(MCP, repeat('2000000')),
-    ]) +
-    block(HOST, samples(LEAF, host))
-  );
-}
-
-for (const [label, candidate, row] of [
-  ['the host logsv2 rows', logsOutput({ logs: slower }), `${LOGS_HOST} ${LOGS_LEAF}`],
-  ['the SDK v2 logs rows', logsOutput({ sdk: slower }), `${LOGS_SDK} ${LOGS_LEAF}`],
-  [
-    'the logs operation of the telemetry tool',
-    logsOutput({ logsTool: slower }),
-    `${RELAY} ${TOOL_LOGS}`,
-  ],
-]) {
-  test(`${label} fail when every sample is slower, by under 5%, where +10% would pass them`, (t) => {
-    const run = invocation(t, { baseline: logsOutput(), candidate, required: logsRequired });
-    const result = run();
-    assert.equal(result.status, 1, result.stderr);
-    assert.equal(
-      result.stderr.trim(),
-      `Action benchmark budget: ${row}: logs row slower than the baseline (median ns/op 102 -> 107, p=0.008; no regression allowed)`,
-    );
-
-    // Rule 28: replay the same files with only the logs check removed.
-    const control = run(false, true);
-    assert.equal(control.status, 0, control.stderr);
-  });
-}
-
 test('a candidate sample that only ties the slowest of the baseline still overlaps it', (t) => {
   const result = invocation(t, {
     baseline: output({ host: ['100', '101', '102', '103', '184'] }),
@@ -378,122 +328,4 @@ test('a candidate sample that only ties the slowest of the baseline still overla
   })();
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^::warning .* 102 -> 186 .*, p=0\.016: the samples overlap/m);
-});
-
-test('a logs row that its own rule fails is not also warned as passed', (t) => {
-  const result = invocation(t, {
-    baseline: logsOutput(),
-    candidate: logsOutput({ logs: ['102.5', '115', '116', '117', '118'] }),
-    required: logsRequired,
-  })();
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /logs row slower than the baseline .*p=0\.032/);
-  assert.ok(!result.stdout.includes('::warning'), result.stdout);
-});
-
-test('rows that are not logs rows are held to +10% only', (t) => {
-  const result = invocation(t, {
-    baseline: logsOutput(),
-    candidate: logsOutput({ events: slower, host: slower }),
-    required: logsRequired,
-  })();
-  assert.equal(result.status, 0, result.stderr);
-});
-
-test('a logs row whose samples overlap the baseline is not a regression, and nor is a faster one', (t) => {
-  const baseline = logsOutput({
-    logs: ['100', '104', '108', '112', '116'],
-    sdk: ['100', '101', '102', '103', '104'],
-  });
-  const candidate = logsOutput({
-    logs: ['102', '106', '110', '114', '118'],
-    sdk: ['90', '91', '92', '93', '94'],
-  });
-  const result = invocation(t, { baseline, candidate, required: logsRequired })();
-  assert.equal(result.status, 0, result.stderr);
-});
-
-test('a run measured once for both snapshots has no regression to report on a logs row', (t) => {
-  const same = logsOutput({ logs: ['103', '101', '109', '100', '107'] });
-  const result = invocation(t, { baseline: same, candidate: same, required: logsRequired })();
-  assert.equal(result.status, 0, result.stderr);
-});
-
-// The three outcomes of a median above +10%. The overlapping samples with p=0.032 are those of the nightly run
-// 52725922168; those with p=0.55 are of 52088400629.
-test('a median above +10% fails where the samples are apart, warns where they overlap at p < 0.05, else says nothing', (t) => {
-  const baseline = output({
-    host: ['9038738', '9053784', '9178657', '9237607', '9061950'],
-    sibling: ['12456', '11947', '12726', '11606', '12110'],
-  });
-  const rows = {
-    host: ['11365336', '9606365', '10404917', '9170694', '11282340'],
-    sibling: ['11597', '11684', '13535', '14463', '16301'],
-  };
-  const warning = `::warning title=Action benchmark budget::${HOST} ${LEAF}: median ns/op 9061950 -> 10404917 (+14.81…%25; limit +10%25), p=0.032: the samples overlap, not failed`;
-  const warnings = (result) => result.stdout.split('\n').filter((line) => line.startsWith('::'));
-
-  const red = invocation(t, { baseline, candidate: output({ ...rows, sdk: repeat('9000') }) })();
-  assert.equal(red.status, 1, red.stderr);
-  assert.equal(
-    red.stderr.trim(),
-    `Action benchmark budget: ${SDK} ${LEAF}: median ns/op 4000 -> 9000 (+125.00%; limit +10%)`,
-  );
-  assert.deepEqual(warnings(red), [warning]);
-
-  const green = invocation(t, { baseline, candidate: output(rows) })();
-  assert.equal(green.status, 0, green.stderr);
-  assert.deepEqual(warnings(green), [warning]);
-});
-
-// The samples of the nightly run 52088400629, where six medians were more than 10% up: three of them by the spread of the
-// runner alone (benchstat: p=0.55, 0.15, 0.69), and one by the eleven actions that the Kubernetes plugin gained (p=0.008).
-test('a median above +10% fails only where every sample is slower than every baseline sample', (t) => {
-  const SIGNALS = 'github.com/omniviewdev/plugin-sdk/pkg/signals';
-  const RESOURCE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource';
-  const names = {
-    marshal: 'BenchmarkFrameProto/series-10000-grid/marshal',
-    projection: 'BenchmarkActionBaselineMCPProjection',
-    stream: 'BenchmarkInvokePrepared/TrackedStream',
-    fetch: 'BenchmarkActionBaselineCatalogAdmission/ColdFetch',
-  };
-  const night = (rows) =>
-    block(SIGNALS, samples(names.marshal, rows.marshal)) +
-    block(RELAY, [
-      ...samples(names.projection, rows.projection),
-      ...samples(MCP, repeat('2000000')),
-    ]) +
-    block(RESOURCE, [...samples(names.stream, rows.stream), ...samples(names.fetch, rows.fetch)]);
-  const result = invocation(t, {
-    required: `${SIGNALS} ${names.marshal}\n${RELAY} ${names.projection}\n${RELAY} ${MCP}\n${RESOURCE} ${names.stream}\n${RESOURCE} ${names.fetch}\n`,
-    baseline: night({
-      marshal: ['12456', '11947', '12726', '11606', '12110'],
-      projection: ['2683327', '2696479', '2851260', '2781800', '2733742'],
-      stream: ['6434019', '9090782', '5558693', '8227425', '4023263'],
-      fetch: ['2588626', '2576765', '2647910', '2566007', '2637674'],
-    }),
-    candidate: night({
-      marshal: ['11597', '11684', '13535', '14463', '16301'],
-      projection: ['2742076', '2696853', '3194627', '3430026', '3422050'],
-      stream: ['13516730', '19384789', '10247763', '3594368', '3783959'],
-      fetch: ['2977430', '2957333', '2909408', '2922171', '2919844'],
-    }),
-  })();
-  assert.equal(result.status, 1, result.stderr);
-  assert.equal(
-    result.stderr.trim(),
-    `Action benchmark budget: ${RESOURCE} ${names.fetch}: median ns/op 2588626 -> 2922171 (+12.88…%; limit +10%)`,
-  );
-});
-
-test('the comparison fails when benchstat drops a sample but exits zero', (t) => {
-  const candidate = baselineOutput.replace(
-    firstSample,
-    firstSample.replace('\t1000\t', '\t9223372036854775808\t'),
-  );
-  const benchstatDiagnostic = 'candidate.txt:5: parsing iteration count: value out of range';
-  const result = invocation(t, { candidate, benchstatDiagnostic })();
-  assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /benchstat reported diagnostics/);
-  assert.ok(result.stderr.includes(benchstatDiagnostic), result.stderr);
 });

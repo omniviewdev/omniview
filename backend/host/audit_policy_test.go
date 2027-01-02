@@ -698,8 +698,7 @@ func TestEventFilterReadsWailsFrames(t *testing.T) {
 		{"sender and array payload", &application.CustomEvent{
 			Name: "windows/changed", Data: []any{1, "a"}, Sender: "main",
 		}, true},
-		{"log lines", &application.CustomEvent{Name: "core/logs/lines/s1", Data: "line one\nline two"}, true},
-		{"log lines of contract v2", &application.CustomEvent{Name: "core/logs2/lines/s1", Data: `{"sources":[],"lines":[]}`}, true},
+		{"log lines", &application.CustomEvent{Name: "signals/s1", Data: `{"lines":["one\ntwo"]}`}, true},
 		{"dropped action stream notification", &application.CustomEvent{Name: "action/stream/r1"}, false},
 		{"dropped MCP status", &application.CustomEvent{Name: "mcp/status"}, false},
 		{"unlisted event", &application.CustomEvent{Name: "anything/else", Data: 1}, false},
@@ -726,12 +725,6 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		reflected[fqn] = struct{}{}
 	}
 	methods := []string{
-		plugin + "/logs.ServiceWrapper.CreateSession",
-		plugin + "/logs.ServiceWrapper.SendCommand",
-		plugin + "/logsv2.ServiceWrapper.CreateSession",
-		plugin + "/logsv2.ServiceWrapper.UpdateSelection",
-		plugin + "/logsv2.ServiceWrapper.CloseSession",
-		plugin + "/logsv2.ServiceWrapper.AckLines",
 		"github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.Open",
 		plugin + "/devserver.ServiceWrapper.GetDevServerLogs",
 		plugin + "/devtools.ServiceWrapper.Logs",
@@ -746,7 +739,7 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		verdict := policy.EvaluateRuntime(runtimeRequest(callBody(`"methodName":` + strconv.Quote(fqn))))
 		require.True(t, verdict.Allowed, "%s: %s", fqn, verdict.Reason)
 	}
-	events := []string{"core/logs/lines/s1", "core/logs2/lines/s1", "core/logs2/event/s1", "signals/00000000-0000-4000-8000-000000000001", "plugin/devserver/log"}
+	events := []string{"signals/00000000-0000-4000-8000-000000000001", "plugin/devserver/log"}
 	for _, name := range events {
 		decision, _, matched := policy.ClassifyEvent(name)
 		require.Equal(t, auditgate.Allow, decision, name)

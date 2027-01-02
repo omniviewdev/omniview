@@ -8,7 +8,6 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/networker"
 	"github.com/omniviewdev/plugin-sdk/pkg/v1/settings"
@@ -16,14 +15,13 @@ import (
 
 // NativeProviders is one activation's SDK provider graph. Construct fresh providers
 // for each activation; never share providers between backend generations.
-// Resource and exec controllers own Close, logs owns Close when available,
-// networking owns StopAll, and metrics owns cancellation of its streams.
+// Resource and exec controllers own Close, networking owns StopAll, and metrics
+// owns cancellation of its streams.
 // Settings exposes no disposal contract. Shutdown owns only shared
 // clients and other aggregate resources after all controllers have retired.
 type NativeProviders struct {
 	Resource resourcev2.Provider
 	Exec     exec.Provider
-	Logs     logs.Provider
 	// Metric requires discovery only. Finite and legacy execution are independent
 	// capabilities, so finite-only sources need no dummy Query or Stream methods.
 	Metric interface {
@@ -57,7 +55,6 @@ func ComposeNativeBackend(native NativeProviders) (*InProcessBackend, error) {
 		present  bool
 	}{
 		{"exec", native.Exec, native.Exec != nil},
-		{"log", native.Logs, native.Logs != nil},
 		{"metric", native.Metric, native.Metric != nil},
 		{"networker", native.Networker, native.Networker != nil},
 	}

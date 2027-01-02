@@ -12,7 +12,7 @@ import { useViewTitle } from '../../viewTitleHook';
 
 /** What the host counts of the calls that one load of a contributor makes through its copy: written by the copy, read by whoever shows it (`ExtensionAuthority.backendCalls`, for the Extensions page). */
 export type RuntimeCalls = {
-  /** Every call of the copy: a hook counts once for each render that calls it, and a function a hook handed back, or `openLogSession`, once for each call. The pure helpers are not calls. */
+  /** Every call of the copy: a hook counts once for each render that calls it, and a function a hook handed back, or `openSignalLogs`, once for each call. The pure helpers are not calls. */
   calls: number;
   /** The calls the copy refused (its load was withdrawn, or the plugin has no backend) and the failures that the runtime told the window's activity centre of for the contributor's views. A failure that a hook hands back as state (`error`, a `phase` of `error`) is the view's to show, and is not counted. */
   failed: number;
@@ -328,10 +328,6 @@ export function contributorRuntime(
     listConnections: (options) => {
       ready('listConnections');
       return own.listConnections(options);
-    },
-    openLogSession: (request, options) => {
-      ready('openLogSession');
-      return track(own.openLogSession(request, options));
     },
     openSignalLogs: (request, options) => {
       ready('openSignalLogs');

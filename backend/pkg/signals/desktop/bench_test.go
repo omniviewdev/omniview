@@ -26,11 +26,8 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// The benchmarks of this file and of e2e_bench_test.go are the host's rows of the logs comparison suite for signals (docs/signals/budgets.md, "Host delivery"). They
-// have the names and the shapes of the rows of backend/pkg/plugin/logsv2, so that benchstat pairs them. SIGNALS_TRANSPORT=fetch has a session hold its large payloads,
+// The benchmarks of this file and of e2e_bench_test.go are the host's rows of docs/logengine/budgets.md. SIGNALS_TRANSPORT=fetch has a session hold its large payloads,
 // as a window that asks for that transport does; without it every payload is in its event.
-//
-//	scripts/signals/logs-compare.sh host-signals
 
 func benchFetch() bool { return os.Getenv("SIGNALS_TRANSPORT") == "fetch" }
 
@@ -89,7 +86,7 @@ func percentile(sorted []int64, p float64) float64 {
 	return float64(sorted[min(rank, len(sorted)-1)]) / 1000
 }
 
-// benchShape is a kind of line of the comparison suite, and how many of them a frame carries: the shapes of the rows of logs v2, byte for byte.
+// benchShape is a kind of line, and how many of them a frame carries.
 type benchShape struct {
 	name    string
 	lines   int
@@ -270,7 +267,7 @@ func rowsIn(payload string) int {
 	}
 }
 
-// BenchmarkWindowAppend is what the queue does with a frame to make it the payloads that it asks for. Unlike the row of logs v2 it writes the JSON of the lines here.
+// BenchmarkWindowAppend is what the queue does with a frame to make it the payloads that it asks for.
 func BenchmarkWindowAppend(b *testing.B) {
 	for _, shape := range benchShapes() {
 		b.Run(shape.name, func(b *testing.B) {
@@ -491,7 +488,7 @@ func stalledRows(b *testing.B, signal string, frames, rows int, first func(*hubt
 	b.ReportMetric(float64(longest.Microseconds()), "longest-send-us")
 }
 
-// BenchmarkStalledWindow is the lines that logs v2's row sends: 3,000 frames of 100 lines of 120 bytes, which is 30 seconds at 10,000 lines a second.
+// BenchmarkStalledWindow is 3,000 frames of 100 lines of 120 bytes, which is 30 seconds at 10,000 lines a second.
 func BenchmarkStalledWindow(b *testing.B) {
 	shape := benchShapes()[0]
 	stalledRows(b, "app.logs", 3000, shape.lines, func(provided *hubtest.Session) func(int) signals.Frame {

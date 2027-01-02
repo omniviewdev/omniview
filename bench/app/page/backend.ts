@@ -14,7 +14,7 @@ const unhandled = new Set<string>();
 
 /**
  * Register a handler for a binding method. `name` matches the end of the
- * binding path, e.g. "resource/servicewrapper.List" or "logs/servicewrapper.CreateSession".
+ * binding path, e.g. "resource/servicewrapper.List" or "exec/servicewrapper.CreateSession".
  */
 export function handle(name: string, fn: Handler): void {
   handlers.set(name, fn);

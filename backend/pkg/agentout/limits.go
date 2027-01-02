@@ -36,14 +36,9 @@ const (
 	// internal/mcprelay/resource_tools.go.
 	EventsMax = 256
 
-	// LogTailDefault is how many log lines a call gets when it names no count. It came
-	// from headlessDefaultTail in backend/pkg/plugin/logsv2/headless.go and the literal
-	// 200 in backend/pkg/plugin/logs/headless.go.
+	// LogTailDefault is how many log lines a call gets when it names no count.
 	LogTailDefault = 200
-	// LogTailMax is the most log lines that one call asks for. It came from
-	// resourceLogTailMax in internal/mcprelay/resource_tools.go, headlessMaxTail in
-	// backend/pkg/plugin/logsv2/headless.go and the literal 5000 in
-	// backend/pkg/plugin/logs/headless.go.
+	// LogTailMax is the most log lines that one call asks for.
 	LogTailMax = 5000
 
 	// MetricPointsMax is the most points of a metric that one call gets. It came from

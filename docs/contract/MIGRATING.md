@@ -30,6 +30,25 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 
 ## Entries
 
+### `host/ui-runtime@2`, the capabilities `log` and `log.v2`: logs are read as signals (in place)
+
+**What broke.** `openLogSession`, `LogSessionOpenRequest`, `LogSessionOrigin` and `LogSessionSnapshot.endMessage` are gone from `@omniviewdev/runtime/ui/v2`, and the host starts nothing for a plugin's capability `log` or `log.v2`.
+
+**Why.** There were three ways to a log. Signals is the one that windows, agents and checks share.
+
+| Before | After |
+|---|---|
+| The SDK's `pkg/v1/logs` or `pkg/v2/logs`, and `log` or `log.v2` in `plugin.yaml` | The SDK's `pkg/signals/logs`, and `signals` |
+| `openLogSession({ origins: [{ resourceKey, resourceId, resourceData, reference, route }], … })` | `openSignalLogs({ signal, subject: { reference }, … })`, with the id of the logs signal that the plugin's catalog lists for the type |
+| `tailBudget`, `sinceTime` | `tail`, `since` |
+| `LogSessionOpenRequest['sourceVisual']` | `SignalLogRequest['sourceVisual']` |
+
+`plugin`, `connection`, `selection`, `limit`, `follow`, `sinceSeconds`, `previous`, `opening` and the `LogSession` that comes back are as they were.
+
+**Plugin changes.** Serve the logs as a signal, move each call as above, drop the old capability, and release. A plugin whose page imports `openLogSession` is refused until it is updated, as its build facts name it. One that only still declares `log` or `log.v2` runs, and its page under Plugins says that the capability is not used.
+
+**First-party plugins.** `omniview-plugin-kubernetes`, in its own pull request.
+
 ### `host/kit@0`, `host/ui-runtime@2`: a connection is drawn by its identity; what drew it otherwise is deprecated
 
 **What changes.** The host makes letters and a colour for every connection and keeps what a person chose for it (letters, a glyph, a picture, a colour). Its `identity` (`ConnectionV1.identity`, or `connectionIdentity({ plugin, key, name })` of `@omniviewdev/runtime/ui/v2`) stands for it, and `Avatar` and the parts that name a connection take it as `identity`. Deprecated: `connectionVisualKey`; and in the kit `avatarColorOf`, `AvatarShape`, `TabTooltipConnection`, and `Avatar` with `name`, `icon`, `image`, `color`, `shape` or `visual`. Nothing breaks: all of them still work. One thing looks different: an `Avatar` that is given no `shape` is a rounded square and no longer a circle.
@@ -179,7 +198,7 @@ A new entry for an SDK surface (`sdk/*`) goes in the [SDK's log](https://github.
 | `usePluginRouter`, `Link` | the routes of `contributionV1`, `openResource`, and the kit's links |
 | `usePluginData`, `useScopedSettings` | `pluginData`; `settings` of a page's context |
 | `useMetricStream`, `useResourceMetrics` | `useSignalQuery`, `useTableSignalDemand` |
-| `useLogSession` | `openLogSession` or `openSignalLogs` |
+| `useLogSession` | `openSignalLogs` |
 | `useConfirmationModal` | the kit's `ConfirmDialog`; for an action, the question that `runAction` asks |
 | `useRightDrawer`, `useBottomDrawer` | the kit's `Sheet` |
 | `useExec`, `useNativeExec` | none: a page has no call that opens a terminal |

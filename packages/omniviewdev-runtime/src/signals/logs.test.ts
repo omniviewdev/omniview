@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetSweep } from './ids';
-import { openSignalLogs, type SignalLogRequest } from './logs';
+import { openSignalLogs } from './logs';
+import type { SignalLogRequest } from './logTypes';
 
 // The host here is the bound calls and the topics. It answers when the test says, and sends what the test sends.
 const host = vi.hoisted(() => {
@@ -752,5 +753,142 @@ describe('openSignalLogs', () => {
     expect(session.getSnapshot().state).toBe('ended');
     expect(session.stats().held).toBe(0);
     await expect(session.sources.list({}, undefined)).rejects.toThrow('The log session is closed.');
+  });
+
+  it('lists at most 1,000 sources that were removed, but never lets go of one that is pinned, has a line that is held, or came back', async () => {
+    const { session, rows, event, answer } = await open();
+    await answer();
+    const removed = async (id: string, over = {}) =>
+      event({ kind: 'source', source: source(id, { state: 'removed', selected: false, ...over }) });
+    const ids = async () => {
+      await vi.advanceTimersByTimeAsync(50);
+      return session.getSnapshot().sources.map(({ id }) => id);
+    };
+    await rows([frame([{ n: 1, text: 'its last words' }], [{ n: 1, id: 'read' }])]);
+    await removed('read');
+    await removed('pinned', { pinned: true });
+    await removed('back');
+    await event({ kind: 'source', source: source('back') });
+    for (let index = 0; index < 1000; index += 1) {
+      await removed(`pod-${String(index)}`);
+    }
+
+    expect((await ids()).slice(0, 4)).toEqual(['read', 'pinned', 'back', 'pod-2']);
+    expect(session.read(10).lines).toMatchObject([{ text: 'its last words' }]);
+    await removed('pod-1000');
+    expect((await ids()).slice(0, 3)).toEqual(['pinned', 'back', 'pod-2']);
+  });
+
+  describe('how it is read on in another session', () => {
+    const now = 1_764_000_000_000;
+    beforeEach(() => {
+      vi.setSystemTime(now);
+      host.catalog = {
+        failures: [],
+        signals: [
+          { id: 'alpha.logs', dimensions: [], options: [{ kind: 'since', label: 'Since' }] },
+        ],
+      };
+    });
+    const at = (n: number, seconds: number) => ({
+      n,
+      text: 'x',
+      at: (now - seconds * 1000) * 1000,
+    });
+
+    it('reads from a minute before its latest line, as plain data without a function or what it opened with', async () => {
+      const { session, rows, answer } = await open({
+        limit: 5,
+        tail: 10,
+        previous: true,
+        sourceVisual: () => undefined,
+        opening: 'Followed again',
+      });
+      await answer();
+      const kept = { ...request, limit: 5, previous: true };
+      expect(session.read(10).lines).toMatchObject([
+        { text: 'Followed again', source: '', timestamp: '', origin: 'system' },
+      ]);
+      expect(session.continuation()).toEqual({ request: { ...kept, tail: 10 }, missing: false });
+      await rows([
+        frame([at(1, 1), at(1, 900), { n: 1, text: 'no time' }], [{ n: 1, id: 'main' }]),
+      ]);
+      expect(session.continuation()).toEqual({
+        request: { ...kept, since: new Date(now - 61_000) },
+        missing: false,
+      });
+      expect(JSON.parse(JSON.stringify(session.continuation().request))).toEqual({
+        ...kept,
+        since: new Date(now - 61_000).toISOString(),
+      });
+    });
+
+    it('begins where it began when nothing was written since, and reads its own tail where the signal knows no Since', async () => {
+      const since = new Date(now - 3_600_000);
+      const quiet = await open({ since });
+      await quiet.answer();
+      expect(quiet.session.continuation().request.since).toBe(since);
+
+      host.catalog = { failures: [], signals: [] };
+      const other = await open();
+      await other.answer();
+      await other.rows([frame([at(1, 1)], [{ n: 1, id: 'main' }])]);
+      expect(other.session.continuation().request).not.toHaveProperty('since');
+    });
+
+    it('reads from the source that is behind the others, and says when that is further back than it reads', async () => {
+      const { session, rows, event, answer } = await open();
+      await answer();
+      for (const id of ['a', 'b', 'quiet']) {
+        await event({ kind: 'source', source: source(id) });
+        await event({ kind: 'caughtUp', sourceId: id });
+      }
+      const from = () => (now - (session.continuation().request.since?.getTime() ?? 0)) / 1000;
+      await rows([
+        frame(
+          [at(3, 3000), at(1, 0)],
+          [
+            { n: 1, id: 'a' },
+            { n: 2, id: 'b' },
+            { n: 3, id: 'quiet' },
+          ],
+        ),
+      ]);
+      expect(from(), 'a source that has written nothing for long is not behind').toBe(60);
+      await rows([frame([at(2, 300)])]);
+      expect(from(), 'its lines come live with the time of a clock that is behind').toBe(360);
+      expect(session.continuation().missing).toBe(false);
+      await rows([frame([at(2, 10)])]);
+      expect(from()).toBe(60);
+      await event({ kind: 'source', source: source('b', { state: 'reconnecting' }) });
+      vi.setSystemTime(now + 900_000);
+      await rows([frame([at(1, -900)])]);
+      expect(from(), 'its stream broke 900 s before the latest line, which is too far').toBe(
+        60 + 600 - 900,
+      );
+      expect(session.continuation().missing).toBe(true);
+      await event({ kind: 'source', source: source('b') });
+      expect(from()).toBe(60 - 900);
+      expect(session.continuation().missing).toBe(false);
+    });
+
+    it('never reads from the future, where a node whose clock is ahead has written', async () => {
+      const { session, rows, answer } = await open();
+      await answer();
+      await rows([
+        frame(
+          [at(1, -3600), at(2, 1)],
+          [
+            { n: 1, id: 'ahead' },
+            { n: 2, id: 'right' },
+          ],
+        ),
+      ]);
+      // The other one's line came live, and yet an hour behind the latest of all.
+      expect(session.continuation()).toMatchObject({
+        request: { since: new Date(now - 61_000) },
+        missing: false,
+      });
+    });
   });
 });

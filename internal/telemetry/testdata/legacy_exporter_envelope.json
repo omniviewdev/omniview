@@ -100,16 +100,6 @@
     },
     {
       "kind": "span",
-      "name": "frontend.logs.session",
-      "traceId": "TRACE",
-      "spanId": "SPAN",
-      "startMs": 0,
-      "endMs": 0,
-      "status": "unset",
-      "attrs": {}
-    },
-    {
-      "kind": "span",
       "name": "frontend.port_forward.operation",
       "traceId": "TRACE",
       "spanId": "SPAN",

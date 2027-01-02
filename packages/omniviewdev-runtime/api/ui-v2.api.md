@@ -2383,7 +2383,7 @@ export interface LogSelectionResult {
 // @public
 export interface LogSession {
     readonly close: () => Promise<void>;
-    readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
+    readonly continuation: () => LogSessionContinuation;
     readonly getSnapshot: () => LogSessionSnapshot;
     readonly id: string;
     readonly pause: () => void;
@@ -2417,7 +2417,7 @@ export interface LogSessionCause {
 // @public
 export interface LogSessionContinuation {
     readonly missing: boolean;
-    readonly request: LogSessionOpenRequest;
+    readonly request: SignalLogRequest;
 }
 
 // @public
@@ -2434,34 +2434,9 @@ export interface LogSessionOpenOptions {
 }
 
 // @public
-export interface LogSessionOpenRequest {
-    readonly connection: string;
-    readonly follow?: boolean | undefined;
-    readonly limit?: number | undefined;
-    readonly opening?: string | undefined;
-    readonly origins: readonly LogSessionOrigin[];
-    readonly plugin: string;
-    readonly previous?: boolean | undefined;
-    readonly selection?: LogSourceSelection | undefined;
-    readonly sinceSeconds?: number | undefined;
-    readonly sinceTime?: Date | undefined;
-    readonly sourceVisual?: ((source: LogSourceVisualInput) => LogSourceVisual | undefined) | undefined;
-    readonly tailBudget?: number | undefined;
-}
-
-// @public
 export interface LogSessionOption {
     // (undocumented)
     readonly label: string;
-}
-
-// @public
-export interface LogSessionOrigin {
-    readonly reference?: ResourceReference | undefined;
-    readonly resourceData?: Value | undefined;
-    readonly resourceId: string;
-    readonly resourceKey: string;
-    readonly route?: AccessRoute | undefined;
 }
 
 // @public
@@ -2474,7 +2449,6 @@ export interface LogSessionRetrying {
 export interface LogSessionSnapshot {
     readonly cause: LogSessionCause | undefined;
     readonly dimensions: readonly LogSessionDimension[] | undefined;
-    readonly endMessage?: string | undefined;
     readonly id: string;
     readonly options: LogSessionSupportedOptions;
     readonly paused: boolean;
@@ -2711,9 +2685,6 @@ export function offeredGraphLenses(choices: readonly GraphLens[], roles: readonl
 
 // @public
 export type OpenedResource = 'opened' | 'unavailable';
-
-// @public
-export function openLogSession(request: LogSessionOpenRequest, options?: LogSessionOpenOptions): LogSession;
 
 // @public
 export type OpenPageOptionsV1 = {
@@ -3667,6 +3638,7 @@ export interface SignalLogRequest {
     readonly connection: string;
     readonly follow?: boolean | undefined;
     readonly limit?: number | undefined;
+    readonly opening?: string | undefined;
     readonly plugin: string;
     readonly previous?: boolean | undefined;
     readonly selection?: LogSourceSelection | undefined;

@@ -30,7 +30,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	pluginexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	pluginmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog"
@@ -239,8 +238,6 @@ func NewManager(
 	settingsController settings.Controller,
 	execController pluginexec.Controller,
 	networkerController networker.Controller,
-	logsController pluginlogs.Controller,
-	logsV2Controller plugintypes.Controller,
 	metricController pluginmetric.Controller,
 	signalsController plugintypes.Controller,
 	boundary *invocation.Boundary,
@@ -263,8 +260,6 @@ func NewManager(
 			capability.Settings:  settingsController,
 			capability.Exec:      execController,
 			capability.Networker: networkerController,
-			capability.Log:       logsController,
-			capability.LogV2:     logsV2Controller,
 			capability.Metric:    metricController,
 			capability.Signals:   signalsController,
 		},

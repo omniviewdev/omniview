@@ -1,4 +1,4 @@
-import type { LogSessionOpenRequest } from '@omniviewdev/runtime/ui/v2';
+import type { SignalLogRequest } from '@omniviewdev/runtime/ui/v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, restorePanel, serialise, type PanelStore } from '../../core/panel';
 import type { LogTarget } from './feed';
@@ -10,17 +10,17 @@ import { followedAgain, LOGS_TOOL } from './tool';
 // A window that loads again while logs are open (its page crashed): what was kept of them, and the same log followed again in the same tab.
 
 const LAST = new Date('2026-12-26T05:22:47.701Z');
-const request = (over: Partial<LogSessionOpenRequest> = {}): LogSessionOpenRequest => ({
+const request = (over: Partial<SignalLogRequest> = {}): SignalLogRequest => ({
   plugin: 'acme',
   connection: 'conn-1',
-  origins: [{ resourceKey: 'k', resourceId: 'worker' }],
+  signal: 'acme.logs',
   ...over,
 });
 
 type Window = {
   readonly store: PanelStore;
   readonly streams: LogStreams;
-  readonly opened: ReturnType<typeof vi.fn<(asked: LogSessionOpenRequest) => FakeFeed>>;
+  readonly opened: ReturnType<typeof vi.fn<(asked: SignalLogRequest) => FakeFeed>>;
 };
 
 /** One browser tab: its sessionStorage and the saved panel live from one load of the window to the next. */
@@ -48,7 +48,7 @@ function browser() {
       });
       store.registerTool(LOGS_TOOL);
       store.syncPlugins([{ id: 'acme', tools: [] }]);
-      const opened = vi.fn((_: LogSessionOpenRequest) => fakeFeed({ state: 'streaming' }));
+      const opened = vi.fn((_: SignalLogRequest) => fakeFeed({ state: 'streaming' }));
       const streams = createLogStreams(store, {
         newId: () => `log-${String(++ids)}`,
         warn: vi.fn(),
@@ -75,8 +75,8 @@ const target = (feed: FakeFeed, id = 'deployment/worker'): LogTarget => ({
   open: () => feed,
 });
 const following = (
-  over: Partial<LogSessionOpenRequest> = {},
-): { feed: FakeFeed; reads: (asked: LogSessionOpenRequest) => void } => {
+  over: Partial<SignalLogRequest> = {},
+): { feed: FakeFeed; reads: (asked: SignalLogRequest) => void } => {
   let now = request(over);
   return {
     feed: {
@@ -103,7 +103,7 @@ describe('a window that loads again with a log open', () => {
     const first = tab.load();
     const { feed, reads } = following();
     const id = first.streams.open(target(feed))?.id ?? '';
-    reads(request({ sinceTime: LAST }));
+    reads(request({ since: LAST }));
     vi.advanceTimersByTime(5000);
     tab.crash();
 
@@ -120,7 +120,7 @@ describe('a window that loads again with a log open', () => {
     expect(second.opened).toHaveBeenCalledOnce();
     expect(second.opened.mock.calls[0]?.[0]).toMatchObject({
       ...request(),
-      sinceTime: LAST,
+      since: LAST,
       opening: followedAgain(LAST),
     });
     expect(changed).toHaveBeenCalled();

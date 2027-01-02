@@ -1,7 +1,7 @@
-// The lines that a log session holds for a reader that reads at its own pace: a bounded buffer, what it dropped and what the host dropped between the lines it holds, and the batches that are read out of it. Both log sessions use it
-// (`openLogSession`, src/logSession.ts, and `openSignalLogs`, src/signals/logs.ts).
+// The lines that a log session holds for a reader that reads at its own pace: a bounded buffer, what it dropped and what the host dropped between the lines it holds, and the batches that are read out of it
+// (`openSignalLogs`, src/signals/logs.ts).
 
-import type { LogLine, LogSessionBatch } from './logSessionTypes';
+import type { LogLine, LogSessionBatch } from './logTypes';
 
 /** Lines held unread: the viewer's own cap (docs/ui-next/optimisations.md, HLT-4 and HLT-6). */
 export const DEFAULT_MAX_LINES = 100_000;

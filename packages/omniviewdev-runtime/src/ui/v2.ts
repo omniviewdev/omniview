@@ -655,13 +655,10 @@ export type {
   PluginTelemetryValue,
 } from './pluginTelemetry';
 
-// The log viewer's data contract for a SET of sources (LOGS-MS S2b, log contract v2): opens a session on a resource and returns a framework-free store of the lines of the sources that stream and the status of each source, with the bounds, the pause and the
-// drop counts a viewer needs and the calls that page the catalog of the sources and change which of them stream (src/logSession.ts says how it works). It is a kit `LogFeed` as it is, and the contract's `LogFeedV1`. A MINOR addition, on the terms of rule 4:
-// a host that predates it has an entry without the name, so a plugin tests for it. The contributor's copy of this entry has it, bound to the contributor's own plugin and closed when its load ends (`ui-next/plugins/host/extensionRuntime.ts`).
-export { openLogSession } from '../logSession';
-// The same log store over a logs signal of one subject (src/signals/logs.ts): the lines of the sources that stream, their states, and the calls that page them and change which of them stream. A MINOR addition, as above.
+// The log viewer's data contract for a SET of sources: opens a live session of a logs signal of one subject and returns a framework-free store of the lines of the sources that stream and the status of each source, with the bounds, the pause and the
+// drop counts a viewer needs and the calls that page the catalog of the sources and change which of them stream (src/signals/logs.ts says how it works). It is a kit `LogFeed` as it is, and the contract's `LogFeedV1`.
+// The contributor's copy of this entry has it, bound to the contributor's own plugin and closed when its load ends (`ui-next/plugins/host/extensionRuntime.ts`).
 export { openSignalLogs } from '../signals/logs';
-export type { SignalLogRequest } from '../signals/logs';
 export type {
   LogBatch,
   LogFacet,
@@ -678,9 +675,7 @@ export type {
   LogSessionDimension,
   LogSessionOpenOptions,
   LogSessionContinuation,
-  LogSessionOpenRequest,
   LogSessionOption,
-  LogSessionOrigin,
   LogSessionSnapshot,
   LogSessionSource,
   LogSessionSourceState,
@@ -700,4 +695,5 @@ export type {
   LogSourceVisualInput,
   LogStreamState,
   LogStreamStats,
-} from '../logSessionTypes';
+  SignalLogRequest,
+} from '../signals/logTypes';

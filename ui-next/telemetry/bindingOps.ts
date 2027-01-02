@@ -19,8 +19,6 @@ export const SERVICE_DOMAINS: Readonly<Record<string, OpDomain>> = Object.freeze
   _resource_graphqueryservice: 'graph',
   _resource_graphhistoryadminservice: 'graph',
   _exec_servicewrapper: 'exec',
-  _logs_servicewrapper: 'logs',
-  _logsv2_servicewrapper: 'logs',
   _metric_servicewrapper: 'metric',
   _networker_servicewrapper: 'networker',
   _actions_service: 'action',

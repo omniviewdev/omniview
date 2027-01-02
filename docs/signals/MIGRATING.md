@@ -2,8 +2,8 @@
 
 ## Kubernetes and AWS
 
-Both plugins now serve signals **beside** what they served before. Nothing was removed, so nothing has to be moved yet:
-the finite metrics API, logs v2 and resource events answer as they did. Kubernetes serves `cpu.usage`,
+Both plugins serve signals **beside** what they served before: the finite metrics API and resource events answer as they
+did. Logs are read as signals alone ([migration](../contract/MIGRATING.md#entries)). Kubernetes serves `cpu.usage`,
 `memory.working_set`, `logs`, `events` and the recipes of a Pod's queries; a recipe is answered only by a data source a
 person has bound to the cluster connection. [The proof script](s5-proof.md) walks through it.
 

@@ -85,10 +85,10 @@ const (
 	MaxLiveSessions = 256
 	// MaxPrincipalLiveSessions is the share of one caller, the cap on the sessions of one window.
 	MaxPrincipalLiveSessions = 64
-	// OpenDeadline bounds the wait for a provider to open a live session. It is logs v2's.
+	// OpenDeadline bounds the wait for a provider to open a live session.
 	OpenDeadline = 90 * time.Second
 	// CloseDeadline bounds the close of a provider's session. It is longer than the ten seconds that a plugin waits for the
-	// goroutines of a session, as logs v2's is.
+	// goroutines of a session.
 	CloseDeadline = 15 * time.Second
 
 	// MaxSourceRecords bounds the sources whose health is kept. One more takes the place of the one that was written longest ago, which then reads as not read yet.

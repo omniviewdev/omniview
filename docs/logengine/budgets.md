@@ -4,13 +4,13 @@ What a log costs on its way to a window or an agent, so that no later phase make
 
 ## Before the old contracts go (Y0)
 
-Logs v2 beside signals, taken before logs v2 is deleted: the last time both could be measured in one run.
+Logs v2 beside signals, taken before logs v2 was deleted: the last time both could be measured in one run.
 
 | | |
 |---|---|
 | Machine | 4-CPU Intel Xeon at 2.30 GHz (cloud machine), linux/amd64, Go 1.27.5. The process is held to 2 CPUs with `GOMAXPROCS=2`, not in a container. Nothing else ran: load average 0.1 before, 0.6 at most during the run. |
 | Commit | `3e476b6d3`, with the plugin SDK's faster long lines ([plugin-sdk #392](https://github.com/omniviewdev/plugin-sdk/pull/392)) |
-| Rows | `BenchmarkThroughput` and `BenchmarkHostToWindow` of `backend/pkg/plugin/logsv2` and of `backend/pkg/signals/desktop`, ten samples of each at `-benchtime 300ms`, the two sides in turn: the median. The scenarios under "End to end" ran once, without that change of the SDK. `p` is the two-sided Mann-Whitney test. |
+| Rows | `BenchmarkThroughput` and `BenchmarkHostToWindow` of `backend/pkg/plugin/logsv2` and of `backend/pkg/signals/desktop`, at that commit (the first is gone since), ten samples of each at `-benchtime 300ms`, the two sides in turn: the median. The scenarios under "End to end" ran once, without that change of the SDK. `p` is the two-sided Mann-Whitney test. |
 
 These numbers are of this machine and are compared with no other. The rows are 100 lines, or one of 1 MiB. Times are per row.
 

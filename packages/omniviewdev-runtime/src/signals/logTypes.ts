@@ -1,17 +1,16 @@
-// The types of the log session of contract v2: what `openLogSession` (src/logSession.ts) takes and what it hands back, as the curated entry `@omniviewdev/runtime/ui/v2` exports them. The host's side of the contract is the package comment of
-// backend/pkg/plugin/logsv2 (doc.go); the shapes here are the runtime's reading of it.
+// The types of a log session: what `openSignalLogs` (src/signals/logs.ts) hands back, as the curated entry `@omniviewdev/runtime/ui/v2` exports them.
 //
 // A session shows the lines of a SET of sources: the pods that a workload owns, the log files of the instances of a group. The plugin owns the catalog of the sources of a resource, which of them stream, and the limit on how many do; the session keeps
 // the lines of the ones that stream and says, for each source, what it is doing. The object it hands back is a kit `LogFeed` as it is (a type test proves it: ui-next/plugins/contract/logFeedSession.test.ts), with a `close`, and with more that a viewer
 // of several sources needs: the sources and their states, the counts of the session, what its resource declares, and the calls that page its catalog and change its selection.
 
-import type { AppError } from './errors/types';
-import type { AccessRoute, ResourceReference, Value } from './resource/v2/domain';
+import type { AppError } from '../errors/types';
+import type { SignalSubjectRequest } from './request';
 
 /** How serious a line is, as the BACKEND says. The SDK has the field and sets it for no line today: a consumer that wants a level detects one from the text. */
 export type LogLineLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
-/** `previous` is output kept from an earlier instance of the source, `system` a message of the log engine itself. */
+/** `previous` is output kept from an earlier instance of the source, `system` a message of the plugin's reader itself. */
 export type LogLineOrigin = 'current' | 'previous' | 'system';
 
 /** One line of a log. Immutable: a consumer may keep the object and compare it by identity. */
@@ -77,20 +76,6 @@ export interface LogStreamStats {
   readonly live: number | undefined;
 }
 
-/** A resource whose sources a session reads: for a workload, its own record and the plugin's key for its kind. A session takes exactly one origin while the host does. */
-export interface LogSessionOrigin {
-  /** The plugin's key for the kind of resource; the key its `GetSupportedResources` lists the resource by. */
-  readonly resourceKey: string;
-  /** The resource's id. */
-  readonly resourceId: string;
-  /** The record of the resource, as the data hooks return it: a plugin may read what it needs of the resource from it. */
-  readonly resourceData?: Value | undefined;
-  /** The reference the host admitted the record under, when the plugin reads through one. */
-  readonly reference?: ResourceReference | undefined;
-  /** The connection the reference was admitted for. */
-  readonly route?: AccessRoute | undefined;
-}
-
 /** A narrowing by one dimension (a key of the labels of the sources): the sources whose value for `key` is one of `values`, or, with `not`, is none of them. A source with no value for the key fails a positive filter and passes a negated one. */
 export interface LogSourceFilter {
   readonly key: string;
@@ -109,7 +94,7 @@ export interface LogSourceRule {
 
 /**
  * Which sources of a session stream: the sources any rule matches, and the ones named in `include` (pinned), and never the ones in `exclude`. A selection with no rule is fixed: sources that join the catalog later are not selected.
- * A source is named by the id that its lines and its listing carry (`LogLine.source`, `LogSessionSource.id`): the id the plugin gave it, and for a session with more than one origin that id after the number of its origin and a slash.
+ * A source is named by the id that its lines and its listing carry (`LogLine.source`, `LogSessionSource.id`), which the plugin gave it.
  */
 export interface LogSourceSelection {
   readonly rules: readonly LogSourceRule[];
@@ -117,30 +102,32 @@ export interface LogSourceSelection {
   readonly exclude: readonly string[];
 }
 
-/** What to read, and how. The members of the session that cannot change (follow, tail budget, since, previous) are fixed for its life: to change one, close the session and open another. */
-export interface LogSessionOpenRequest {
-  /** The plugin that serves the resource, by the id it is installed under. */
+/** What to read, and how. What cannot change (follow, tail, since, previous) is fixed for the life of the session. */
+export interface SignalLogRequest {
+  /** The plugin that serves the signal, by the id it is installed under: it is the subject's plugin. */
   readonly plugin: string;
-  /** The connection to read through. */
+  /** The connection to read through: the subject's. */
   readonly connection: string;
-  /** The resources whose sources are read. */
-  readonly origins: readonly LogSessionOrigin[];
-  /** Which sources stream. Absent: the plugin's default sources, which is what a viewer wants; to select none, give a selection with nothing in it. */
+  /** The one resource whose log is read; left out, the connection itself. */
+  readonly subject?: Pick<SignalSubjectRequest, 'reference' | 'part'> | undefined;
+  /** The id of a logs signal, as the catalog of the subject lists it. */
+  readonly signal: string;
+  /** Which sources stream. Absent: the source's default sources; to select none, give a selection with nothing in it. */
   readonly selection?: LogSourceSelection | undefined;
-  /** How many sources may stream at once. Absent or 0: the plugin's default; above the ceiling of the resource: the ceiling. */
+  /** How many sources may stream at once. Absent or 0: the source's default. */
   readonly limit?: number | undefined;
   /** Keep reading as lines are written (default true). */
   readonly follow?: boolean | undefined;
-  /** The lines wanted for the whole view, which the host shares out: each source gets at least 50 and its part of the rest at its first opening. Absent: 1,000 (a view must not start with an unbounded history read), unless the request has a Since (`sinceSeconds` or `sinceTime`): then no tail budget is sent and the whole range is read, with the view's own buffer as the bound. A budget given is always sent as given; 0 is no limit. */
-  readonly tailBudget?: number | undefined;
-  /** Start from this many seconds ago, which is turned into one absolute time before the call (default: no limit; 0 is none). */
+  /** The lines wanted for the whole view, which the sources share (default 1,000, and none with a time to start from). 0 sets no tail. */
+  readonly tail?: number | undefined;
+  /** Start from this many seconds ago (0 is none). */
   readonly sinceSeconds?: number | undefined;
   /** Start from this time. Not with `sinceSeconds`. */
-  readonly sinceTime?: Date | undefined;
+  readonly since?: Date | undefined;
+  /** Read the previous instance of each source. */
+  readonly previous?: boolean | undefined;
   /** A line that the log begins with, in its own words and of no source: what a reader has to know of the lines that follow. */
   readonly opening?: string | undefined;
-  /** Read the previous instance of each source (for a container, the one that exited). */
-  readonly previous?: boolean | undefined;
   /**
    * What each source is drawn as where it is a control of its own (a chip, a row of the picker; never a line): the keys of the window's visual store for it, made with the visual key helpers (a container is its Pod's
    * key with `['container', name]`). Called once for a source and again only when its labels change, so a source's object stays the same. Absent: sources carry no visual.
@@ -188,15 +175,15 @@ export type LogSessionWaitingReason = 'limit' | 'breaker';
 
 /** How a session is read on ({@link LogSession.continuation}). */
 export interface LogSessionContinuation {
-  /** Reads from a minute before the latest line, or before that of the source that was furthest behind, by the clocks that wrote them. A resource that knows no Since is read from its own tail. */
-  readonly request: LogSessionOpenRequest;
+  /** Reads from a minute before the latest line, or before that of the source that was furthest behind, by the clocks that wrote them. A signal that knows no Since is read from its own tail. */
+  readonly request: SignalLogRequest;
   /** A source was so far behind the others that the request does not reach back to its latest line, or had not come to its first. */
   readonly missing: boolean;
 }
 
 /** A source of a session, as far as the host's listing and events tell. An object for a source is the same until something in it changes. */
 export interface LogSessionSource {
-  /** The id that lines name in `LogLine.source`: the id the plugin gave the source, and for a session with more than one origin that id after its origin's number and a slash. */
+  /** The id that lines name in `LogLine.source`, which the plugin gave the source. */
   readonly id: string;
   /** The full name of the source, for a tooltip, a copy and an export; its id when the plugin gave none. */
   readonly label: string;
@@ -302,7 +289,7 @@ export interface LogSessionRetrying {
 }
 
 /**
- * The status of a session. A new object when something in it changed, the same one otherwise: the state, the pause, the cause, the end message, the stall, the list of sources, the counts, and what the resource declares. Changes to the sources, the counts, the stall and the declarations reach
+ * The status of a session. A new object when something in it changed, the same one otherwise: the state, the pause, the cause, the stall, the list of sources, the counts, and what the resource declares. Changes to the sources, the counts, the stall and the declarations reach
  * subscribers at most every 50 ms (and before the lines of a source whose change is not published yet are announced); a change of the state or the pause, at once.
  */
 export interface LogSessionSnapshot {
@@ -316,10 +303,6 @@ export interface LogSessionSnapshot {
   readonly revoked?: boolean | undefined;
   /** Why the session failed: defined when `state` is `failed`, and only then, which is how a view reads it. That every selected source failed is `stalled`. */
   readonly cause: LogSessionCause | undefined;
-  /**
-   * The words the end of the session carried, whatever its cause: a read that completed says which sources it did not read, and why. Undefined while the session runs and when the end carried none (the words of a failure that the plugin gave are the `cause`'s as well).
-   */
-  readonly endMessage?: string | undefined;
   /** Why nothing streams while the session stays open, when every selected source failed; undefined otherwise. */
   readonly stalled?: LogSessionStalled | undefined;
   /** Why nothing streams while the session opens its sources again after failures; undefined otherwise. */
@@ -450,15 +433,13 @@ export interface LogSession {
   readonly resume: () => void;
   /**
    * Stops listening, releases the buffer, every listener and every timer, and closes the session in the host. It is the window's own end of the session, which the host tells nothing of: the state is `ended` at once (`failed` for a session that had failed). The returned
-   * promise settles when the host holds nothing of the session, and the session is closed whatever becomes of it; the session of `openLogSession` rejects it if the host refused for a reason other than not knowing the session, and that of `openSignalLogs` tries again
-   * instead. Safe to call twice.
+   * promise settles when the host holds nothing of the session: a close that the host refuses is tried again. Safe to call twice.
    */
   readonly close: () => Promise<void>;
   /** The catalog of the session and its selection. */
   readonly sources: LogSessionCatalog;
   /**
-   * How the session is read on in another one, as plain data that can be kept over a reload of the window. The record of a resource is not in it (it can hold what must not be kept), so there is none for a session with an origin that has no reference to read
-   * it by. Absent: the session cannot be read on.
+   * How the session is read on in another one, as plain data that can be kept over a reload of the window.
    */
-  readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
+  readonly continuation: () => LogSessionContinuation;
 }

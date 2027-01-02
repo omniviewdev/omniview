@@ -114,10 +114,13 @@ const refusal = (asked, answered = GONE) => ({
   call: signalCall(asked),
 });
 
-test('a call of a signal session is told by its method and its session, and no other call is one', () => {
+test('a call of a signal session is told by its method, its session and the signal it opens, and no other call is one', () => {
   assert.deepEqual(signalCall(close('a')), { method: 'Close', session: 'a' });
   assert.deepEqual(signalCall(opening('a')), { method: 'Watch', session: 'a' });
-  assert.deepEqual(signalCall(opening('a', SIGNAL_OPEN)), { method: 'Open', session: 'a' });
+  assert.deepEqual(
+    signalCall(signal(SIGNAL_OPEN, [JSON.stringify({ signal: 'logs', session: 'a' })])),
+    { method: 'Open', session: 'a', signal: 'logs' },
+  );
   assert.equal(signalCall(ENUMERATE), undefined);
   assert.equal(signalCall(signal(3276991559, ['a'])), undefined);
   assert.equal(signalCall(''), undefined);

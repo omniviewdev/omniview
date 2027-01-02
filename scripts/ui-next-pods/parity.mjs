@@ -73,6 +73,7 @@ import {
   compareFacts,
   recordRequests,
   refusedRequests,
+  signalCall,
 } from './unavailable.mjs';
 
 const run = promisify(execFile);
@@ -1296,59 +1297,46 @@ export async function checkSort({ browser, baseURL, kubeconfig, kind, timeoutMs 
   }
 }
 
-// The host's log sessions (log contract v2, the host's `logsv2.ServiceWrapper.ListSessions`), asked as the page asks. The host lists the sessions of the WINDOW that asks (a session belongs
-// to the window that made it and is closed with it), so the question is put from the page itself, with the client id the page's runtime holds, and names the plugin and the connection. A caller that is no window (the check's own client,
-// which listed the sessions of the old log manager, `logs.ServiceWrapper`, until the plugin moved to v2) is told there are none. A new window holds none; the host closes the session of a Logs tab when the tab closes, so this
-// is what shows that the open and the close reached the backend.
-const LOGS_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2.ServiceWrapper';
-
-export async function listLogSessions(page, connectionID) {
-  const answer = await page.evaluate(
-    async ({ service, plugin, connection }) => {
-      const response = await fetch('/wails/runtime', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-wails-client-id': window._wails.clientId,
-        },
-        body: JSON.stringify({
-          object: 0,
-          method: 0,
-          args: {
-            'call-id': `pods-logs-${String(Date.now())}`,
-            methodName: `${service}.ListSessions`,
-            args: [plugin, connection],
-          },
-        }),
-      });
-      return { ok: response.ok, status: response.status, text: await response.text() };
-    },
-    { service: LOGS_SERVICE, plugin: KUBERNETES_PLUGIN_ID, connection: connectionID },
-  );
+// The signal sessions that the host holds for the window of the page, asked as the page asks: the host lists the sessions of the WINDOW that asks (a session belongs to the window that made it and is closed with it), so the question is put
+// from the page itself, with the client id the page's runtime holds.
+async function listSignalSessions(page) {
+  const answer = await page.evaluate(async (methodName) => {
+    const response = await fetch('/wails/runtime', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wails-client-id': window._wails.clientId },
+      body: JSON.stringify({
+        object: 0,
+        method: 0,
+        args: { 'call-id': `pods-logs-${String(Date.now())}`, methodName, args: [] },
+      }),
+    });
+    return { ok: response.ok, status: response.status, text: await response.text() };
+  }, 'github.com/omniviewdev/omniview/backend/pkg/signals/desktop.Service.ListSessions');
   if (!answer.ok) {
     throw new Error(
-      `the host's log sessions could not be listed: ${String(answer.status)} ${answer.text}`,
+      `the host's signal sessions could not be listed: ${String(answer.status)} ${answer.text}`,
     );
   }
 
   const sessions = JSON.parse(answer.text);
-  if (sessions !== null && !Array.isArray(sessions)) {
-    throw new Error(`the host's log sessions were not a list: ${answer.text.slice(0, 200)}`);
+  if (!Array.isArray(sessions)) {
+    throw new Error(`the host's signal sessions were not a list: ${answer.text.slice(0, 200)}`);
   }
 
-  return sessions ?? [];
+  return sessions.map(({ session }) => session);
 }
 
-// The connection the check opens: the ID the host's list of connections gives the current context (the log sessions are asked for by it) and the name a person reads, which is the context's (a session tab says it).
-async function connectionOf(baseURL, kubeconfig) {
-  const { id, context } = await expectedLane({ baseURL, kubeconfig });
-  if (id === undefined) {
-    throw new Error(
-      'the host lists no connection for the current context, so its log sessions cannot be asked for',
-    );
-  }
-
-  return { id, context };
+// Counts the log sessions that the host holds for the page: of its signal sessions (a page has others, its events and metrics), the ones that the page opened the plugin's `logs` signal with since this was called. The host closes the
+// session of a Logs tab when the tab closes, so this is what shows that the open and the close reached the backend.
+function logSessionsOf(page) {
+  const logs = new Set();
+  page.on('request', (request) => {
+    const call = signalCall(request.postData() ?? '');
+    if (call?.signal === 'logs') {
+      logs.add(call.session);
+    }
+  });
+  return async () => (await listSignalSessions(page)).filter((id) => logs.has(id)).length;
 }
 
 // The Logs tool on screen: the accessible names of its session tabs, and the rows of the session shown, as printed (the clock cell and the line cell; a marker where lines were dropped has no line cell).
@@ -1424,9 +1412,9 @@ export async function checkLogs({ browser, baseURL, kubeconfig, timeoutMs = 30_0
   const expected = expectedLogs(
     await kubectl(kubeconfig, ['logs', '-n', pod.namespace, pod.name, '--timestamps']),
   );
-  const connection = await connectionOf(baseURL, kubeconfig);
+  const connection = await expectedLane({ baseURL, kubeconfig });
   const page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
-  const count = async () => (await listLogSessions(page, connection.id)).length;
+  const count = logSessionsOf(page);
   try {
     const before = await count();
     const link = page.locator(linkTo(detailHref(pod))).first();
@@ -1570,9 +1558,9 @@ async function pressTwice({ browser, baseURL, kubeconfig, timeoutMs = 60_000 }) 
   );
   let page;
   try {
-    const connection = await connectionOf(baseURL, kubeconfig);
+    const connection = await expectedLane({ baseURL, kubeconfig });
     page = await openPods(browser, baseURL, kubeconfig, { timezoneId: 'UTC' });
-    const count = async () => (await listLogSessions(page, connection.id)).length;
+    const count = logSessionsOf(page);
     const before = await count();
     const link = page.locator(linkTo(detailHref(pod))).first();
     await link.waitFor({ timeout: timeoutMs });

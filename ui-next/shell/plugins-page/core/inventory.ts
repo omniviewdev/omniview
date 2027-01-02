@@ -177,6 +177,11 @@ export function installedOf(
       BOUNDS.capability,
       BOUNDS.capabilities,
     ),
+    unservedCapabilities: wordsOf(
+      entry.unservedCapabilities,
+      BOUNDS.capability,
+      BOUNDS.capabilities,
+    ),
     ...(idRefusal === '' ? {} : { idRefusal }),
     ...(incompatible === undefined ? {} : { incompatible }),
     ...(entry.fits === true ? { fits: true as const } : {}),

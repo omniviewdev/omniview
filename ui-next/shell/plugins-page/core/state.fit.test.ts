@@ -23,6 +23,7 @@ const refused = (unfit: unknown, waitsFor?: string): Installed => ({
   capabilities: [],
   declarationsKnown: true,
   undeclaredCapabilities: [],
+  unservedCapabilities: [],
   iconUrl: '',
   hasSettings: false,
   builtin: false,

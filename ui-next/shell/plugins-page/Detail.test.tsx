@@ -108,6 +108,14 @@ describe('capabilities a plugin reports and its manifest does not declare', () =
     );
   });
 
+  it('says what it provides that this version does not use', async () => {
+    await open([inventoryEntry('alpha', { unservedCapabilities: ['log', 'log.v2'] })]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Status' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent(
+      'This plugin provides capabilities this version of Omniview does not use: log, log.v2. They are not active.',
+    );
+  });
+
   it('draws no notice for a plugin whose process and manifest agree', async () => {
     await open([inventoryEntry('alpha')]);
     fireEvent.click(screen.getByRole('tab', { name: 'Status' }));

@@ -5,14 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
+	"github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
 
 // Hiding registry binding must not silently turn resource utilities into legacy
 // calls with a request-supplied connection.
-type unboundNativeLogs struct{ logs.Provider }
+type unboundNativeExec struct{ exec.Provider }
 
 func TestNativeCompositionRejectsUnboundResourceUtility(t *testing.T) {
 	resources, err := resourcev2.NewController(resourcev2.Config[string]{
@@ -24,9 +23,7 @@ func TestNativeCompositionRejectsUnboundResourceUtility(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = resources.Close() })
-	manager := logs.NewManager(logs.ManagerConfig{Logger: logging.NewNop()})
-	t.Cleanup(manager.Close)
-	backend, err := ComposeNativeBackend(NativeProviders{Resource: resources, Logs: unboundNativeLogs{manager}})
+	backend, err := ComposeNativeBackend(NativeProviders{Resource: resources, Exec: unboundNativeExec{}})
 	if err == nil || !strings.Contains(err.Error(), "must consume resource connection context") {
 		t.Fatalf("unbound utility admitted: backend=%v error=%v", backend, err)
 	}

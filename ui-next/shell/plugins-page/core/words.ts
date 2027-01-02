@@ -6,6 +6,11 @@ export function undeclaredCapabilitiesSentence(names: readonly string[]): string
   return `This plugin reports capabilities its manifest does not declare: ${names.join(', ')}. They are not active.`;
 }
 
+/** What the page says of the capabilities a plugin declares and serves, and this host serves nothing for: the log contracts that signals replaced, for one. */
+export function unservedCapabilitiesSentence(names: readonly string[]): string {
+  return `This plugin provides capabilities this version of Omniview does not use: ${names.join(', ')}. They are not active.`;
+}
+
 /** A type pattern of a manifest as a person reads it, without the selector's prefix: `acme:acme.example/gadgets` is `Gadgets`, and `acme.example/*` all of a group. */
 function typeWords(pattern: string): string {
   const type = pattern.slice(pattern.indexOf(':') + 1);

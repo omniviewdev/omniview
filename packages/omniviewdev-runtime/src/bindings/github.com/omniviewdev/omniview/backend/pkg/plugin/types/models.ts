@@ -449,6 +449,11 @@ export class PluginInfo {
     "undeclaredCapabilities"?: capability$0.Capability[];
 
     /**
+     * UnservedCapabilities lists the capabilities that the running process reports and its manifest declares, and that this host serves nothing for (HostServes). The window words the notice itself.
+     */
+    "unservedCapabilities"?: capability$0.Capability[];
+
+    /**
      * RefusedRequirements are the connection requirements that give less than they ask now: an optional one that gives
      * nothing or a part, and a required one of which the owner does not export all. Like IconURL, it is made by the inventory
      * reads (ListPlugins, GetPlugin).
@@ -534,10 +539,11 @@ export class PluginInfo {
         const $$createField19_0 = $$createType14;
         const $$createField20_0 = $$createType16;
         const $$createField22_0 = $$createType7;
-        const $$createField23_0 = $$createType18;
-        const $$createField24_0 = $$createType20;
-        const $$createField25_0 = $$createType22;
-        const $$createField27_0 = $$createType24;
+        const $$createField23_0 = $$createType7;
+        const $$createField24_0 = $$createType18;
+        const $$createField25_0 = $$createType20;
+        const $$createField26_0 = $$createType22;
+        const $$createField28_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -563,17 +569,20 @@ export class PluginInfo {
         if ("undeclaredCapabilities" in $$parsedSource) {
             $$parsedSource["undeclaredCapabilities"] = $$createField22_0($$parsedSource["undeclaredCapabilities"]);
         }
+        if ("unservedCapabilities" in $$parsedSource) {
+            $$parsedSource["unservedCapabilities"] = $$createField23_0($$parsedSource["unservedCapabilities"]);
+        }
         if ("refusedRequirements" in $$parsedSource) {
-            $$parsedSource["refusedRequirements"] = $$createField23_0($$parsedSource["refusedRequirements"]);
+            $$parsedSource["refusedRequirements"] = $$createField24_0($$parsedSource["refusedRequirements"]);
         }
         if ("connectionAccess" in $$parsedSource) {
-            $$parsedSource["connectionAccess"] = $$createField24_0($$parsedSource["connectionAccess"]);
+            $$parsedSource["connectionAccess"] = $$createField25_0($$parsedSource["connectionAccess"]);
         }
         if ("idRefused" in $$parsedSource) {
-            $$parsedSource["idRefused"] = $$createField25_0($$parsedSource["idRefused"]);
+            $$parsedSource["idRefused"] = $$createField26_0($$parsedSource["idRefused"]);
         }
         if ("interruptedProcess" in $$parsedSource) {
-            $$parsedSource["interruptedProcess"] = $$createField27_0($$parsedSource["interruptedProcess"]);
+            $$parsedSource["interruptedProcess"] = $$createField28_0($$parsedSource["interruptedProcess"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }

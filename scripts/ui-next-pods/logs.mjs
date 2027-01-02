@@ -130,9 +130,8 @@ export function tabNameOf(podName, connection, state) {
   return state === 'ended' ? `${name}, ended` : name;
 }
 
-// LOGS-MS (log contract v2): a session is the unit of the Logs tool and it outlives its sources. A Completed Pod's session reads the log to its end and every SOURCE ends, but the
-// session stays open (the window reopens it for Since and Previous, and a follow leaves it open), so its tab keeps the name of a running session and the strip says "Every source has ended". Before v2 the whole session ended and
-// its tab was named `ended`. `status` is the text of the strip's status group.
+// LOGS-MS: a session is the unit of the Logs tool and it outlives its sources. A Completed Pod's session reads the log to its end and every SOURCE ends, but the
+// session stays open (the window reopens it for Since and Previous, and a follow leaves it open), so its tab keeps the name of a running session and the strip says "Every source has ended". `status` is the text of the strip's status group.
 export const SOURCES_ENDED = 'Every source has ended';
 export function compareEnded(status) {
   if (status === undefined || status === '') {
@@ -170,7 +169,7 @@ function lonePodTabProblems(when, tabs, podName, connection) {
 }
 
 // The Logs command of a RUNNING Pod pressed twice shows its one session (A22: a session is its plugin and its target). `reading` is `{ before, first, second, closed }` (`first.rows` counts the lines on screen): how many log sessions the host held for the page's window
-// (the log service v2's `ListSessions`, asked from the page itself: the host lists the sessions of the window that asks) before the first press, then, after each step, the names of the Logs tool's tabs and how many sessions the host
+// (the signals service's `ListSessions`, asked from the page itself: the host lists the sessions of the window that asks) before the first press, then, after each step, the names of the Logs tool's tabs and how many sessions the host
 // held (`closed` has the count only). After the first press: one tab, named for the Pod and its connection, a line of the Pod, and one session more. After the second: the same one tab and the same number of sessions (a second stream would be one more). Once the tab is
 // closed: the number held before.
 export function compareRepress(reading, podName, connection) {
