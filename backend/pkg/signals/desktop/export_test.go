@@ -32,7 +32,7 @@ func (q *Queue) Emptied() (int, int) {
 	return bare, holding
 }
 
-// HeldRows is how many rows wait, those of the payload being built included.
+// HeldRows is how many rows wait.
 func (q *Queue) HeldRows() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -40,16 +40,7 @@ func (q *Queue) HeldRows() int {
 	for _, it := range q.items {
 		rows += it.rows
 	}
-	if q.batch != nil {
-		rows += q.batch.rows
-	}
 	return rows
-}
-
-// Prepare does what [Queue.Frame] does with a frame before the queue is held, which a benchmark times alone.
-func (q *Queue) Prepare(frame *signals.Frame) error {
-	_, err := q.prepare(frame)
-	return err
 }
 
 // OnFrameEncoding makes the queue call f before it encodes a frame.
@@ -83,16 +74,13 @@ func (q *Queue) HeldEventRoom() (int, int) {
 func (q *Queue) InflightBytes() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return q.inflightBytes
+	return q.out.bytes
 }
 
-// HeldKept is what waits and is never dropped, the payload being built included.
+// HeldKept is what waits and is never dropped.
 func (q *Queue) HeldKept() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.batch != nil {
-		return q.kept + q.batch.kept()
-	}
 	return q.kept
 }
 
@@ -117,8 +105,6 @@ func recounted(it *item) item {
 				subjects[held.frame.Fields[eventSubject].Refs[row]] = true
 			}
 			out.keys += len(subjects)
-		case p.rows > 0:
-			out.rows, out.size, out.keys = out.rows+p.rows, out.size+len(p.json), out.keys+len(p.counts)
 		default:
 			out.tableBytes += len(p.json)
 		}
@@ -139,13 +125,13 @@ func (q *Queue) Recount() string {
 		}
 		want.countLocked(&counted, 1)
 	}
-	for _, payload := range q.inflight {
-		want.inflightBytes += payload.bytes
+	for _, payload := range q.out.sent {
+		want.out.bytes += payload.bytes
 	}
-	got := [...]int{q.data, q.dataBytes, q.reports, q.reportBytes, q.entries, q.kept, q.inflightBytes}
-	counted := [...]int{want.data, want.dataBytes, want.reports, want.reportBytes, want.entries, want.kept, want.inflightBytes}
+	got := [...]int{q.data, q.dataBytes, q.reports, q.reportBytes, q.entries, q.kept, q.out.bytes}
+	counted := [...]int{want.data, want.dataBytes, want.reports, want.reportBytes, want.entries, want.kept, want.out.bytes}
 	if got != counted {
-		return fmt.Sprintf("counters data, dataBytes, reports, reportBytes, entries, kept, inflightBytes are %v and hold %v", got, counted)
+		return fmt.Sprintf("counters data, dataBytes, reports, reportBytes, entries, kept, out.bytes are %v and hold %v", got, counted)
 	}
 	return ""
 }
@@ -204,5 +190,18 @@ func (q *Queue) HeldFrames() []signals.Frame {
 func (q *Queue) Unacknowledged() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return len(q.inflight)
+	return len(q.out.sent)
+}
+
+// HoldLogs bounds the bytes of the lines that a service holds, and how many lines late a reader may be and still be sent all of them.
+func HoldLogs(s *Service, budget int64, behind uint64) {
+	s.engine, s.behind = newEngine(budget), behind
+}
+
+// Held is the payload of a session that its window has still to fetch.
+func Held(s *Service, session string, seq uint64) ([]byte, bool) {
+	s.mu.Lock()
+	out := s.sessions[session].out
+	s.mu.Unlock()
+	return out.Held(seq)
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
@@ -32,8 +31,11 @@ type session struct {
 	// key is what the payload route asks of a reader of the session, and empty when the session holds no payload.
 	key string
 
-	// Guarded by Service.mu. queue is set before the hub is asked, and feed when the hub answered.
-	queue *Queue
+	// Guarded by Service.mu. out is what sends the window its payloads: a queue, set before the hub is asked, or the reader of a log. feed is set when the hub answered.
+	out outbox
+	// log is the log of a session that reads one, on which it has a hold, and reader is its out. Both are nil for any other.
+	log    *heldLog
+	reader *logReader
 	// feed is what of the hub sends to the queue: the interest of a watch or a live session, which live is as well.
 	feed closer
 	live *hub.Live
@@ -45,6 +47,14 @@ type session struct {
 	gone bool
 	// refused says that the queue did not take what it was given: the feed is to be closed.
 	refused bool
+}
+
+// outbox is what sends a window the payloads of one session, numbers them and bounds what the window owes an acknowledgement of.
+type outbox interface {
+	Ack(seq uint64)
+	Held(seq uint64) ([]byte, bool)
+	Close()
+	Wait()
 }
 
 // closer is what a session closes of the hub, which returns without waiting for a provider.
@@ -70,7 +80,7 @@ func (s *Service) reserve(id string, scope *invocation.Scope, key string, end co
 	if held >= MaxSessions {
 		return nil, sessionError(hub.ClassTooLarge, sentenceTooManySessions)
 	}
-	made := &session{id: id, scope: scope, key: key, queue: nil, feed: nil, live: nil, watched: false, end: end, gone: false, refused: false}
+	made := &session{id: id, scope: scope, key: key, out: nil, log: nil, reader: nil, feed: nil, live: nil, watched: false, end: end, gone: false, refused: false}
 	s.sessions[id] = made
 	s.work.Add(1)
 	return made, nil
@@ -86,25 +96,26 @@ func (s *Service) findLocked(id string, scope *invocation.Scope) *session {
 
 // ending is a session that was taken from its window, with what is to be released of it.
 type ending struct {
-	id    string
-	queue *Queue
-	feed  closer
-	end   context.CancelFunc
+	id   string
+	out  outbox
+	log  *heldLog
+	feed closer
+	end  context.CancelFunc
 }
 
 // takeLocked takes the session from its window. The caller releases it, under no lock.
 func (s *Service) takeLocked(taken *session) ending {
 	taken.gone = true
 	s.work.Add(1)
-	return ending{id: taken.id, queue: taken.queue, feed: taken.feed, end: taken.end}
+	return ending{id: taken.id, out: taken.out, log: taken.log, feed: taken.feed, end: taken.end}
 }
 
-// release ends what a session holds, and frees its id when nothing more of it is sent: what another session of the id is sent comes after. The queue is closed first, so that the
+// release ends what a session holds, and frees its id when nothing more of it is sent: what another session of the id is sent comes after. What sends is closed first, so that the
 // end that the closing of the interest brings is told to no one.
 func (s *Service) release(taken ending) {
 	defer s.work.Done()
-	if taken.queue != nil {
-		taken.queue.Close()
+	if taken.out != nil {
+		taken.out.Close()
 	}
 	if taken.end != nil {
 		taken.end()
@@ -112,8 +123,11 @@ func (s *Service) release(taken ending) {
 	if taken.feed != nil {
 		taken.feed.Close()
 	}
-	if taken.queue != nil {
-		taken.queue.Wait()
+	if taken.out != nil {
+		taken.out.Wait()
+	}
+	if taken.log != nil {
+		s.leaveLog(taken.log)
 	}
 	s.mu.Lock()
 	delete(s.sessions, taken.id)
@@ -200,9 +214,8 @@ func (s *Service) refuse(made *session) {
 func (s *Service) queueOf(made *session) (*Queue, error) {
 	topic := topicPrefix + made.id
 	queue, err := NewQueue(QueueConfig{
-		Emit:      func(payload string) { s.config.Emit(topic, payload) },
-		AfterFunc: func(d time.Duration, f func()) Timer { return time.AfterFunc(d, f) },
-		Fetch:     made.key != "",
+		Emit:  func(payload string) { s.config.Emit(topic, payload) },
+		Fetch: made.key != "",
 	})
 	if err != nil {
 		return nil, classError(hub.ClassFailed)
@@ -248,16 +261,16 @@ func (s *Service) Ack(ctx context.Context, id string, seq uint64) error {
 	}
 	s.mu.Lock()
 	found := s.findLocked(id, scope)
-	var queue *Queue
+	var out outbox
 	if found != nil {
-		queue = found.queue
+		out = found.out
 	}
 	s.mu.Unlock()
 	if found == nil {
 		return sessionError(hub.ClassNotFound, sentenceNoSession)
 	}
-	if queue != nil {
-		queue.Ack(seq)
+	if out != nil {
+		out.Ack(seq)
 	}
 	return nil
 }

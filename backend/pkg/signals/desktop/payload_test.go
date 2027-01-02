@@ -17,12 +17,11 @@ import (
 func TestThePayloadsMatchTheirGoldens(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := bounded(t, 1, 100)
-		queue.Limits().BatchRows = 2
 		f := &feed{}
 		total, selected := 3, 2
-		require.True(t, queue.Frame(f.logs(t, 2, ln{0, "one <line> \"quoted\""}, ln{1, "two\tcolumns"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"a", 1, "one <line> \"quoted\""}, ev{"b", 2, "two\tcolumns"})))
 		synctest.Wait()
-		require.True(t, queue.Frame(f.logs(t, 0, ln{0, "lost"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"c", 3, "lost"})))
 		require.True(t, queue.Report(signals.SessionEvent{Kind: signals.SessionSource, Source: signals.SourceInfo{
 			ID: "s0", Kind: "stream", Label: "first", Labels: []signals.Label{{Key: "zone", Value: "a"}}, Default: true,
 			State: signals.StateWaiting, WaitingReason: signals.WaitingLimit, Selected: true,
@@ -31,15 +30,12 @@ func TestThePayloadsMatchTheirGoldens(t *testing.T) {
 			caughtUp("s0"),
 			{Kind: signals.SessionSummary, Summary: signals.Summary{Total: &total, Selected: &selected, Streaming: 1, Limit: 20, Ceiling: 100, Revision: 7}},
 			ready,
-			{Kind: signals.SessionRetired, Retired: signals.Retirement{Sources: []uint32{1}}},
+			{Kind: signals.SessionRetired, Retired: signals.Retirement{Subjects: []uint32{0}}},
 		} {
 			require.True(t, queue.Report(event))
 		}
 		synctest.Wait()
 		queue.Ack(7)
-		require.True(t, queue.Frame((&feed{seq: f.seq, subjects: f.subjects}).events(t, ev{"a", 1, "once"})))
-		synctest.Wait()
-		queue.Ack(8)
 		require.True(t, queue.Answer(
 			[]signals.Frame{
 				hubtest.NumericFrame(hubtest.Source(hubtest.Alpha), "cpu", []signals.QuerySubject{fixtureOrigin}, []float64{0.5}, 1),
@@ -56,7 +52,7 @@ func TestThePayloadsMatchTheirGoldens(t *testing.T) {
 		for _, raw := range window.raw {
 			sent = append(sent, json.RawMessage(raw))
 		}
-		assert.Len(t, sent, 10)
+		assert.Len(t, sent, 9)
 		golden(t, "payloads.json", sent)
 	})
 }

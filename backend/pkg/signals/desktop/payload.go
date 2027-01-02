@@ -98,12 +98,7 @@ func reportOf(event *signals.SessionEvent) reportJSON {
 	case signals.SessionCaughtUp:
 		out.SourceID = event.SourceID
 	case signals.SessionSummary:
-		s := &event.Summary
-		out.Summary = &summaryJSON{
-			Total: s.Total, Selected: s.Selected, Waiting: s.Waiting, Pending: s.Pending, Failed: s.Failed, Dropped: s.Dropped,
-			Streaming: s.Streaming, FailureClass: s.FailureClass, Limit: s.Limit, Ceiling: s.Ceiling,
-			Revision: s.Revision, CatalogStopped: s.CatalogStopped,
-		}
+		out.Summary = summaryOf(&event.Summary)
 	case signals.SessionRetired:
 		out.Retired = &retiredJSON{
 			Subjects: append([]uint32{}, event.Retired.Subjects...), Sources: append([]uint32{}, event.Retired.Sources...),
@@ -111,6 +106,14 @@ func reportOf(event *signals.SessionEvent) reportJSON {
 	case signals.SessionReady, signals.SessionEnded:
 	}
 	return out
+}
+
+func summaryOf(s *signals.Summary) *summaryJSON {
+	return &summaryJSON{
+		Total: s.Total, Selected: s.Selected, Waiting: s.Waiting, Pending: s.Pending, Failed: s.Failed, Dropped: s.Dropped,
+		Streaming: s.Streaming, FailureClass: s.FailureClass, Limit: s.Limit, Ceiling: s.Ceiling,
+		Revision: s.Revision, CatalogStopped: s.CatalogStopped,
+	}
 }
 
 // sessionSource is a source as a window is told it.

@@ -30,6 +30,11 @@ func (f *fixture) open(ctx context.Context, request string) error {
 	return err
 }
 
+func (f *fixture) openLog(ctx context.Context, request string) error {
+	_, err := f.service.OpenLog(ctx, request)
+	return err
+}
+
 const fetchOver = 8 << 10
 
 func fetching(request string) string {
@@ -83,8 +88,8 @@ func (e *events) topicsAndPayloads() []string {
 
 func fetchQueue(t *testing.T) (*desktop.Queue, *emitted) {
 	t.Helper()
-	window, clock := &emitted{}, &timers{}
-	queue, err := desktop.NewQueue(desktop.QueueConfig{Emit: window.emit, AfterFunc: clock.AfterFunc, Fetch: true})
+	window := &emitted{}
+	queue, err := desktop.NewQueue(desktop.QueueConfig{Emit: window.emit, Fetch: true})
 	require.NoError(t, err)
 	t.Cleanup(func() { queue.Close(); queue.Wait() })
 	return queue, window
@@ -96,7 +101,7 @@ func TestOnlyALargePayloadIsFetched(t *testing.T) {
 		send := func(n int) (string, *desktop.Queue) {
 			queue, window := fetchQueue(t)
 			f := &feed{}
-			require.True(t, queue.Answer(framesOfOne(f.line(t, strings.Repeat("x", n))), nil))
+			require.True(t, queue.Answer(framesOfOne(f.one(t, strings.Repeat("x", n))), nil))
 			synctest.Wait()
 			sent := window.all()
 			require.Len(t, sent, 1)
@@ -127,10 +132,8 @@ func TestHeldPayloadsCountInTheBounds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := fetchQueue(t)
 		f := &feed{}
-		body := strings.Repeat("x", 900<<10)
-
 		for range 30 {
-			require.True(t, queue.Frame(f.line(t, body)))
+			require.True(t, queue.Frame(longEvents(t, f, 900<<10)))
 			synctest.Wait()
 		}
 
@@ -156,8 +159,8 @@ func TestAnAckedPayloadIsGone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := fetchQueue(t)
 		f := &feed{}
-		require.True(t, queue.Frame(f.line(t, strings.Repeat("x", 2<<20))))
-		require.True(t, queue.Frame(f.line(t, strings.Repeat("y", 2<<20))))
+		require.True(t, queue.Frame(f.one(t, strings.Repeat("x", 2<<20))))
+		require.True(t, queue.Frame(f.one(t, strings.Repeat("y", 2<<20))))
 		synctest.Wait()
 		var held []uint64
 		for _, sent := range window.all() {
@@ -228,15 +231,18 @@ func TestAHeldPayloadIsNotCopiedForARequest(t *testing.T) {
 	})
 }
 
-// heldSeq is the number of the payload that a session of hold holds: the one before it brings the tables that its line names.
+// heldSeq is the number of the payload that a session of hold holds: the one before it has a line that goes in its event.
 const heldSeq = 2
 
 // hold opens a session for the window that has one payload to be fetched, and returns its key.
 func (l *routed) hold(window context.Context, t *testing.T, session string) string {
 	t.Helper()
-	key, err := l.service.Open(window, fetching(linesOpen(session)))
+	key, err := l.service.OpenLog(window, fetching(linesOpen(session)))
 	require.NoError(t, err)
+	settle()
 	sessions := l.stream.Sessions()
+	send(t, sessions[len(sessions)-1], "short")
+	settle()
 	send(t, sessions[len(sessions)-1], strings.Repeat("l", 2<<20))
 	settle()
 	told := l.events.of(session)
@@ -279,7 +285,9 @@ func TestAHeldPayloadIsReadWithTheSessionsKey(t *testing.T) {
 		require.Equal(t, http.StatusOK, response.Code)
 		body, err := io.ReadAll(response.Body)
 		require.NoError(t, err)
-		assert.Len(t, framesIn(t, string(body)), 1)
+		var read logPayload
+		require.NoError(t, json.Unmarshal(body, &read))
+		assert.Len(t, read.Lines.Texts, 1)
 		told, isNumber := l.events.of(sessionOne)[heldSeq-1]["bytes"].(float64)
 		require.True(t, isNumber)
 		assert.Len(t, body, int(told))
@@ -439,7 +447,7 @@ func TestTheKeyIsInNoEventAndNoError(t *testing.T) {
 		other, _ := l.realm.window(t)
 		key := l.hold(window, t, sessionOne)
 
-		_, taken := l.service.Open(other, fetching(linesOpen(sessionOne)))
+		_, taken := l.service.OpenLog(other, fetching(linesOpen(sessionOne)))
 		ack := l.service.Ack(other, sessionOne, 1)
 		listed, err := l.service.ListSessions(window)
 		require.NoError(t, err)
@@ -457,11 +465,11 @@ func TestATransportThatIsNotOneIsRefused(t *testing.T) {
 		l := newRouted(t)
 		window, _ := l.realm.window(t)
 		for _, transport := range []string{"other", "FETCH", strings.Repeat("f", 4096)} {
-			_, err := l.service.Open(window, strings.Replace(linesOpen(sessionOne), "{", `{"transport":"`+transport+`",`, 1))
+			_, err := l.service.OpenLog(window, strings.Replace(linesOpen(sessionOne), "{", `{"transport":"`+transport+`",`, 1))
 			assert.Contains(t, []string{"INVALID_REQUEST", "RESOURCE_LIMIT"}, code(t, err))
 		}
 		for _, transport := range []string{"", "inline"} {
-			key, err := l.service.Open(window, strings.Replace(linesOpen(sessionOne), "{", `{"transport":"`+transport+`",`, 1))
+			key, err := l.service.OpenLog(window, strings.Replace(linesOpen(sessionOne), "{", `{"transport":"`+transport+`",`, 1))
 			require.NoError(t, err)
 			assert.Empty(t, key.Key, "an inline session has no key")
 			require.NoError(t, l.service.Close(window, sessionOne))

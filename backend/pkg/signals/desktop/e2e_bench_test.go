@@ -22,9 +22,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
-	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
-	"github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/hubtest"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
@@ -36,7 +33,7 @@ import (
 
 // The end-to-end rows, as far as Go goes: a source that writes lines at a set rate with the
 // time it wrote each at its start, read by the SDK's logs provider in a plugin, carried over gRPC on a unix socket (as go-plugin carries it), admitted by the hub and
-// written by the queue for a window that acknowledges as the runtime does. What the window does with a payload after the host emitted it (Wails, the page) is not in it.
+// held, read and written by the service for a window that acknowledges as the runtime does. What the window does with a payload after the host emitted it (Wails, the page) is not in it.
 //
 //	go test ./backend/pkg/signals/desktop -run '^$' -bench '^Benchmark(EndToEnd|LowRate)' -benchtime 1x
 
@@ -125,66 +122,59 @@ func (p endToEndProvider) Describe(context.Context, signals.DescribeRequest) (si
 // runtime does, the first at once and then at most every 250 ms.
 type endToEndWindow struct {
 	measuring atomic.Bool
-	lines     atomic.Int64
-	dropped   atomic.Int64
-	queue     atomic.Pointer[desktop.Queue]
+	// next is the number of the line that comes next, and lost how many did not come.
+	next, lost uint64
+	// page is the memory of the page that reads a held payload, used again for each.
+	page []byte
 
 	mu        sync.Mutex
 	latencies []int64
 	lastAck   time.Time
 }
 
-func (w *endToEndWindow) emit(payload string) {
+func (w *endToEndWindow) emit(log *benchLog, payload string) {
 	now := time.Now()
-	queue := w.queue.Load()
-	seq := seqOf(payload)
+	read, _ := log.read(payload, &w.page)
 	if w.measuring.Load() {
-		if held, isHeld := queue.Held(seq); isHeld {
-			w.measure(string(held), now)
-		} else {
-			w.measure(payload, now)
-		}
+		w.measure(read, now)
+	} else {
+		w.next = 0
 	}
 	if w.ackDue(now) {
-		queue.Ack(seq)
+		log.ack(seqOf(payload))
 	}
 }
 
-// times is the start of the column of a frame's times, which are the first as it is and then the steps between them.
-const times = `{"n":"time","t":"time","d":[`
+// The columns of a payload that are measured: the number of its first line, and the times, which are the first as it is and then the steps between them.
+const (
+	firstLine = `"first":`
+	times     = `"times":[`
+)
 
 func (w *endToEndWindow) measure(payload string, now time.Time) {
-	var latencies []int64
-	for rest := payload; ; {
-		i := strings.Index(rest, times)
-		if i < 0 {
-			break
-		}
-		rest = rest[i+len(times):]
-		end := strings.IndexByte(rest, ']')
-		if end < 0 {
-			break
-		}
-		var at int64
-		for column := rest[:end]; column != ""; {
-			var step string
-			step, column, _ = strings.Cut(column, ",")
-			if micros, err := strconv.ParseInt(step, 10, 64); err == nil {
-				at += micros
-				if at > 0 {
-					latencies = append(latencies, now.UnixMicro()-at)
-				}
-			}
-		}
-		rest = rest[end:]
+	_, lines, found := strings.Cut(payload, firstLine)
+	if !found {
+		return
 	}
-	w.lines.Add(int64(len(latencies)))
-	if strings.Contains(payload, `"dropped":`) {
-		w.dropped.Add(1)
+	number, rest, _ := strings.Cut(lines, ",")
+	first, _ := strconv.ParseUint(number, 10, 64)
+	if w.next != 0 {
+		w.lost += first - w.next
 	}
+	_, rest, _ = strings.Cut(rest, times)
+	column, _, _ := strings.Cut(rest, "]")
+	var at int64
 	w.mu.Lock()
-	w.latencies = append(w.latencies, latencies...)
-	w.mu.Unlock()
+	defer w.mu.Unlock()
+	for column != "" {
+		var step string
+		step, column, _ = strings.Cut(column, ",")
+		if micros, err := strconv.ParseInt(step, 10, 64); err == nil {
+			at += micros
+			w.latencies = append(w.latencies, now.UnixMicro()-at)
+		}
+	}
+	w.next = first + uint64(linesIn(payload))
 }
 
 func (w *endToEndWindow) ackDue(now time.Time) bool {
@@ -222,7 +212,7 @@ func runEndToEnd(b *testing.B, rate float64, sources int, warm, measure time.Dur
 		}
 	}
 	logs, err := sdklogs.NewService(sdklogs.ProviderOptions{
-		Resources: map[string]sdklogs.Resource{"things": {
+		Resources: map[string]sdklogs.Resource{"box": {
 			Resolve: func(context.Context, sdklogs.ResolveRequest) (*sdklogs.ResolveResult, error) {
 				return &sdklogs.ResolveResult{Sources: listed, Events: nil}, nil
 			},
@@ -237,7 +227,7 @@ func runEndToEnd(b *testing.B, rate float64, sources int, warm, measure time.Dur
 	require.NoError(b, err)
 	provider := endToEndProvider{Service: logs, catalog: signals.Catalog{Descriptors: []signals.Descriptor{{
 		// The source that the SDK's logs says in its frames, which the hub holds a frame to.
-		ID: "app.logs", Kind: signals.KindLogs, Source: signals.Source{PluginID: hubtest.Alpha, ConnectionID: "a", Native: true}, Stream: true,
+		ID: "lines", Kind: signals.KindLogs, Source: signals.Source{PluginID: hubtest.Alpha, ConnectionID: "a", Native: true}, Stream: true,
 		Applies: signals.Applies{Targets: []signals.Target{{Provider: hubtest.Alpha, Type: "*"}}},
 	}}}}
 
@@ -256,22 +246,9 @@ func runEndToEnd(b *testing.B, rate float64, sources int, warm, measure time.Dur
 	require.NoError(b, err)
 	defer func() { _ = conn.Close() }()
 
-	h, err := hub.New(hub.Config{Providers: hubtest.Providers{hubtest.Alpha: signalsplugin.NewClient(conn)}, Policy: hubtest.Policy(nil)})
-	require.NoError(b, err)
-	defer h.Close()
 	window := &endToEndWindow{}
-	queue, err := desktop.NewQueue(desktop.QueueConfig{Emit: window.emit, AfterFunc: realTimers, Fetch: benchFetch()})
-	require.NoError(b, err)
-	defer func() {
-		queue.Close()
-		queue.Wait()
-	}()
-	window.queue.Store(queue)
-	session, err := h.Open(b.Context(), accesstest.NewWindows().Principal(), hub.LiveRequest{
-		Origin: hubtest.Subject(hubtest.Alpha, "a", "things", "a"), Signal: "app.logs", Selection: signals.DefaultSelection(), Follow: true,
-	}, queueSink{queue})
-	require.NoError(b, err)
-	defer session.Close()
+	log := newBenchService(b, signalsplugin.NewClient(conn)).openLog(1, window.emit)
+	defer func() { require.NoError(b, log.host.service.Close(log.window, log.session)) }()
 
 	time.Sleep(warm)
 	window.measuring.Store(true)
@@ -282,13 +259,13 @@ func runEndToEnd(b *testing.B, rate float64, sources int, warm, measure time.Dur
 	elapsed, cpu, made := time.Since(begun), processCPU()-cpuBefore, produced.Load()-producedBefore
 
 	window.mu.Lock()
-	latencies := slices.Clone(window.latencies)
+	latencies, lost := slices.Clone(window.latencies), window.lost
 	window.mu.Unlock()
 	slices.Sort(latencies)
 	seconds := elapsed.Seconds()
-	b.ReportMetric(float64(window.lines.Load())/seconds, "taken-lines/s")
+	b.ReportMetric(float64(len(latencies))/seconds, "taken-lines/s")
 	b.ReportMetric(float64(made)/seconds, "written-lines/s")
-	b.ReportMetric(float64(window.dropped.Load()), "payloads-with-drops")
+	b.ReportMetric(float64(lost), "lost-lines")
 	b.ReportMetric(percentile(latencies, 0.50), "p50-ms")
 	b.ReportMetric(percentile(latencies, 0.95), "p95-ms")
 	b.ReportMetric(percentile(latencies, 0.99), "p99-ms")
@@ -298,7 +275,7 @@ func runEndToEnd(b *testing.B, rate float64, sources int, warm, measure time.Dur
 }
 
 // BenchmarkEndToEnd runs the cells of the suite's end-to-end row: 1,000, 10,000 and 50,000 lines a second between 1 and 20 sources, 120 bytes each. A cell holds when
-// the window takes in as many lines as the sources wrote and no payload says that rows were dropped.
+// the window takes in as many lines as the sources wrote and misses none.
 func BenchmarkEndToEnd(b *testing.B) {
 	for _, rate := range []float64{1_000, 10_000, 50_000} {
 		for _, sources := range []int{1, 20} {

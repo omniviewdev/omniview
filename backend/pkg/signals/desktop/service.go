@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/logengine"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
@@ -77,9 +79,13 @@ type Service struct {
 	config Config
 	// observe is Config.Hub.Observe, which a test puts a step around.
 	observe func(invocation.Principal, hub.ObserveRequest, hub.Sink) (*hub.Interest, error)
+	// engine holds the lines of the logs, and behind is [maxBehind]. A test sets both.
+	engine *logengine.Engine
+	behind uint64
 
 	mu       sync.Mutex
 	sessions map[string]*session
+	logs     map[logKey]*heldLog
 	closed   bool
 	// work is what a shutdown waits for: the watches that are being made, the sessions that are being released and the goroutines that wait for interests to end. It is added
 	// to under mu, and only while the service is open or for a session that is still there.
@@ -92,10 +98,19 @@ func New(config Config) (*Service, error) {
 		config.Emit == nil || config.Retired == nil {
 		return nil, errors.New("signals: the window service needs a hub, windows and their retirement, an admission, its batch and its check, and what sends an event")
 	}
-	service := &Service{config: config, observe: config.Hub.Observe, mu: sync.Mutex{}, sessions: make(map[string]*session), closed: false, work: sync.WaitGroup{}}
+	service := &Service{
+		config: config, observe: config.Hub.Observe, engine: newEngine(logengine.DefaultBudget), behind: maxBehind,
+		mu: sync.Mutex{}, sessions: make(map[string]*session), logs: make(map[logKey]*heldLog), closed: false, work: sync.WaitGroup{},
+	}
 	config.Retired(service.retire)
 	config.Hub.OnHealthChanged(func() { config.Emit(healthTopic, "{}") })
 	return service, nil
+}
+
+func newEngine(budget int64) *logengine.Engine {
+	return logengine.New(budget, logengine.Clock{
+		Now: time.Now, AfterFunc: func(d time.Duration, f func()) logengine.Timer { return time.AfterFunc(d, f) },
+	})
 }
 
 // ConnectionCatalog answers, for each signal of a connection, the sources that claim it on any of its subjects, for a person to choose among.

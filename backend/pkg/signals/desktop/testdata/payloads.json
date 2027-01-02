@@ -4,7 +4,7 @@
     "type": "rows",
     "frames": [
       {
-        "k": "logs",
+        "k": "events",
         "v": [
           1,
           0
@@ -17,9 +17,9 @@
             "d": []
           },
           {
-            "n": "body",
-            "t": "string",
-            "v": []
+            "n": "last",
+            "t": "time",
+            "d": []
           },
           {
             "n": "severity",
@@ -27,18 +27,34 @@
             "v": []
           },
           {
-            "n": "source",
-            "t": "source",
+            "n": "reason",
+            "t": "string",
+            "v": []
+          },
+          {
+            "n": "message",
+            "t": "string",
+            "v": []
+          },
+          {
+            "n": "subject",
+            "t": "subject",
+            "v": []
+          },
+          {
+            "n": "count",
+            "t": "int",
+            "u": "count",
+            "v": []
+          },
+          {
+            "n": "id",
+            "t": "string",
             "v": []
           },
           {
             "n": "origin",
-            "t": "enum",
-            "v": []
-          },
-          {
-            "n": "replay",
-            "t": "bool",
+            "t": "string",
             "v": []
           }
         ],
@@ -68,25 +84,11 @@
               "addressKey": "[\"omniview.address.v1\",\"alpha\",\"authority-of-a\",\"things\",[],\"one\"]"
             }
           ],
-          "sources": [
-            {
-              "n": 0,
-              "id": "s0",
-              "subject": 0,
-              "timesAreSource": true
-            },
-            {
-              "n": 1,
-              "id": "s1",
-              "subject": 0,
-              "timesAreSource": true
-            }
-          ],
           "seq": 1
         }
       },
       {
-        "k": "logs",
+        "k": "events",
         "v": [
           1,
           0
@@ -97,48 +99,73 @@
             "n": "time",
             "t": "time",
             "d": [
-              0,
-              0
+              2,
+              -1
             ]
           },
           {
-            "n": "body",
-            "t": "string",
-            "v": [
-              "one \u003cline\u003e \"quoted\"",
-              "two\tcolumns"
+            "n": "last",
+            "t": "time",
+            "d": [
+              null,
+              null
             ]
           },
           {
             "n": "severity",
             "t": "enum",
             "v": [
+              4,
+              4
+            ]
+          },
+          {
+            "n": "reason",
+            "t": "string",
+            "v": [
+              "Restarted",
+              "Restarted"
+            ]
+          },
+          {
+            "n": "message",
+            "t": "string",
+            "v": [
+              "two\tcolumns",
+              "one \u003cline\u003e \"quoted\""
+            ]
+          },
+          {
+            "n": "subject",
+            "t": "subject",
+            "v": [
+              0,
+              0
+            ]
+          },
+          {
+            "n": "count",
+            "t": "int",
+            "u": "count",
+            "v": [
               null,
               null
             ]
           },
           {
-            "n": "source",
-            "t": "source",
+            "n": "id",
+            "t": "string",
             "v": [
-              0,
-              1
+              "b",
+              "a"
             ]
           },
           {
             "n": "origin",
-            "t": "enum",
+            "t": "string",
             "v": [
-              1,
-              1
-            ]
-          },
-          {
-            "n": "replay",
-            "t": "bool",
-            "v": [
-              false,
-              false
+              "node",
+              "node"
             ]
           }
         ],
@@ -226,104 +253,15 @@
     "event": {
       "kind": "retired",
       "retired": {
-        "subjects": [],
-        "sources": [
-          1
-        ]
+        "subjects": [
+          0
+        ],
+        "sources": []
       }
     }
   },
   {
     "seq": 8,
-    "type": "rows",
-    "frames": [
-      {
-        "k": "events",
-        "v": [
-          1,
-          0
-        ],
-        "r": 1,
-        "f": [
-          {
-            "n": "time",
-            "t": "time",
-            "d": [
-              1
-            ]
-          },
-          {
-            "n": "last",
-            "t": "time",
-            "d": [
-              null
-            ]
-          },
-          {
-            "n": "severity",
-            "t": "enum",
-            "v": [
-              4
-            ]
-          },
-          {
-            "n": "reason",
-            "t": "string",
-            "v": [
-              "Restarted"
-            ]
-          },
-          {
-            "n": "message",
-            "t": "string",
-            "v": [
-              "once"
-            ]
-          },
-          {
-            "n": "subject",
-            "t": "subject",
-            "v": [
-              0
-            ]
-          },
-          {
-            "n": "count",
-            "t": "int",
-            "u": "count",
-            "v": [
-              null
-            ]
-          },
-          {
-            "n": "id",
-            "t": "string",
-            "v": [
-              "a"
-            ]
-          },
-          {
-            "n": "origin",
-            "t": "string",
-            "v": [
-              "node"
-            ]
-          }
-        ],
-        "m": {
-          "status": "ok",
-          "source": {
-            "pluginId": "alpha",
-            "providerId": "alpha",
-            "native": true
-          },
-          "seq": 3
-        }
-      }
-    ]
-  },
-  {
-    "seq": 9,
     "type": "answer",
     "frames": [
       {
@@ -415,7 +353,7 @@
     ]
   },
   {
-    "seq": 10,
+    "seq": 9,
     "type": "event",
     "event": {
       "kind": "ended",

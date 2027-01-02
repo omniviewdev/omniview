@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,23 +17,19 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// described is the next logs frame: it describes count new sources, each with a label of width bytes, and holds no line.
+// described is the next frame: it describes count new subjects, each with a name of width bytes, and holds no event.
 func (f *feed) described(t *testing.T, count, width int) signals.Frame {
 	t.Helper()
 	f.seq++
-	builder := signals.NewLogs(signals.LogsSpec{
+	builder := signals.NewEvents(signals.EventsSpec{
 		Source: hubtest.Source(hubtest.Alpha),
-		Stream: &signals.Stream{Seq: f.seq, FirstSubject: f.subjects, FirstSource: f.sources},
+		Stream: &signals.Stream{Seq: f.seq, FirstSubject: f.subjects},
 	})
-	if f.subjects == 0 {
-		_, err := builder.AddSubject(fixtureOrigin.PluginID, fixtureOrigin.Subject)
+	for range count {
+		subject := hubtest.Subject(hubtest.Alpha, "a", "things", strings.Repeat("s", width)+strconv.FormatUint(uint64(f.subjects), 10))
+		_, err := builder.AddSubject(subject.PluginID, subject.Subject)
 		require.NoError(t, err)
 		f.subjects++
-	}
-	for range count {
-		_, err := builder.AddSource("s"+strconv.FormatUint(uint64(f.sources), 10), 0, true, signals.Label{Key: "k", Value: strings.Repeat("v", width)})
-		require.NoError(t, err)
-		f.sources++
 	}
 	frame, err := builder.Frame()
 	require.NoError(t, err)
@@ -92,7 +87,6 @@ func drain(queue *desktop.Queue, window *screen) {
 			return
 		}
 		queue.Ack(window.last().Seq)
-		time.Sleep(time.Second) // The time of the bubble, in which a payload of lines that waits for company goes.
 		synctest.Wait()
 		if len(window.payloads()) == sent {
 			return
@@ -114,7 +108,7 @@ func (f *feed) longFrame(t *testing.T, count int) signals.Frame {
 	for i := range events {
 		events[i] = ev{id: strconv.Itoa(10_000 + i), at: int64(count - i)}
 	}
-	frame := f.events(t, events...)
+	frame := f.versions(t, events...)
 	message := (signals.MaxResponseBytes - frame.Size()) / count
 	long := []byte(strings.Repeat("m", message*count))
 	offsets := make([]uint32, count+1)
@@ -137,10 +131,10 @@ func TestTheEventsThatStayTakeOnlyTheirOwnRoom(t *testing.T) {
 		for i := range events {
 			events[i] = ev{id: strconv.Itoa(i), at: int64(count - i), message: "once"}
 		}
-		require.True(t, queue.Frame(f.events(t, events...)))
+		require.True(t, queue.Frame(f.versions(t, events...)))
 		for round := range 5 {
 			events[count-1-round].id = "new" + strconv.Itoa(round)
-			require.True(t, queue.Frame(f.events(t, events...)))
+			require.True(t, queue.Frame(f.versions(t, events...)))
 			recounted(t, queue)
 		}
 
@@ -157,7 +151,7 @@ func TestEveryEventThatIsNotReplacedIsSentOrCounted(t *testing.T) {
 		queue, window := held(t, nil)
 		f := &feed{}
 		require.True(t, queue.Frame(f.longFrame(t, count)))
-		require.True(t, queue.Frame(f.events(t, ev{"10000", count + 1, "twice"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"10000", count + 1, "twice"})))
 		recounted(t, queue)
 
 		close(window.gate)
@@ -178,46 +172,37 @@ func TestEveryEventThatIsNotReplacedIsSentOrCounted(t *testing.T) {
 
 // A frame that says something was cut leaves what was cut to be told once, so that a source that marks every frame does not fill a window that takes nothing.
 func TestFramesMarkedAsCutDoNotPileUp(t *testing.T) {
-	for name, frame := range map[string]func(*testing.T, *feed) signals.Frame{
-		"lines": func(t *testing.T, f *feed) signals.Frame { return f.line(t, "line") },
-		"events": func(t *testing.T, f *feed) signals.Frame {
-			return f.events(t, ev{"e" + strconv.FormatUint(f.seq, 10), 1, "once"})
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				queue, window := held(t, func(l *desktop.QueueLimits) { l.BatchRows, l.Payloads, l.ReportPlaces, l.MergedBytes = 1, 4, 2, 4<<10 })
-				f := &feed{}
-				give := func(count int) {
-					for range count {
-						next := frame(t, f)
-						next.Meta.Truncated = signals.Cut(signals.CauseUTF8)
-						require.True(t, queue.Frame(next))
-					}
-				}
+	synctest.Test(t, func(t *testing.T) {
+		queue, window := held(t, func(l *desktop.QueueLimits) { l.Payloads, l.ReportPlaces, l.MergedBytes = 4, 2, 4<<10 })
+		f := &feed{}
+		give := func(count int) {
+			for range count {
+				next := f.versions(t, ev{"e" + strconv.FormatUint(f.seq, 10), 1, "once"})
+				next.Meta.Truncated = signals.Cut(signals.CauseUTF8)
+				require.True(t, queue.Frame(next))
+			}
+		}
 
-				give(100)
-				before := queue.HeldKept()
-				give(3000)
+		give(100)
+		before := queue.HeldKept()
+		give(3000)
 
-				assert.LessOrEqual(t, queue.HeldKept(), before+1<<10)
-				recounted(t, queue)
-				queue.Close()
-				close(window.gate)
-			})
-		})
-	}
+		assert.LessOrEqual(t, queue.HeldKept(), before+1<<10)
+		recounted(t, queue)
+		queue.Close()
+		close(window.gate)
+	})
 }
 
 // Two events further apart than a window holds as one step are not made to stand beside each other.
 func TestEventsFurtherApartThanAStepAreAllSent(t *testing.T) {
 	for name, frames := range map[string]func(*testing.T, *feed) []signals.Frame{
 		"in two frames": func(t *testing.T, f *feed) []signals.Frame {
-			return []signals.Frame{f.events(t, ev{"a", 1, "once"}), f.events(t, ev{"c", -signals.MaxSafeInt, "once"})}
+			return []signals.Frame{f.versions(t, ev{"a", 1, "once"}), f.versions(t, ev{"c", -signals.MaxSafeInt, "once"})}
 		},
 		"with the one between them replaced": func(t *testing.T, f *feed) []signals.Frame {
 			return []signals.Frame{
-				f.events(t, ev{"a", 1, "once"}, ev{"b", 0, "once"}, ev{"c", -signals.MaxSafeInt, "once"}), f.events(t, ev{"b", 2, "twice"}),
+				f.versions(t, ev{"a", 1, "once"}, ev{"b", 0, "once"}, ev{"c", -signals.MaxSafeInt, "once"}), f.versions(t, ev{"b", 2, "twice"}),
 			}
 		},
 	} {
@@ -254,7 +239,7 @@ func TestAPayloadOfEventsIsHeldToItsBoundWithWhatItsFramesSayOfThemselves(t *tes
 			for i := range events {
 				events[i] = ev{id: strconv.Itoa(round*100 + i), at: int64(20 - i), message: "once"}
 			}
-			frame := f.events(t, events...)
+			frame := f.versions(t, events...)
 			source := &frame.Meta.Source
 			source.PluginID, source.ConnectionID, source.ProviderID = long, long, long
 			require.True(t, queue.Frame(frame))
@@ -325,7 +310,7 @@ func TestTheEndGoesWithinTheBytesThatMayBeUnacknowledged(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				queue, window := bounded(t, 100, 8)
 				queue.Limits().ReportBytesKept = 0
-				sendLines(t, queue, &feed{}, 1, 1)
+				sendRows(t, queue, &feed{}, 1, 1)
 				bound := len(window.raw[0]) + test.more
 				queue.Limits().Bytes = bound
 
@@ -356,7 +341,7 @@ func TestAWaitingEventsFrameIsChargedForWhatItKeepsReachable(t *testing.T) {
 		f := &feed{}
 		large := strings.Repeat("m", 64<<10)
 		for i := range 20 {
-			require.True(t, queue.Frame(f.events(t, ev{"same", int64(2*i + 2), large}, ev{"new" + strconv.Itoa(i), int64(2*i + 1), "tiny"})))
+			require.True(t, queue.Frame(f.versions(t, ev{"same", int64(2*i + 2), large}, ev{"new" + strconv.Itoa(i), int64(2*i + 1), "tiny"})))
 			recounted(t, queue)
 
 			reachable, charged := queue.HeldEventStorage()
@@ -371,11 +356,6 @@ func TestAWaitingEventsFrameIsChargedForWhatItKeepsReachable(t *testing.T) {
 	})
 }
 
-func longLine(t *testing.T, f *feed, text int) signals.Frame {
-	t.Helper()
-	return f.logs(t, 0, ln{0, strings.Repeat("x", text)})
-}
-
 // longEvents is a frame of so many events that no message of theirs is past what one may be.
 func longEvents(t *testing.T, f *feed, text int) signals.Frame {
 	t.Helper()
@@ -383,72 +363,35 @@ func longEvents(t *testing.T, f *feed, text int) signals.Frame {
 	for i := range events {
 		events[i] = ev{id: "e" + strconv.FormatUint(f.seq, 10) + "-" + strconv.Itoa(i), at: int64(len(events) - i), message: strings.Repeat("x", text/len(events))}
 	}
-	return f.events(t, events...)
+	return f.versions(t, events...)
 }
 
 // The note of what was cut goes on its own when the payload that it was said of has no room for it.
 func TestTheNoteOfWhatWasCutDoesNotTakeAPayloadPastItsBound(t *testing.T) {
-	const bound = 1 << 20
-	for name, test := range map[string]struct {
-		small func(*desktop.QueueLimits)
-		frame func(*testing.T, *feed, int) signals.Frame
-	}{
-		"lines":  {small: func(*desktop.QueueLimits) {}, frame: longLine},
-		"events": {small: func(l *desktop.QueueLimits) { l.MergedBytes = bound }, frame: longEvents},
-	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				queue, window, _ := newQueue(t, test.small)
-				f := &feed{}
-				var first signals.Frame
-				if name == "lines" {
-					first = f.line(t, "first")
-				} else {
-					first = f.events(t, ev{"first", 1, "once"})
-				}
-				require.True(t, queue.Frame(first))
-				time.Sleep(time.Second)
-				drain(queue, window)
-
-				// The frame is made to be a hundred bytes short of the bound with the envelope of a payload.
-				seq := f.seq
-				probe := encoded(t, test.frame(t, f, 0))
-				f.seq = seq
-				frame := test.frame(t, f, bound-100-probe-len(`{"seq":2,"type":"rows","frames":[]}`))
-				require.Less(t, encoded(t, frame), bound-100)
-				require.Greater(t, encoded(t, frame), bound-300)
-				frame.Meta.Truncated = signals.Cut(signals.CauseUTF8)
-				require.True(t, queue.Frame(frame))
-				time.Sleep(time.Second)
-				drain(queue, window)
-
-				assert.LessOrEqual(t, window.longest(), bound)
-				var causes []signals.Cause
-				for _, got := range window.read() {
-					causes = append(causes, got.Meta.Truncated.Causes...)
-				}
-				assert.Contains(t, causes, signals.CauseUTF8)
-				queue.Close()
-			})
-		})
-	}
-}
-
-// A payload is held to its bound as it is on the wire, its envelope and what its frame says of itself included.
-func TestTwoLinesThatOnlyFitWithoutTheirFrameGoApart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		queue, window, _ := newQueue(t, nil)
+		const bound = 1 << 20
+		queue, window := newQueue(t, func(l *desktop.QueueLimits) { l.MergedBytes = bound })
 		f := &feed{}
-		body := strings.Repeat("x", 524_200)
-
-		require.True(t, queue.Frame(f.line(t, "first")))
-		time.Sleep(time.Second)
-		require.True(t, queue.Frame(f.logs(t, 0, ln{0, body}, ln{0, body})))
-		time.Sleep(time.Second)
+		require.True(t, queue.Frame(f.versions(t, ev{"first", 1, "once"})))
 		drain(queue, window)
 
-		assert.Equal(t, []string{"first", body, body}, window.column("body"))
-		assert.LessOrEqual(t, window.longest(), 1<<20)
+		// The frame is made to be a hundred bytes short of the bound with the envelope of a payload.
+		seq := f.seq
+		probe := encoded(t, longEvents(t, f, 0))
+		f.seq = seq
+		frame := longEvents(t, f, bound-100-probe-len(`{"seq":2,"type":"rows","frames":[]}`))
+		require.Less(t, encoded(t, frame), bound-100)
+		require.Greater(t, encoded(t, frame), bound-300)
+		frame.Meta.Truncated = signals.Cut(signals.CauseUTF8)
+		require.True(t, queue.Frame(frame))
+		drain(queue, window)
+
+		assert.LessOrEqual(t, window.longest(), bound)
+		var causes []signals.Cause
+		for _, got := range window.read() {
+			causes = append(causes, got.Meta.Truncated.Causes...)
+		}
+		assert.Contains(t, causes, signals.CauseUTF8)
 		queue.Close()
 	})
 }
@@ -459,10 +402,10 @@ func TestWhatIsInFlightIsTheLengthOfWhatWasEmitted(t *testing.T) {
 		queue, window := bounded(t, 100, 8)
 		f := &feed{}
 		steps := []func(){
-			func() { require.True(t, queue.Frame(f.line(t, "one"))) },
-			func() { require.True(t, queue.Frame(f.line(t, `two \ "`))) },
+			func() { require.True(t, queue.Frame(f.one(t, "one"))) },
+			func() { require.True(t, queue.Frame(f.one(t, `two \ "`))) },
 			func() { require.True(t, queue.Report(ready)) },
-			func() { require.True(t, queue.Answer([]signals.Frame{f.events(t, ev{"a", 1, "once"})}, nil)) },
+			func() { require.True(t, queue.Answer([]signals.Frame{f.versions(t, ev{"a", 1, "once"})}, nil)) },
 			func() { queue.End("completed") },
 		}
 
@@ -482,12 +425,12 @@ func TestWhatIsInFlightIsTheLengthOfWhatWasEmitted(t *testing.T) {
 func TestWhatIsKeptNeverPassesItsBound(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const bound = 1 << 10
-		queue, window := held(t, func(l *desktop.QueueLimits) { l.BatchRows, l.Payloads, l.ReportPlaces, l.KeptBytes = 1, 2, 1, bound })
+		queue, window := held(t, func(l *desktop.QueueLimits) { l.MergedBytes, l.Payloads, l.ReportPlaces, l.KeptBytes = 1, 2, 1, bound })
 		f := &feed{}
 
 		taken := true
 		for i := 0; taken && i < 100; i++ {
-			taken = queue.Frame(f.line(t, "line"))
+			taken = queue.Frame(f.one(t, "line"))
 			assert.LessOrEqual(t, queue.HeldKept(), bound, "after frame %d", i)
 			recounted(t, queue)
 		}
@@ -500,14 +443,14 @@ func TestWhatIsKeptNeverPassesItsBound(t *testing.T) {
 // No frame is encoded while the queue is held: an ack would wait for it.
 func TestNoFrameIsEncodedUnderTheLock(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		queue, window, _ := newQueue(t, func(l *desktop.QueueLimits) { l.BatchRows, l.BatchBytes = 2, 4<<10 })
+		queue, window := newQueue(t, func(l *desktop.QueueLimits) { l.MergedBytes, l.TableBytes = 2, 4<<10 })
 		encoded := 0
 		queue.OnFrameEncoding(func() {
 			encoded++
 			assert.True(t, queue.Unlocked(), "a frame is encoded under the lock")
 		})
 		f := &feed{}
-		for _, frame := range []signals.Frame{f.logs(t, 2, ln{0, "a"}, ln{1, "b"}, ln{0, "c"}), f.described(t, 40, 300)} {
+		for _, frame := range []signals.Frame{f.rows(t, 2, rw{0, "a"}, rw{1, "b"}, rw{0, "c"}), f.described(t, 40, 300)} {
 			require.True(t, queue.Frame(frame))
 			synctest.Wait()
 		}
@@ -562,13 +505,13 @@ func TestAnEmptiedPayloadDoesNotReachTheEventsItDropped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, func(l *desktop.QueueLimits) { l.Payloads, l.ReportPlaces = 4, 2 })
 		f := &feed{}
-		require.True(t, queue.Frame(f.events(t, ev{"a", 1, "once"})))
-		require.True(t, queue.Frame(f.events(t, ev{"b", 2, "once"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"a", 1, "once"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"b", 2, "once"})))
 		held, _ := queue.HeldEventRoom()
 		require.Equal(t, 2, held)
 
 		require.True(t, queue.Report(caughtUp("s")))
-		require.True(t, queue.Frame(f.events(t, ev{"c", 3, "once"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"c", 3, "once"})))
 
 		bare, holding := queue.Emptied()
 		assert.Equal(t, 1, bare, "the older payload lost its events")
@@ -585,7 +528,7 @@ func TestPayloadsWithNoRowAreCompactedAndCharged(t *testing.T) {
 		f := &feed{}
 		taken := true
 		for i := 0; taken && i < 100; i++ {
-			cut := f.logs(t, 0)
+			cut := f.rows(t, 0)
 			cut.Meta.Truncated = signals.Cut(signals.CauseBytes)
 			taken = queue.Frame(cut) && queue.Report(caughtUp("s"+strconv.Itoa(i)))
 			recounted(t, queue)
@@ -600,17 +543,17 @@ func TestPayloadsWithNoRowAreCompactedAndCharged(t *testing.T) {
 func TestTheCountsOfDroppedLinesAreCharged(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, func(l *desktop.QueueLimits) {
-			l.BatchRows, l.Payloads, l.ReportPlaces, l.KeptBytes = 200, 2, 1, 80<<10
+			l.MergedBytes, l.Payloads, l.ReportPlaces, l.KeptBytes = 1, 2, 1, 80<<10
 		})
 		f := &feed{}
-		lines := make([]ln, 200)
+		lines := make([]rw, 200)
 		for i := range lines {
-			lines[i] = ln{source: uint32(i), body: "x"}
+			lines[i] = rw{subject: uint32(i), text: "x"}
 		}
-		require.True(t, queue.Frame(f.logs(t, len(lines), lines...)))
+		require.True(t, queue.Frame(f.rows(t, len(lines), lines...)))
 		taken := true
 		for i := 0; taken && i < 40; i++ {
-			taken = queue.Frame(f.logs(t, 0, lines...)) && queue.Report(caughtUp("s"+strconv.Itoa(i)))
+			taken = queue.Frame(f.rows(t, 0, lines...)) && queue.Report(caughtUp("s"+strconv.Itoa(i)))
 		}
 
 		assert.False(t, taken, "each payload that lost its lines holds a count for each source")
@@ -624,7 +567,7 @@ func TestTablesPastAPayloadAreSentInSeveral(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				queue, window := bounded(t, 100, 8)
-				queue.Limits().BatchBytes = 8 << 10
+				queue.Limits().TableBytes = 8 << 10
 				if stalled {
 					window.gate = make(chan struct{})
 					require.True(t, queue.Report(ready))
@@ -635,57 +578,23 @@ func TestTablesPastAPayloadAreSentInSeveral(t *testing.T) {
 					require.True(t, queue.Frame(f.described(t, 40, 300)))
 					recounted(t, queue)
 				}
-				require.True(t, queue.Frame(f.logs(t, 1, ln{120, "after"})))
+				require.True(t, queue.Frame(f.rows(t, 1, rw{120, "after"})))
 				if stalled {
 					close(window.gate)
 				}
 				drain(queue, window)
 
 				assert.LessOrEqual(t, window.longest(), 10<<10, "no payload is past what a payload may hold")
-				sources := 0
+				subjects := 0
 				for _, frame := range window.read() {
-					sources += len(frame.Meta.Sources)
+					subjects += len(frame.Meta.Subjects)
 				}
-				assert.Equal(t, 121, sources)
-				assert.Equal(t, []string{"after"}, window.column("body"))
+				assert.Equal(t, 121, subjects)
+				assert.Equal(t, []string{"after"}, window.column("message"))
 				queue.Close()
 			})
 		})
 	}
-}
-
-// Tables that go ahead in payloads of their own go behind the lines that were taken before them, which name earlier entries.
-func TestTablesThatGoAheadStayBehindTheLinesBeforeThem(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue, window, _ := newQueue(t, func(l *desktop.QueueLimits) { l.BatchBytes = 8 << 10 })
-		f := &feed{}
-
-		require.True(t, queue.Frame(f.line(t, "before")))
-		require.True(t, queue.Frame(f.described(t, 40, 300)))
-		time.Sleep(time.Second)
-		drain(queue, window)
-
-		assert.Equal(t, []string{"before"}, window.column("body"))
-		queue.Close()
-	})
-}
-
-// A frame whose tables leave no room for its lines is still split, a line at the least to each part.
-func TestAFrameWithLargeTablesAndManyLinesIsSplit(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue, window, _ := newQueue(t, func(l *desktop.QueueLimits) { l.BatchBytes = 4 << 10 })
-		f := &feed{}
-		frame := f.logs(t, 52, ln{0, strings.Repeat("a", 800)}, ln{1, "b"}, ln{2, "c"})
-		require.Greater(t, encoded(t, frame), 4<<10, "the frame is past what a payload holds")
-		require.Less(t, entriesOf(t, frame), 4<<10, "its tables alone are not")
-
-		require.True(t, queue.Frame(frame))
-		time.Sleep(time.Second)
-		drain(queue, window)
-
-		assert.Equal(t, []string{strings.Repeat("a", 800), "b", "c"}, window.column("body"))
-		queue.Close()
-	})
 }
 
 // Escaping makes text longer on the wire, and it is what is on the wire that the bounds count.
@@ -693,7 +602,7 @@ func TestTheBytesOfAPayloadAreThoseOfItsJSON(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		body := strings.Repeat(`\`, 2000)
 		f := &feed{}
-		first, second, third := f.logs(t, 1, ln{0, body}), f.logs(t, 0, ln{0, body}), f.logs(t, 0, ln{0, body})
+		first, second, third := f.rows(t, 1, rw{0, body}), f.rows(t, 0, rw{0, body}), f.rows(t, 0, rw{0, body})
 		queue, window := bounded(t, 100, 8)
 		queue.Limits().Bytes, queue.Limits().ReportBytesKept = 2*encoded(t, first)+encoded(t, first)/2, 0
 
@@ -714,60 +623,10 @@ func TestAWindowWithNothingToAcknowledgeIsSentAPayloadPastTheBound(t *testing.T)
 		queue.Limits().Bytes, queue.Limits().ReportBytesKept = 100, 0
 		f := &feed{}
 
-		require.True(t, queue.Frame(f.line(t, strings.Repeat("x", 500))))
+		require.True(t, queue.Frame(f.one(t, strings.Repeat("x", 500))))
 		synctest.Wait()
 
 		assert.Len(t, window.payloads(), 1)
-		queue.Close()
-	})
-}
-
-func TestAFrameOfMoreLinesThanAPayloadIsSplit(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue, window, _ := newQueue(t, nil)
-		f := &feed{}
-		lines := make([]ln, 250)
-		for i := range lines {
-			lines[i] = ln{source: uint32(i % 3), body: numberedLine(i)}
-		}
-
-		require.True(t, queue.Frame(f.logs(t, 3, lines...)))
-		drain(queue, window)
-		time.Sleep(time.Second)
-		drain(queue, window)
-
-		require.Len(t, window.payloads(), 3)
-		var rows []int
-		for _, frame := range window.read() {
-			rows = append(rows, frame.Rows)
-		}
-		assert.Equal(t, []int{0, 100, 100, 50}, rows, "the entries of the sources, and then the lines")
-		bodies := window.column("body")
-		require.Len(t, bodies, 250)
-		assert.Equal(t, numberedLine(0), bodies[0])
-		assert.Equal(t, numberedLine(249), bodies[249])
-		queue.Close()
-	})
-}
-
-// A frame is split by its bytes as by its lines, and a line that alone is past them goes as one.
-func TestAFrameOfMoreBytesThanAPayloadIsSplit(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue, window, _ := newQueue(t, nil)
-		queue.Limits().BatchBytes = 4 << 10
-		f := &feed{}
-		long, short := strings.Repeat("x", 10<<10), strings.Repeat("y", 1500)
-
-		require.True(t, queue.Frame(f.logs(t, 1, ln{0, short}, ln{0, short}, ln{0, short}, ln{0, long}, ln{0, short})))
-		time.Sleep(time.Second)
-		drain(queue, window)
-
-		var rows []int
-		for _, frame := range window.read() {
-			rows = append(rows, frame.Rows)
-		}
-		assert.Equal(t, []int{0, 2, 1, 1, 1}, rows)
-		assert.Equal(t, []string{short, short, short, long, short}, window.column("body"))
 		queue.Close()
 	})
 }
@@ -787,20 +646,20 @@ func TestWhatWasAcceptedIsDeliveredBeforeTheSessionFails(t *testing.T) {
 				queue.Limits().TableEntries = 6
 				window.gate = make(chan struct{})
 				f := &feed{}
-				require.True(t, queue.Frame(f.logs(t, 1, ln{0, "sent"})))
+				require.True(t, queue.Frame(f.rows(t, 1, rw{0, "sent"})))
 				synctest.Wait()
-				require.True(t, queue.Frame(f.logs(t, 3, ln{1, "first"})))
+				require.True(t, queue.Frame(f.rows(t, 3, rw{1, "first"})))
 				recounted(t, queue)
-				require.True(t, queue.Frame(f.logs(t, 3, ln{4, "second"})))
+				require.True(t, queue.Frame(f.rows(t, 3, rw{4, "second"})))
 				recounted(t, queue)
 
-				assert.False(t, queue.Frame(f.logs(t, 1, ln{7, "refused"})))
+				assert.False(t, queue.Frame(f.rows(t, 1, rw{7, "refused"})))
 				recounted(t, queue)
 				close(window.gate)
 				drain(queue, window)
 
 				assert.Equal(t, "failed", window.last().Event.Cause)
-				assert.Equal(t, test.bodies, window.column("body"))
+				assert.Equal(t, test.bodies, window.column("message"))
 				assert.Equal(t, test.dropped, window.dropped(), "what was dropped before the end is told")
 				queue.Close()
 			})
@@ -820,7 +679,7 @@ func TestAnAckThatComesWhileAPayloadIsWrittenFreesNothingThatWasNotSent(t *testi
 		})
 		f := &feed{}
 
-		sendLines(t, queue, f, 1, 2)
+		sendRows(t, queue, f, 1, 2)
 
 		require.Len(t, window.payloads(), 2)
 		assert.Equal(t, 1, queue.Unacknowledged(), "the second payload was not sent when the ack came")
@@ -831,7 +690,7 @@ func TestAnAckThatComesWhileAPayloadIsWrittenFreesNothingThatWasNotSent(t *testi
 func TestAPayloadThatCannotBeWrittenTakesNoNumber(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, nil)
-		frame := (&feed{}).events(t, ev{"a", 1, "broken"})
+		frame := (&feed{}).versions(t, ev{"a", 1, "broken"})
 		require.True(t, queue.Frame(frame))
 		// No caller may do this: it is how the test makes a frame that was taken fail to be written.
 		frame.Fields[0].Times[0] = math.MaxInt64
@@ -850,9 +709,9 @@ func TestOneVersionOfAnEventWaitsAcrossAFrameOfSubjects(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, nil)
 		f := &feed{}
-		require.True(t, queue.Frame(f.events(t, ev{"a", 1, "once"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"a", 1, "once"})))
 		require.True(t, queue.Frame(f.about(t, "two")))
-		require.True(t, queue.Frame(f.events(t, ev{"a", 2, "twice"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"a", 2, "twice"})))
 
 		close(window.gate)
 		synctest.Wait()
@@ -866,7 +725,7 @@ func TestOneVersionOfAnEventWaitsAcrossAFrameOfSubjects(t *testing.T) {
 
 // The id of an event is its identity. Two that are not UTF-8 would be one in the window, which replaces their bytes, so a frame that brings one is refused.
 func TestAFrameWithAnEventIDThatIsNotUTF8IsRefused(t *testing.T) {
-	frame := (&feed{}).events(t, ev{"\xff", 2, "once"}, ev{"\xfe", 1, "once"})
+	frame := (&feed{}).versions(t, ev{"\xff", 2, "once"}, ev{"\xfe", 1, "once"})
 	var tables signals.SessionTables
 	require.NoError(t, frame.Validate(&tables), "the SDK, which the hub asks, takes such ids")
 
@@ -896,7 +755,7 @@ func TestEventsPastOnePayloadFollowInFurtherOnes(t *testing.T) {
 		long := strings.Repeat("m", 1000)
 
 		for _, frame := range []signals.Frame{
-			f.events(t, ev{"a", 1, long}), f.about(t, "two"), f.events(t, ev{"b", 2, long}), f.events(t, ev{"c", 3, long}), f.events(t, ev{"a", 4, long}),
+			f.versions(t, ev{"a", 1, long}), f.about(t, "two"), f.versions(t, ev{"b", 2, long}), f.versions(t, ev{"c", 3, long}), f.versions(t, ev{"a", 4, long}),
 		} {
 			require.True(t, queue.Frame(frame))
 			recounted(t, queue)
@@ -922,7 +781,7 @@ func TestWhatAReportOrAnAnswerHoldsIsNotReadLater(t *testing.T) {
 		source.Source.Labels = []signals.Label{{Key: "k", Value: "before"}}
 		total := 1
 		counted := signals.SessionEvent{Kind: signals.SessionSummary, Summary: signals.Summary{Total: &total}}
-		frame := (&feed{}).line(t, "before")
+		frame := (&feed{}).one(t, "before")
 
 		require.True(t, queue.Report(source))
 		require.True(t, queue.Report(counted))
@@ -973,48 +832,11 @@ func TestRetirementsAreJoinedUpToWhatATableHolds(t *testing.T) {
 	})
 }
 
-// firing is a timer port whose callbacks the test makes, also after their timer was stopped, as one that had already fired.
-type firing struct{ due []func() }
-
-type fired struct{}
-
-func (fired) Stop() bool { return false }
-
-func (c *firing) AfterFunc(_ time.Duration, f func()) desktop.Timer {
-	c.due = append(c.due, f)
-	return fired{}
-}
-
-// A timer that fired for a payload that something else has sent is not the wait of the next one.
-func TestATimerThatFiredTooLateDoesNotEndTheNextPayload(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		window, clock := &screen{t: t}, &firing{}
-		queue, err := desktop.NewQueue(desktop.QueueConfig{Emit: window.emit, AfterFunc: clock.AfterFunc})
-		require.NoError(t, err)
-		f := &feed{}
-		require.True(t, queue.Frame(f.line(t, "one")))
-		require.True(t, queue.Report(ready))
-		require.True(t, queue.Frame(f.line(t, "two")))
-		synctest.Wait()
-		require.Len(t, window.payloads(), 2)
-		require.Len(t, clock.due, 2)
-
-		clock.due[0]()
-		synctest.Wait()
-
-		assert.Len(t, window.payloads(), 2, "the second payload still waits for company")
-		clock.due[1]()
-		synctest.Wait()
-		assert.Len(t, window.payloads(), 3)
-		queue.Close()
-	})
-}
-
 // Rows leave a part of the bytes to reports, which use it.
 func TestTheBytesKeptForReportsAreNotForRows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &feed{}
-		first, second := f.logs(t, 1, ln{0, strings.Repeat("a", 500)}), f.logs(t, 0, ln{0, strings.Repeat("b", 500)})
+		first, second := f.rows(t, 1, rw{0, strings.Repeat("a", 500)}), f.rows(t, 0, rw{0, strings.Repeat("b", 500)})
 		queue, window := bounded(t, 100, 8)
 		queue.Limits().Bytes, queue.Limits().ReportBytesKept = encoded(t, first)+encoded(t, second)+200, 400
 

@@ -81,26 +81,23 @@ func newWire(t *testing.T) wire {
 		server.Stop()
 		serving.Wait()
 	})
-	_, err = w.service.Open(w.window,
+	_, err = w.service.OpenLog(w.window,
 		`{"session":"`+sessionOne+`","subject":{"pluginId":"`+minimal.PluginID+`","route":{"connection":"a"}},"signal":"`+minimal.Logs+`","follow":true}`)
 	require.NoError(t, err)
 	return w
 }
 
-// next is the next payload of a type.
-func (w wire) next(t *testing.T, kind string) string {
+// next is the next payload.
+func (w wire) next(t *testing.T) logPayload {
 	t.Helper()
-	for {
-		select {
-		case payload := <-w.sent:
-			var read map[string]any
-			require.NoError(t, json.Unmarshal([]byte(payload), &read))
-			if read["type"] == kind {
-				return payload
-			}
-		case <-t.Context().Done():
-			t.Fatal("no payload of " + kind)
-		}
+	select {
+	case payload := <-w.sent:
+		var read logPayload
+		require.NoError(t, json.Unmarshal([]byte(payload), &read))
+		return read
+	case <-t.Context().Done():
+		t.Fatal("no payload")
+		return logPayload{}
 	}
 }
 
@@ -109,22 +106,37 @@ func TestLinesOfARealPluginArriveWithTheirSourceDescribedFirst(t *testing.T) {
 
 	w.lines.Feed("hello \x1b[31mred\x1b[0m token=plugin-secret")
 
-	frames := framesIn(t, w.next(t, "rows"))
-
-	require.NotEmpty(t, frames)
-	require.Len(t, frames[0].Meta.Sources, 1, "the first frame describes the source that its rows name")
-	assert.Equal(t, "main", frames[0].Meta.Sources[0].ID)
-	assert.Equal(t, []string{"hello \x1b[31mred\x1b[0m token=plugin-secret"}, bodies(frames))
+	known := map[uint32]string{}
+	for {
+		sent := w.next(t)
+		if sent.State != nil {
+			for _, source := range sent.State.Sources {
+				known[source.N] = source.ID
+			}
+		}
+		if sent.Lines == nil {
+			continue
+		}
+		assert.Equal(t, []string{"hello red token=plugin-secret"}, sent.Lines.Texts)
+		assert.Equal(t, "main", known[sent.Lines.Sources[0]], "the source that a line names is described by then")
+		return
+	}
 }
 
 func TestAKilledPluginEndsTheSessionAsRestarted(t *testing.T) {
 	w := newWire(t)
 	w.lines.Feed("taken")
-	w.next(t, "rows")
+	for sent := w.next(t); sent.Lines == nil; sent = w.next(t) { //nolint:revive // Until the line came.
+	}
 
 	w.server.Stop()
 
-	assert.JSONEq(t, `{"seq":2,"type":"event","event":{"kind":"ended","cause":"restarted"}}`, w.next(t, "event"))
+	for sent := w.next(t); ; sent = w.next(t) {
+		if sent.State != nil && sent.State.Status == "ended" {
+			assert.Equal(t, "restarted", sent.State.Cause)
+			return
+		}
+	}
 }
 
 // What the SDK's client and server say of a plugin that has neither half is an answer to the window, and what it is told to do is refused.

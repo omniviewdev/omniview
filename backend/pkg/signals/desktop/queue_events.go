@@ -7,7 +7,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
-// Events are not written when they are given, unlike lines, since of the events that wait between two reports there is one version of each id: a frame waits as it came,
+// Events are not written when they are given, since of the events that wait between two reports there is one version of each id: a frame waits as it came,
 // and the rows that a later frame replaces are left out of it when it is written. The rows of two frames are never made one, so that what is written is always a frame that
 // the SDK took or a part of its rows, which it can write again in no more bytes. Frames that wait go into one payload while their bytes allow.
 
@@ -91,7 +91,7 @@ func (q *Queue) eventsItem(frame *signals.Frame) (*item, error) {
 	}
 	held.measured = measured
 	it := newItem(itemRows)
-	it.parts = []part{{json: nil, rows: 0, entries: 0, counts: nil, events: held}}
+	it.parts = []part{{json: nil, entries: 0, events: held}}
 	it.rows, it.size, it.keys = frame.Rows, measured, len(held.subjects)
 	return it, nil
 }

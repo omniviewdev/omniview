@@ -748,6 +748,30 @@ export class Issue {
 }
 
 /**
+ * LinesAnswer is a page of the lines of a log, as the lines of a payload, or null for none.
+ */
+export class LinesAnswer {
+    "lines": json$0.RawMessage;
+
+    /** Creates a new LinesAnswer instance. */
+    constructor($$source: Partial<LinesAnswer> = {}) {
+        if (!("lines" in $$source)) {
+            this["lines"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LinesAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LinesAnswer {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LinesAnswer($$parsedSource as Partial<LinesAnswer>);
+    }
+}
+
+/**
  * NoData names the subject and the signal of the request, by position, that a frame of no data answers.
  */
 export class NoData {

@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -151,98 +150,72 @@ func (s *screen) column(name string) []string {
 	return out
 }
 
-// timers counts the timers of a queue that are armed.
-type timers struct{ armed atomic.Int32 }
-
-type armed struct {
-	timers *timers
-	timer  *time.Timer
-}
-
-func (a armed) Stop() bool {
-	stopped := a.timer.Stop()
-	if stopped {
-		a.timers.armed.Add(-1)
-	}
-	return stopped
-}
-
-func (c *timers) AfterFunc(d time.Duration, f func()) desktop.Timer {
-	c.armed.Add(1)
-	return armed{timers: c, timer: time.AfterFunc(d, func() {
-		c.armed.Add(-1)
-		f()
-	})}
-}
-
-func newQueue(t *testing.T, small func(*desktop.QueueLimits)) (*desktop.Queue, *screen, *timers) {
+func newQueue(t *testing.T, small func(*desktop.QueueLimits)) (*desktop.Queue, *screen) {
 	t.Helper()
-	window, clock := &screen{t: t}, &timers{}
-	queue, err := desktop.NewQueue(desktop.QueueConfig{Emit: window.emit, AfterFunc: clock.AfterFunc})
+	window := &screen{t: t}
+	queue, err := desktop.NewQueue(desktop.QueueConfig{Emit: window.emit})
 	require.NoError(t, err)
 	window.queue = queue
 	if small != nil {
 		small(queue.Limits())
 	}
-	return queue, window, clock
-}
-
-// bounded is a queue that holds at most places payloads of rows for a window that does not acknowledge, with reports further places kept for reports, one line to a payload.
-func bounded(t *testing.T, places, reports int) (*desktop.Queue, *screen) {
-	t.Helper()
-	queue, window, _ := newQueue(t, func(l *desktop.QueueLimits) {
-		l.BatchRows, l.Payloads, l.ReportPlaces = 1, places+reports, reports
-	})
 	return queue, window
 }
 
-// feed makes the frames of one session: it numbers them and their new table entries as a provider does.
-type feed struct {
-	seq               uint64
-	subjects, sources uint32
+// bounded is a queue that holds at most places payloads of rows for a window that does not acknowledge, with reports further places kept for reports, one frame to a payload.
+func bounded(t *testing.T, places, reports int) (*desktop.Queue, *screen) {
+	t.Helper()
+	return newQueue(t, func(l *desktop.QueueLimits) {
+		l.MergedBytes, l.Payloads, l.ReportPlaces = 1, places+reports, reports
+	})
 }
 
-type ln struct {
-	source uint32
-	body   string
+// feed makes the events frames of one session: it numbers them and their new subjects as a provider does.
+type feed struct {
+	seq      uint64
+	subjects uint32
+	events   int
+}
+
+// rw is an event of its own, about a subject.
+type rw struct {
+	subject uint32
+	text    string
 }
 
 var fixtureOrigin = hubtest.Subject(hubtest.Alpha, "a", "things", "one") //nolint:gochecknoglobals // the one subject of the sessions of these tests
 
-// logs is the next logs frame: it describes describe new sources, and holds the lines.
-func (f *feed) logs(t testing.TB, describe int, lines ...ln) signals.Frame {
+// rows is the next frame: it describes describe new subjects, and holds the events.
+func (f *feed) rows(t testing.TB, describe int, rows ...rw) signals.Frame {
 	t.Helper()
 	f.seq++
-	builder := signals.NewLogs(signals.LogsSpec{
+	builder := signals.NewEvents(signals.EventsSpec{
 		Source: hubtest.Source(hubtest.Alpha),
-		Stream: &signals.Stream{Seq: f.seq, FirstSubject: f.subjects, FirstSource: f.sources},
+		Stream: &signals.Stream{Seq: f.seq, FirstSubject: f.subjects},
 	})
-	if describe > 0 && f.subjects == 0 {
-		_, err := builder.AddSubject(fixtureOrigin.PluginID, fixtureOrigin.Subject)
+	for range describe {
+		subject := hubtest.Subject(hubtest.Alpha, "a", "things", "s"+strconv.FormatUint(uint64(f.subjects), 10))
+		_, err := builder.AddSubject(subject.PluginID, subject.Subject)
 		require.NoError(t, err)
 		f.subjects++
 	}
-	for range describe {
-		_, err := builder.AddSource("s"+strconv.FormatUint(uint64(f.sources), 10), 0, true)
-		require.NoError(t, err)
-		f.sources++
-	}
-	for _, l := range lines {
-		builder.Line(signals.Line{Source: l.source, Body: []byte(l.body)})
+	for _, r := range rows {
+		f.events++
+		builder.Event(signals.Event{ID: "e" + strconv.Itoa(f.events), Time: int64(f.events), Severity: "info", Message: r.text, Subject: r.subject})
 	}
 	frame, err := builder.Frame()
 	require.NoError(t, err)
 	return frame
 }
 
-// line is the next frame with one line of source 0, which the first frame of the feed describes.
-func (f *feed) line(t *testing.T, body string) signals.Frame {
+// one is the next frame with one event of subject 0, which the first frame of the feed describes.
+func (f *feed) one(t *testing.T, body string) signals.Frame {
 	t.Helper()
 	describe := 0
-	if f.sources == 0 {
+	if f.subjects == 0 {
 		describe = 1
 	}
-	return f.logs(t, describe, ln{0, body})
+	return f.rows(t, describe, rw{0, body})
 }
 
 func summary(streaming int) signals.SessionEvent {
@@ -260,10 +233,10 @@ func caughtUp(id string) signals.SessionEvent {
 var ready = signals.SessionEvent{Kind: signals.SessionReady} //nolint:gochecknoglobals // a report with nothing in it
 
 // sendLines gives the queue a payload of its own for each of the lines from first to last.
-func sendLines(t *testing.T, queue *desktop.Queue, f *feed, first, last int) {
+func sendRows(t *testing.T, queue *desktop.Queue, f *feed, first, last int) {
 	t.Helper()
 	for i := first; i <= last; i++ {
-		require.True(t, queue.Frame(f.line(t, numberedLine(i))))
+		require.True(t, queue.Frame(f.one(t, numberedLine(i))))
 		synctest.Wait()
 	}
 }
@@ -288,10 +261,10 @@ func TestEveryPayloadCarriesItsSequenceNumberCountedFromOne(t *testing.T) {
 		queue, window := bounded(t, 100, 8)
 		f := &feed{}
 
-		sendLines(t, queue, f, 1, 2)
+		sendRows(t, queue, f, 1, 2)
 		require.True(t, queue.Report(ready))
 		synctest.Wait()
-		sendLines(t, queue, f, 3, 3)
+		sendRows(t, queue, f, 3, 3)
 		queue.End("completed")
 		synctest.Wait()
 
@@ -306,12 +279,12 @@ func TestAnOlderAcknowledgementChangesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := bounded(t, 3, 2)
 		f := &feed{}
-		sendLines(t, queue, f, 1, 3)
+		sendRows(t, queue, f, 1, 3)
 		queue.Ack(3)
 		require.Zero(t, queue.Unacknowledged())
 
 		queue.Ack(1)
-		sendLines(t, queue, f, 4, 6)
+		sendRows(t, queue, f, 4, 6)
 
 		assert.Len(t, window.payloads(), 6)
 		assert.Equal(t, 3, queue.Unacknowledged())
@@ -322,11 +295,11 @@ func TestAnAcknowledgementOfWhatWasNotSentOnlyAcknowledgesWhatWas(t *testing.T) 
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := bounded(t, 2, 2)
 		f := &feed{}
-		sendLines(t, queue, f, 1, 2)
+		sendRows(t, queue, f, 1, 2)
 
 		queue.Ack(1 << 40)
 		require.Zero(t, queue.Unacknowledged())
-		sendLines(t, queue, f, 3, 5)
+		sendRows(t, queue, f, 3, 5)
 
 		assert.Len(t, window.payloads(), 4, "the payloads that were not sent yet are not acknowledged in advance")
 		assert.Equal(t, 2, queue.Unacknowledged())
@@ -341,11 +314,11 @@ func TestAWindowThatAcknowledgesIsNeverDroppedFrom(t *testing.T) {
 		queue, window := bounded(t, 2, 2)
 		f := &feed{}
 		for i := 1; i <= 8; i++ {
-			sendLines(t, queue, f, i, i)
+			sendRows(t, queue, f, i, i)
 			queue.Ack(uint64(i))
 		}
 
-		assert.Equal(t, []string{"l01", "l02", "l03", "l04", "l05", "l06", "l07", "l08"}, window.column("body"))
+		assert.Equal(t, []string{"l01", "l02", "l03", "l04", "l05", "l06", "l07", "l08"}, window.column("message"))
 		assert.Empty(t, window.dropped())
 	})
 }
@@ -353,15 +326,15 @@ func TestAWindowThatAcknowledgesIsNeverDroppedFrom(t *testing.T) {
 // The default bounds: whatever the session sends, a window that never acknowledges is sent no more than 256 payloads, and what waits for it does not grow.
 func TestAStalledWindowIsSentAtMost256Payloads(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		queue, window, _ := newQueue(t, nil)
+		queue, window := newQueue(t, nil)
 		f := &feed{}
-		lines := make([]ln, signals.MaxBatchRows)
+		lines := make([]rw, signals.MaxBatchRows)
 		for i := range lines {
-			lines[i] = ln{0, "line"}
+			lines[i] = rw{0, "line"}
 		}
-		require.True(t, queue.Frame(f.logs(t, 1)))
+		require.True(t, queue.Frame(f.rows(t, 1)))
 		for i := range 600 {
-			require.True(t, queue.Frame(f.logs(t, 0, lines...)))
+			require.True(t, queue.Frame(f.rows(t, 0, lines...)))
 			if i%3 == 0 {
 				require.True(t, queue.Report(summary(i%7)))
 			}
@@ -383,22 +356,22 @@ func TestAStalledWindowIsSentAtMost256Payloads(t *testing.T) {
 func TestTheBytesThatAreNotAcknowledgedAreBoundedToo(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := &feed{}
-		first := f.logs(t, 1, ln{0, "0123456789"}, ln{0, "0123456789"})
+		first := f.rows(t, 1, rw{0, "0123456789"}, rw{0, "0123456789"})
 		cost := encoded(t, first)
-		queue, window, _ := newQueue(t, func(l *desktop.QueueLimits) {
-			l.BatchRows, l.Bytes, l.ReportBytesKept = 2, cost*3/2, 0
+		queue, window := newQueue(t, func(l *desktop.QueueLimits) {
+			l.MergedBytes, l.Bytes, l.ReportBytesKept = 2, cost*3/2, 0
 		})
 		require.True(t, queue.Frame(first))
 		synctest.Wait()
-		require.True(t, queue.Frame(f.logs(t, 0, ln{0, "first_____"}, ln{0, "second____"})))
-		require.True(t, queue.Frame(f.logs(t, 0, ln{0, "third_____"}, ln{0, "fourth____"})))
+		require.True(t, queue.Frame(f.rows(t, 0, rw{0, "first_____"}, rw{0, "second____"})))
+		require.True(t, queue.Frame(f.rows(t, 0, rw{0, "third_____"}, rw{0, "fourth____"})))
 		synctest.Wait()
-		assert.Equal(t, []string{"0123456789", "0123456789"}, window.column("body"),
+		assert.Equal(t, []string{"0123456789", "0123456789"}, window.column("message"),
 			"a second payload with lines would take the unacknowledged bytes over the bound")
 
 		drain(queue, window)
 
-		assert.Equal(t, []string{"0123456789", "0123456789", "third_____", "fourth____"}, window.column("body"))
+		assert.Equal(t, []string{"0123456789", "0123456789", "fourth____", "third_____"}, window.column("message"))
 		assert.Equal(t, map[string]int{"0": 2}, window.dropped())
 	})
 }
@@ -407,26 +380,26 @@ func TestAReportNeverOvertakesItsRowsAndIsNeverHeld(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := bounded(t, 2, 3)
 		f := &feed{}
-		sendLines(t, queue, f, 1, 2)
+		sendRows(t, queue, f, 1, 2)
 
 		// The window is at the bound. A new source is described by rows that are dropped, and then the replay of it is over: the window must hear it, and must know the source by then.
-		require.True(t, queue.Frame(f.logs(t, 1, ln{1, "x1"})))
-		require.True(t, queue.Frame(f.logs(t, 0, ln{1, "x2"})))
+		require.True(t, queue.Frame(f.rows(t, 1, rw{1, "x1"})))
+		require.True(t, queue.Frame(f.rows(t, 0, rw{1, "x2"})))
 		require.True(t, queue.Report(caughtUp("s1")))
 		synctest.Wait()
 
 		assert.Equal(t, []string{"rows", "rows", "rows", "caughtUp"}, window.labels(), "the report was sent although the window has acknowledged nothing")
 		assert.Equal(t, map[string]int{"1": 2}, window.payloads()[2].Dropped, "the lines in front of the report are dropped and counted")
-		assert.Equal(t, []string{"l01", "l02"}, window.column("body"))
+		assert.Equal(t, []string{"l01", "l02"}, window.column("message"))
 		frames := window.read()
-		assert.Equal(t, "s1", frames[len(frames)-1].Meta.Sources[0].ID, "the entry of the source was sent before the report about it")
+		assert.Equal(t, "s1", frames[len(frames)-1].Meta.Subjects[0].Subject.Reference.Address.ID, "the entry of the source was sent before the report about it")
 
 		// What follows the report waits as before: what was sent ahead of it holds its places until it is acknowledged, as the lines do.
-		sendLines(t, queue, f, 3, 3)
+		sendRows(t, queue, f, 3, 3)
 		assert.Len(t, window.payloads(), 4)
 		queue.Ack(4)
 		synctest.Wait()
-		assert.Equal(t, []string{"l01", "l02", "l03"}, window.column("body"))
+		assert.Equal(t, []string{"l01", "l02", "l03"}, window.column("message"))
 	})
 }
 
@@ -484,20 +457,20 @@ func TestARetiredEntryIsForwardedAfterItsRows(t *testing.T) {
 		queue, window := bounded(t, 100, 8)
 		window.gate = make(chan struct{})
 		f := &feed{}
-		require.True(t, queue.Frame(f.logs(t, 2, ln{0, "zero"}, ln{1, "one"})))
+		require.True(t, queue.Frame(f.rows(t, 2, rw{0, "zero"}, rw{1, "one"})))
 		synctest.Wait()
 		retired := []uint32{0}
-		require.True(t, queue.Report(signals.SessionEvent{Kind: signals.SessionRetired, Retired: signals.Retirement{Sources: retired}}))
-		require.True(t, queue.Report(signals.SessionEvent{Kind: signals.SessionRetired, Retired: signals.Retirement{Sources: []uint32{1}}}))
-		require.True(t, queue.Frame(f.logs(t, 1, ln{2, "two"})))
+		require.True(t, queue.Report(signals.SessionEvent{Kind: signals.SessionRetired, Retired: signals.Retirement{Subjects: retired}}))
+		require.True(t, queue.Report(signals.SessionEvent{Kind: signals.SessionRetired, Retired: signals.Retirement{Subjects: []uint32{1}}}))
+		require.True(t, queue.Frame(f.rows(t, 1, rw{2, "two"})))
 		retired[0] = 99 // The caller's slice is its own again.
 
 		close(window.gate)
 		synctest.Wait()
 
-		require.Equal(t, []string{"rows", "rows", "retired", "rows"}, window.labels())
-		assert.Equal(t, []uint32{0, 1}, window.payloads()[2].Event.Retired.Sources, "retirements that follow each other are one")
-		assert.Equal(t, []string{"zero", "one", "two"}, window.column("body"), "the window reads every line with the source it names")
+		require.Equal(t, []string{"rows", "retired", "rows"}, window.labels())
+		assert.Equal(t, []uint32{0, 1}, window.payloads()[1].Event.Retired.Subjects, "retirements that follow each other are one")
+		assert.Equal(t, []string{"one", "zero", "two"}, window.column("message"), "the window reads every line with the source it names")
 	})
 }
 
@@ -563,32 +536,31 @@ func TestAnAnswerThatCannotBeWrittenEndsTheSessionAsFailed(t *testing.T) {
 
 func TestTheEndComesAfterTheLinesAndNothingFollowsIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		queue, window, clock := newQueue(t, nil)
+		queue, window := newQueue(t, nil)
 		f := &feed{}
-		require.True(t, queue.Frame(f.line(t, "held")))
+		require.True(t, queue.Frame(f.one(t, "held")))
 
 		queue.End("restarted")
 		queue.End("completed")
-		assert.False(t, queue.Frame(f.line(t, "late")))
+		assert.False(t, queue.Frame(f.one(t, "late")))
 		assert.False(t, queue.Report(ready))
 		synctest.Wait()
 
 		assert.Equal(t, []string{"rows", "ended"}, window.labels())
 		assert.Equal(t, "restarted", window.last().Event.Cause)
-		assert.Equal(t, []string{"held"}, window.column("body"))
-		assert.Zero(t, clock.armed.Load())
+		assert.Equal(t, []string{"held"}, window.column("message"))
 	})
 }
 
 func TestAClosedQueueDropsWhatItHeldAndTakesNoMore(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		queue, window, clock := newQueue(t, nil)
+		queue, window := newQueue(t, nil)
 		f := &feed{}
-		require.True(t, queue.Frame(f.line(t, "held")))
+		require.True(t, queue.Frame(f.one(t, "held")))
 
 		queue.Close()
 		queue.Close()
-		assert.False(t, queue.Frame(f.line(t, "late")))
+		assert.False(t, queue.Frame(f.one(t, "late")))
 		assert.False(t, queue.Report(ready))
 		assert.False(t, queue.Answer(nil, nil))
 		queue.End("closed")
@@ -597,7 +569,6 @@ func TestAClosedQueueDropsWhatItHeldAndTakesNoMore(t *testing.T) {
 		synctest.Wait()
 
 		assert.Empty(t, window.payloads())
-		assert.Zero(t, clock.armed.Load())
 		assert.Zero(t, queue.HeldItems()+queue.HeldEntries())
 		queue.Wait()
 	})
@@ -609,7 +580,7 @@ func TestACloseWhileASendIsBlockedSendsNothingMore(t *testing.T) {
 		queue, window := bounded(t, 100, 8)
 		window.gate = make(chan struct{})
 		f := &feed{}
-		sendLines(t, queue, f, 1, 3)
+		sendRows(t, queue, f, 1, 3)
 
 		queue.Close()
 
@@ -631,41 +602,6 @@ func TestACloseWhileASendIsBlockedSendsNothingMore(t *testing.T) {
 	})
 }
 
-// A queue with nothing to say holds no timer and no goroutine: a goroutine that it left would fail the bubble, as this queue is not closed.
-func TestAnIdleQueueHoldsNoTimerAndNoGoroutine(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue, window, clock := newQueue(t, nil)
-		assert.Zero(t, clock.armed.Load())
-		f := &feed{}
-		require.True(t, queue.Frame(f.line(t, "one")))
-		assert.EqualValues(t, 1, clock.armed.Load(), "the one timer is the wait of a payload of lines for company")
-		assert.Empty(t, window.payloads())
-
-		time.Sleep(50 * time.Millisecond)
-		synctest.Wait()
-
-		assert.Len(t, window.payloads(), 1)
-		assert.Zero(t, clock.armed.Load())
-		queue.Wait()
-	})
-}
-
-// Lines are written when they are given, so nothing of their frame is read afterwards.
-func TestALineIsNotReadAfterItWasGiven(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		queue, window, _ := newQueue(t, nil)
-		frame := (&feed{}).line(t, "before")
-
-		require.True(t, queue.Frame(frame))
-		copy(frame.Fields[1].Blob, "AFTER!")
-		time.Sleep(time.Second)
-		drain(queue, window)
-
-		assert.Equal(t, []string{"before"}, window.column("body"))
-		queue.Close()
-	})
-}
-
 // Table entries and reports are never dropped, so they are what a stalled window could make grow: each has a bound, checked before the frame or the report is kept, and past it the
 // session ends.
 func TestPastTheBoundOnTableEntriesTheSessionEnds(t *testing.T) {
@@ -673,20 +609,20 @@ func TestPastTheBoundOnTableEntriesTheSessionEnds(t *testing.T) {
 		queue, window := bounded(t, 1, 2)
 		queue.Limits().TableEntries = 6
 		f := &feed{}
-		require.True(t, queue.Frame(f.logs(t, 1, ln{0, "a"}))) // Sent: it is not held.
+		require.True(t, queue.Frame(f.rows(t, 1, rw{0, "a"}))) // Sent: it is not held.
 		synctest.Wait()
 		recounted(t, queue)
-		require.True(t, queue.Frame(f.logs(t, 3, ln{1, "b"})))
+		require.True(t, queue.Frame(f.rows(t, 3, rw{1, "b"})))
 		recounted(t, queue)
-		require.True(t, queue.Frame(f.logs(t, 3, ln{4, "c"})))
+		require.True(t, queue.Frame(f.rows(t, 3, rw{4, "c"})))
 		recounted(t, queue)
 		require.Equal(t, 6, queue.HeldEntries())
 
-		assert.False(t, queue.Frame(f.logs(t, 1, ln{7, "d"})), "the caller is told to end the session at the provider")
+		assert.False(t, queue.Frame(f.rows(t, 1, rw{7, "d"})), "the caller is told to end the session at the provider")
 		synctest.Wait()
 		recounted(t, queue)
 
-		assert.False(t, queue.Frame(f.line(t, "e")))
+		assert.False(t, queue.Frame(f.one(t, "e")))
 		drain(queue, window)
 		recounted(t, queue)
 		assert.Equal(t, []string{"rows", "rows", "ended"}, window.labels(), "what was taken is delivered before the end")
@@ -701,7 +637,7 @@ func TestPastTheBoundOnTheBytesOfTableEntriesTheSessionEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := bounded(t, 100, 8)
 		f := &feed{}
-		frame := f.logs(t, 1, ln{0, "a"})
+		frame := f.rows(t, 1, rw{0, "a"})
 		queue.Limits().KeptBytes = frame.Meta.Subjects[0].Size()
 
 		assert.False(t, queue.Frame(frame))
@@ -749,7 +685,7 @@ func TestAFrameOfNoDataIsKeptAsAReport(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := bounded(t, 1, 3)
 		f := &feed{}
-		sendLines(t, queue, f, 1, 1)
+		sendRows(t, queue, f, 1, 1)
 		for _, message := range []string{"first", "second"} {
 			frame := signals.NoData(signals.KindLogs, signals.StatusFailed, message)
 			seq := f.seq + 1

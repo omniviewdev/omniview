@@ -19,8 +19,8 @@ type ev struct {
 	message string
 }
 
-// events is the next events frame: its first also describes the subject that its events are about.
-func (f *feed) events(t *testing.T, events ...ev) signals.Frame {
+// versions is the next events frame, of the events as they are given: its first also describes the subject that its events are about.
+func (f *feed) versions(t *testing.T, events ...ev) signals.Frame {
 	t.Helper()
 	f.seq++
 	builder := signals.NewEvents(signals.EventsSpec{
@@ -43,7 +43,7 @@ func (f *feed) events(t *testing.T, events ...ev) signals.Frame {
 // held is a queue whose window holds the first payload, so that what follows waits.
 func held(t *testing.T, small func(*desktop.QueueLimits)) (*desktop.Queue, *screen) {
 	t.Helper()
-	queue, window, _ := newQueue(t, small)
+	queue, window := newQueue(t, small)
 	window.gate = make(chan struct{})
 	require.True(t, queue.Report(ready))
 	synctest.Wait()
@@ -54,11 +54,11 @@ func TestAGrownEventReplacesItsUnsentVersion(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, nil)
 		f := &feed{}
-		first := f.events(t, ev{"b", 2, "once"}, ev{"a", 1, "once"})
+		first := f.versions(t, ev{"b", 2, "once"}, ev{"a", 1, "once"})
 
 		require.True(t, queue.Frame(first))
-		require.True(t, queue.Frame(f.events(t, ev{"c", 3, "once"})))
-		require.True(t, queue.Frame(f.events(t, ev{"a", 9, "twice"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"c", 3, "once"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"a", 9, "twice"})))
 		require.Equal(t, 1, queue.HeldItems())
 		close(window.gate)
 		synctest.Wait()
@@ -74,7 +74,7 @@ func TestAGrownEventReplacesItsUnsentVersion(t *testing.T) {
 func TestAnEventThatIsSentAsItCameIsNotRebuilt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, nil)
-		frame := (&feed{}).events(t, ev{"a", 1, "once"})
+		frame := (&feed{}).versions(t, ev{"a", 1, "once"})
 
 		require.True(t, queue.Frame(frame))
 
@@ -86,13 +86,13 @@ func TestAnEventThatIsSentAsItCameIsNotRebuilt(t *testing.T) {
 	})
 }
 
-// Events that a window has no room for are dropped as lines are: the oldest payload, each event counted by its subject.
+// Events that a window has no room for are dropped: the oldest payload, each event counted by its subject.
 func TestEventsBehindPastThePlacesAreDroppedOldestFirstAndCounted(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, func(l *desktop.QueueLimits) { l.MergedBytes, l.Payloads, l.ReportPlaces = 4<<10, 3, 1 })
 		f := &feed{}
 		for i := range 20 {
-			require.True(t, queue.Frame(f.events(t, ev{"e" + strconv.Itoa(i), int64(i + 1), "once"})))
+			require.True(t, queue.Frame(f.versions(t, ev{"e" + strconv.Itoa(i), int64(i + 1), "once"})))
 		}
 		close(window.gate)
 		drain(queue, window)
@@ -109,9 +109,9 @@ func TestEventsAreNotMergedAcrossAReport(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := held(t, nil)
 		f := &feed{}
-		require.True(t, queue.Frame(f.events(t, ev{"a", 1, "once"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"a", 1, "once"})))
 		require.True(t, queue.Report(caughtUp("s")))
-		require.True(t, queue.Frame(f.events(t, ev{"a", 2, "twice"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"a", 2, "twice"})))
 		close(window.gate)
 		synctest.Wait()
 
@@ -125,12 +125,12 @@ func TestStalledEventsKeepTheirSubjects(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		queue, window := bounded(t, 1, 3)
 		f := &feed{}
-		require.True(t, queue.Frame(f.events(t, ev{"a", 1, "sent"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"a", 1, "sent"})))
 		synctest.Wait()
-		require.True(t, queue.Frame(f.events(t, ev{"b", 2, "lost"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"b", 2, "lost"})))
 		require.True(t, queue.Report(ready))
 		synctest.Wait()
-		require.True(t, queue.Frame(f.events(t, ev{"c", 3, "kept"})))
+		require.True(t, queue.Frame(f.versions(t, ev{"c", 3, "kept"})))
 		queue.Ack(3)
 		synctest.Wait()
 

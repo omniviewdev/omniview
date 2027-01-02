@@ -1,0 +1,338 @@
+[
+  {
+    "seq": 1,
+    "type": "log",
+    "state": {
+      "status": "starting",
+      "cause": "",
+      "opening": null,
+      "sources": [
+        {
+          "id": "a",
+          "kind": "",
+          "label": "",
+          "labels": [],
+          "default": false,
+          "state": "streaming",
+          "waitingReason": "",
+          "failureCode": "",
+          "failureMessage": "",
+          "endedMessage": "",
+          "selected": false,
+          "pinned": false,
+          "n": 1,
+          "replay": "replaying",
+          "retired": false
+        }
+      ]
+    }
+  },
+  {
+    "seq": 2,
+    "type": "log",
+    "state": {
+      "status": "starting",
+      "cause": "",
+      "opening": {
+        "ready": 0,
+        "of": 2
+      },
+      "sources": [
+        {
+          "id": "b",
+          "kind": "",
+          "label": "",
+          "labels": [],
+          "default": false,
+          "state": "connecting",
+          "waitingReason": "",
+          "failureCode": "",
+          "failureMessage": "",
+          "endedMessage": "",
+          "selected": false,
+          "pinned": false,
+          "n": 2,
+          "replay": "replaying",
+          "retired": false
+        }
+      ]
+    }
+  },
+  {
+    "seq": 3,
+    "type": "log",
+    "state": {
+      "status": "starting",
+      "cause": "",
+      "opening": {
+        "ready": 0,
+        "of": 2
+      },
+      "summary": {
+        "total": 2,
+        "streaming": 1,
+        "failureClass": "",
+        "limit": 20,
+        "ceiling": 100,
+        "revision": 1,
+        "catalogStopped": false
+      }
+    }
+  },
+  {
+    "seq": 4,
+    "type": "log",
+    "state": {
+      "status": "streaming",
+      "cause": "",
+      "opening": {
+        "ready": 0,
+        "of": 2
+      }
+    }
+  },
+  {
+    "seq": 5,
+    "type": "log",
+    "lines": {
+      "first": 1,
+      "levels": "4300",
+      "flags": "IACE",
+      "sources": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "times": [
+        1767225600123456,
+        5,
+        null,
+        4
+      ],
+      "texts": [
+        "{\"level\":\"warn\",\"msg\":\"one \u003cline\u003e \\\"quoted\\\" é\"}",
+        "ok took=12ms",
+        "no time",
+        "the container started again"
+      ],
+      "spans": [
+        "ABHAHBABHAGIABHAFBABHZBH",
+        "ACUBEBABHAED",
+        "",
+        ""
+      ]
+    },
+    "state": {
+      "status": "streaming",
+      "cause": "",
+      "opening": null
+    }
+  },
+  {
+    "seq": 6,
+    "type": "log",
+    "state": {
+      "status": "streaming",
+      "cause": "",
+      "opening": null,
+      "sources": [
+        {
+          "id": "a",
+          "kind": "",
+          "label": "",
+          "labels": [],
+          "default": false,
+          "state": "streaming",
+          "waitingReason": "",
+          "failureCode": "",
+          "failureMessage": "",
+          "endedMessage": "",
+          "selected": false,
+          "pinned": false,
+          "n": 1,
+          "replay": "live",
+          "retired": false
+        }
+      ]
+    }
+  },
+  {
+    "seq": 7,
+    "type": "log",
+    "state": {
+      "status": "streaming",
+      "cause": "",
+      "opening": null,
+      "sources": [
+        {
+          "id": "b",
+          "kind": "",
+          "label": "",
+          "labels": [],
+          "default": false,
+          "state": "connecting",
+          "waitingReason": "",
+          "failureCode": "",
+          "failureMessage": "",
+          "endedMessage": "",
+          "selected": false,
+          "pinned": false,
+          "n": 2,
+          "replay": "live",
+          "retired": false
+        }
+      ]
+    }
+  },
+  {
+    "seq": 8,
+    "type": "log",
+    "state": {
+      "status": "streaming",
+      "cause": "",
+      "opening": null,
+      "sources": [
+        {
+          "id": "b",
+          "kind": "",
+          "label": "",
+          "labels": [],
+          "default": false,
+          "state": "connecting",
+          "waitingReason": "",
+          "failureCode": "",
+          "failureMessage": "",
+          "endedMessage": "",
+          "selected": false,
+          "pinned": false,
+          "n": 2,
+          "replay": "replaying",
+          "retired": false
+        }
+      ]
+    }
+  },
+  {
+    "seq": 9,
+    "type": "log",
+    "lines": {
+      "first": 5,
+      "levels": "00",
+      "flags": "BI",
+      "sources": [
+        2,
+        2
+      ],
+      "times": [
+        null,
+        1767225600123455
+      ],
+      "texts": [
+        "1",
+        "held before"
+      ],
+      "spans": [
+        "",
+        ""
+      ]
+    },
+    "state": {
+      "status": "streaming",
+      "cause": "",
+      "opening": null,
+      "sources": [
+        {
+          "id": "b",
+          "kind": "",
+          "label": "",
+          "labels": [],
+          "default": false,
+          "state": "connecting",
+          "waitingReason": "",
+          "failureCode": "",
+          "failureMessage": "",
+          "endedMessage": "",
+          "selected": false,
+          "pinned": false,
+          "n": 2,
+          "replay": "live",
+          "retired": false
+        }
+      ]
+    }
+  },
+  {
+    "seq": 10,
+    "type": "log",
+    "state": {
+      "status": "streaming",
+      "cause": "",
+      "opening": null,
+      "sources": [
+        {
+          "id": "b",
+          "kind": "",
+          "label": "",
+          "labels": [],
+          "default": false,
+          "state": "connecting",
+          "waitingReason": "",
+          "failureCode": "",
+          "failureMessage": "",
+          "endedMessage": "",
+          "selected": false,
+          "pinned": false,
+          "n": 2,
+          "replay": "live",
+          "retired": true
+        }
+      ]
+    }
+  },
+  {
+    "seq": 11,
+    "type": "log",
+    "state": {
+      "status": "ended",
+      "cause": "completed",
+      "opening": null,
+      "sources": [
+        {
+          "id": "a",
+          "kind": "",
+          "label": "",
+          "labels": [],
+          "default": false,
+          "state": "ended",
+          "waitingReason": "",
+          "failureCode": "",
+          "failureMessage": "",
+          "endedMessage": "",
+          "selected": false,
+          "pinned": false,
+          "n": 1,
+          "replay": "live",
+          "retired": false
+        },
+        {
+          "id": "b",
+          "kind": "",
+          "label": "",
+          "labels": [],
+          "default": false,
+          "state": "ended",
+          "waitingReason": "",
+          "failureCode": "",
+          "failureMessage": "",
+          "endedMessage": "",
+          "selected": false,
+          "pinned": false,
+          "n": 2,
+          "replay": "live",
+          "retired": true
+        }
+      ]
+    }
+  }
+]

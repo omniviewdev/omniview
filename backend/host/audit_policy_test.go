@@ -603,7 +603,7 @@ func TestSignalsServeOnlyALogViewToARemoteWindow(t *testing.T) {
 		denied = append(denied, name)
 		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, fqn)
 	}
-	require.Equal(t, []string{"Ack", "Catalog", "Close", "ListFacetValues", "ListSessions", "ListSources", "Open", "UpdateSelection"}, allowed)
+	require.Equal(t, []string{"Ack", "Catalog", "Close", "LinesBefore", "ListFacetValues", "ListSessions", "ListSources", "Open", "OpenLog", "SetShown", "UpdateSelection"}, allowed)
 	require.Equal(t, []string{
 		"AddBinding", "ConnectionCatalog", "DeleteDatasource", "DiscoverLabels", "FoundSources", "HideFound", "ListBindings", "ListDatasources", "ListSaved", "PreviewRecipe", "Providers", "Query", "Read",
 		"Refusal", "RemoveBinding", "SaveDatasource", "SetPreference", "SetUpSource", "Settings", "ShowFound", "SourceHealth", "TestDatasource", "TrySource", "Watch",

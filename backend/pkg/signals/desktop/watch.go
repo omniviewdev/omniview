@@ -45,7 +45,7 @@ func (s *Service) watch(ctx context.Context, made *session, in watchRequest) err
 	s.mu.Lock()
 	gone := made.gone
 	if !gone {
-		made.queue, made.watched = queue, true
+		made.out, made.watched = queue, true
 	}
 	s.mu.Unlock()
 	if gone {

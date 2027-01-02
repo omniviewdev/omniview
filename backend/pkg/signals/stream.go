@@ -16,8 +16,10 @@ import (
 // LiveRequest asks for one logs or events signal of one origin, live. There is deliberately no connection, provider or deadline here: only the authorized route and the
 // chosen descriptor supply them. The members are those of [signals.OpenRequest].
 type LiveRequest struct {
-	Origin    signals.QuerySubject
-	Signal    string
+	Origin signals.QuerySubject
+	Signal string
+	// Kind is what the signal is to be, logs or events, when the sink can take no other. Empty takes either.
+	Kind      signals.Kind
 	Selection signals.Selection
 	Since     int64
 	Tail      int64
@@ -156,7 +158,7 @@ func (h *Hub) open(ctx context.Context, caller invocation.Principal, request Liv
 	if err = h.discover(r); err != nil {
 		return nil, err
 	}
-	chosen, err := h.liveSource(r, request.Origin, request.Signal)
+	chosen, err := h.liveSource(r, request)
 	if err != nil {
 		return nil, err
 	}
@@ -196,12 +198,15 @@ func streams(desc *signals.Descriptor) bool {
 	return desc.Stream && (desc.Kind == signals.KindLogs || desc.Kind == signals.KindEvents)
 }
 
-// liveSource is the claim that serves the signal of the origin live.
-func (h *Hub) liveSource(r *reader, origin signals.QuerySubject, signal string) (candidate, error) {
-	chosen, found, failure := h.claimFor(r, origin, signal, streams)
+// liveSource is the claim that serves the signal of the request live, as the kind that it asks for.
+func (h *Hub) liveSource(r *reader, request LiveRequest) (candidate, error) {
+	serves := func(desc *signals.Descriptor) bool {
+		return streams(desc) && (request.Kind == "" || desc.Kind == request.Kind)
+	}
+	chosen, found, failure := h.claimFor(r, request.Origin, request.Signal, serves)
 	switch {
 	case !found && failure != "":
-	case !found, !streams(chosen.desc):
+	case !found, !serves(chosen.desc):
 		failure = ClassUnsupported
 	default:
 		failure = chosen.failed
@@ -514,6 +519,10 @@ func (p providerSink) Report(ctx context.Context, event signals.SessionEvent) er
 
 // sessionEnded is the answer to a call of a session that has ended.
 func sessionEnded() *Error { return &Error{Class: ClassNotFound, cause: signals.ErrSessionEnded} }
+
+// Permits says whether the caller may read the session now: it holds it, and the rules let it read both connections. It is asked also of a session that has ended, for what
+// was kept of it.
+func (l *Live) Permits(caller invocation.Principal) bool { return caller == l.caller && l.permitted() }
 
 // enter admits a call of the holder before it reaches the provider.
 func (l *Live) enter(caller invocation.Principal) (signals.Session, error) {

@@ -13,6 +13,9 @@
 //	Read(request)       -> ReadAnswer
 //	Watch(request)      -> {key}
 //	Open(request)       -> {key}
+//	OpenLog(request)    -> {key}
+//	SetShown(id, shown)
+//	LinesBefore(id, number)      -> {lines}
 //	UpdateSelection(id, request) -> SelectionAnswer
 //	ListSources(id, request)     -> SourcesAnswer
 //	ListFacetValues(id, request) -> FacetValuesAnswer
@@ -102,7 +105,7 @@
 // session is a UUID that the window chooses. intervalMs, at most a day, is how often the signals are read: the longest
 // of it, the signals' own shortest interval and 15 seconds is used.
 //
-// Open, which starts a live session of one logs or events signal of a subject:
+// Open, which starts a live session of one events signal of a subject, and OpenLog, which starts one of a logs signal:
 //
 //	{"session": "…", "subject": <subject>, "signal": "…", "selection": <selection>, "since": 0, "tail": 0,
 //	 "follow": true, "previous": false}
@@ -113,7 +116,13 @@
 //	{"rules": [{"defaultsOnly": false, "text": "", "where": [{"key": "", "values": [""], "not": false}]}],
 //	 "include": [""], "exclude": [""], "limit": 0}
 //
-// An Open with no selection asks for the default sources; a selection with no rule and nothing included selects none.
+// OpenLog takes in place of all but session, and transport,
+//
+//	{"resume": {"session": "…", "from": 0}}
+//
+// to read on, from the line of that number, the log that another session of the window reads (see "Logs").
+//
+// An Open or OpenLog with no selection asks for the default sources; a selection with no rule and nothing included selects none.
 // A source is selected when it is not excluded and is included or kept by a rule; limit is how many stream at once.
 // UpdateSelection takes {"selection": <selection>} and is refused without one. ListSources takes
 // {"text": "", "where": [], "states": [], "cursor": "", "limit": 0} and ListFacetValues {"key": "", "text": "", "cursor": "", "limit": 0}; a limit of 0 is a page of 50, and
@@ -125,7 +134,7 @@
 // then calls Watch: the first answer can come before Watch returns. The data of each event is one payload, a string of
 // JSON (testdata/payloads.json), numbered by seq from 1. id and session here are the same: the one that Watch was given.
 // Wails sends every event to every window and socket, so a
-// session's payloads reach every window, as the lines of logs do today, and a window reads only the topics of its own
+// session's payloads reach every window, and a window reads only the topics of its own
 // sessions.
 //
 // A watch is sent answers. An answer holds the whole of one poll, and one is out at a time: the next is sent when the
@@ -156,9 +165,9 @@
 //
 // # Live sessions
 //
-// A live session is opened for a window and for no other caller. It is sent payloads of rows, whose frames describe a
-// source before the first row that names it, and of events, which are the reports of the session: the state of a
-// source, the counts (summary), a retirement, that it is ready, and its end. A summary leaves out a count that the
+// A live session is opened for a window and for no other caller. One of events is sent payloads of rows, whose frames describe a
+// subject before the first row that names it, and the reports of the session: the state of a
+// source, the counts (summary), a retirement, that it is ready, and its end. One of a log is sent what "Logs" says. A summary leaves out a count that the
 // provider does not know, dropped among them, and is never zero for it. The end says a cause of the list above and
 // nothing of what the provider said; restarted is also a stream of the plugin that broke. Nothing of the host opens a
 // session again. Lines, labels, the kind of a source, failureCode, failureMessage, endedMessage and the values of a
@@ -169,13 +178,30 @@
 // by where they stand on the topic. It keeps the highest revision that it has seen, takes the answer of the last of
 // overlapping calls, and does not wait for a summary, which may have arrived before the answer.
 //
-// A call of a session that is a watch is UNSUPPORTED, and of one that has ended NOT_FOUND. A cancelled Open is
+// A call of a session that is a watch is UNSUPPORTED, and of one that has ended NOT_FOUND. A cancelled Open or OpenLog is
 // answered and left as a cancelled Watch is, and both have 64 sessions of a window between them. The hub gives a
 // provider 90 seconds to open a session and 15 to close one.
 //
+// # Logs
+//
+// The lines of a log are kept in the host (backend/pkg/logengine), which orders them, finds the level of each and the places in it to color, and numbers them from 1. Sessions of
+// one window that ask for the same subject, signal, selection and options read one log, for which the plugin is asked for one stream. It ends with the last of them. A session
+// whose UpdateSelection chooses what the others do not reads a log of its own from then on, from the start.
+//
+// A session is sent payloads of the type log (testdata/log_payloads.json; log_reader.go and log_lines.go say what each member is): the lines of its log in their order, and how
+// the log stands, each time that changes. A window that does not keep up is sent less often and then more at a time, and misses nothing but what the host no longer holds or what
+// is more than 100,000 lines behind. Lines that are missing are those whose numbers are.
+//
+// The end of the stream is the status ended, which is said after the last line. The session lives on, and its log can be read, until the window closes it. Only a window that may
+// no longer read the log is sent the payload of an end, with the cause denied, at once: it lets go of the lines that it has.
+//
+// SetShown(id, false) says that no view looks: the log goes on in the host and the session is sent no line, only how the log stands. SetShown(id, true) has it go on where it
+// was. A page that was loaded again calls OpenLog with resume: the new session reads the log on from the number, and the one before it is closed. So does a page that missed a
+// payload. NOT_FOUND says that no such session is there.
+//
 // # Transports
 //
-// Watch and Open take "transport": "inline", which is what is used when it is left out, or "fetch", and answer {"key"}.
+// Watch, Open and OpenLog take "transport": "inline", which is what is used when it is left out, or "fetch", and answer {"key"}.
 // An inline session sends every payload in its event, and its key is empty. A fetch session sends a payload of more than
 // 8 KiB as {"seq":n,"type":"fetch","bytes":k} and holds it until it is acknowledged: the window reads it from the host's
 // assets,
@@ -184,7 +210,7 @@
 //	X-Omniview-Signals-Key: <key>
 //
 // and acknowledges it as any other. The answer is the payload as it would have been sent, of the content type
-// application/json and never to be cached. key is 32 random bytes that Watch or Open returns to its caller: it is in no
+// application/json and never to be cached. key is 32 random bytes that Watch, Open or OpenLog returns to its caller: it is in no
 // event, address or log of the host, and a page that lost it closes the session. Wails' Debug log writes what a bound
 // call answers, and so would hold the key of Watch's answer; a release build discards that log. Every other request under /_/signals gets the same
 // 404, whatever is wrong with it: another method, a path written in any other way, a query, a wrong or missing key, a
@@ -339,7 +365,7 @@
 //
 // # A session and its queue
 //
-// What a session sends a window goes through a [Queue] (payload.go says what is sent). A session that stands on the hub
+// What a session of a watch or of events sends a window goes through a [Queue], and what one of a log sends through a logReader (payload.go says what is sent). A session that stands on the hub
 // is made and ended in this order:
 //
 //  1. Make the queue and register the session, so that the window's acks and its close find it.

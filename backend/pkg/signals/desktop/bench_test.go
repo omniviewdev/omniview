@@ -9,15 +9,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	hub "github.com/omniviewdev/omniview/backend/pkg/signals"
 	"github.com/omniviewdev/omniview/backend/pkg/signals/desktop"
@@ -37,30 +38,10 @@ func BenchmarkCachedQuery(b *testing.B) {
 	provider := hubtest.NewFake()
 	provider.SetCatalog(fixtureCatalog())
 	provider.OnQuery(answerQuery)
-	h, err := hub.New(hub.Config{Providers: hubtest.Providers{hubtest.Alpha: provider}, Policy: hubtest.Policy(nil)})
-	if err != nil {
-		b.Fatal(err)
-	}
-	defer h.Close()
-	windows := accesstest.NewWindows()
-	service, err := desktop.New(desktop.Config{
-		Hub: h, Windows: windows,
-		Admit: func(
-			ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference,
-		) (context.Context, error) {
-			return ctx, nil
-		},
-		Batch:   func(ctx context.Context) (context.Context, func()) { return ctx, func() {} },
-		Current: func(context.Context) error { return nil },
-		Emit:    func(string, string) {},
-		Retired: func(func(*invocation.Scope)) {},
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
-	ctx := windows.Authenticate(b.Context())
+	service := newBenchService(b, provider).service
+	ctx := context.WithValue(b.Context(), windowKey{}, invocation.NewScope(invocation.KindWindow))
 	request := queryOf(subjectOne, `"load"`, currentWindow)
-	if _, err = service.Query(ctx, request); err != nil {
+	if _, err := service.Query(ctx, request); err != nil {
 		b.Fatal(err)
 	}
 	var took []int64
@@ -148,11 +129,17 @@ func (s queueSink) Frame(frame signals.Frame)         { s.queue.Frame(frame) }
 func (s queueSink) Report(event signals.SessionEvent) { s.queue.Report(event) }
 func (s queueSink) End(cause hub.EndCause)            { s.queue.End(string(cause)) }
 
-// benchHost is a hub with a streaming provider of the tests, whose sessions deliver into queues.
+// benchHost is a hub with a streaming provider of the tests, and the service whose sessions are what its windows read.
 type benchHost struct {
 	b        testing.TB
 	hub      *hub.Hub
 	provider *hubtest.StreamFake
+	service  *desktop.Service
+	windows  *realm
+
+	mu sync.Mutex
+	// emits is what takes the payloads of each topic.
+	emits map[string]func(string)
 }
 
 const benchEvents = "app.events"
@@ -162,18 +149,91 @@ func newBenchHost(b testing.TB) *benchHost {
 	provider := hubtest.NewStreamFake()
 	applies := signals.Applies{Targets: []signals.Target{{Provider: hubtest.Alpha, Type: "*"}}}
 	provider.SetCatalog(signals.Catalog{Descriptors: []signals.Descriptor{
-		{ID: "app.logs", Kind: signals.KindLogs, Source: hubtest.Source(hubtest.Alpha), Stream: true, Applies: applies},
+		{ID: "lines", Kind: signals.KindLogs, Source: hubtest.Source(hubtest.Alpha), Stream: true, Applies: applies},
 		{ID: benchEvents, Kind: signals.KindEvents, Source: hubtest.Source(hubtest.Alpha), Stream: true, Applies: applies},
 	}})
-	h, err := hub.New(hub.Config{Providers: hubtest.Providers{hubtest.Alpha: provider}, Policy: hubtest.Policy(nil)})
-	require.NoError(b, err)
-	b.Cleanup(h.Close)
-	return &benchHost{b: b, hub: h, provider: provider}
+	h := newBenchService(b, provider)
+	h.provider = provider
+	return h
 }
 
-// open opens a session of the signal, for a window of its own as one window holds no more than its share of them, whose frames go into a new queue of the config, and
-// returns the queue and the provider's side.
-func (h *benchHost) open(signal string, config desktop.QueueConfig) (*desktop.Queue, *hubtest.Session) {
+// newBenchService is the service of a hub with the provider.
+func newBenchService(b testing.TB, provider signals.Provider) *benchHost {
+	b.Helper()
+	made, err := hub.New(hub.Config{Providers: hubtest.Providers{hubtest.Alpha: provider}, Policy: hubtest.Policy(nil)})
+	require.NoError(b, err)
+	b.Cleanup(made.Close)
+	h := &benchHost{b: b, hub: made, provider: nil, service: nil, windows: newRealm(), mu: sync.Mutex{}, emits: map[string]func(string){}}
+	h.service, err = desktop.New(desktop.Config{
+		Hub: made, Windows: h.windows, Retired: h.windows.onRetire,
+		Admit: func(
+			ctx context.Context, _, _ string, _ resourcev2.AccessRoute, _ resourcev2.ResourceReference,
+		) (context.Context, error) {
+			return ctx, nil
+		},
+		Batch:   func(ctx context.Context) (context.Context, func()) { return ctx, func() {} },
+		Current: func(context.Context) error { return nil },
+		Emit: func(topic, payload string) {
+			h.mu.Lock()
+			emit := h.emits[topic]
+			h.mu.Unlock()
+			emit(payload)
+		},
+	})
+	require.NoError(b, err)
+	b.Cleanup(func() { assert.NoError(b, h.service.ServiceShutdown()) })
+	return h
+}
+
+// benchLog is a log that is open in a window of its own, as one window holds no more than its share of them.
+type benchLog struct {
+	host    *benchHost
+	window  context.Context //nolint:containedctx // The window of the log.
+	session string
+}
+
+func (l *benchLog) ack(seq uint64) {
+	if err := l.host.service.Ack(l.window, l.session, seq); err != nil {
+		l.host.b.Error(err)
+	}
+}
+
+// read is the payload itself, which the page memory holds when it was fetched, and how many bytes of it were.
+func (l *benchLog) read(payload string, page *[]byte) (string, int) {
+	held, isHeld := desktop.Held(l.host.service, l.session, seqOf(payload))
+	if !isHeld {
+		return payload, 0
+	}
+	*page = append((*page)[:0], held...)
+	return view(*page), len(held)
+}
+
+// openLog opens the n'th log, whose payloads go to emit.
+func (h *benchHost) openLog(n int, emit func(*benchLog, string)) *benchLog {
+	h.b.Helper()
+	log := &benchLog{
+		host: h, window: context.WithValue(h.b.Context(), windowKey{}, invocation.NewScope(invocation.KindWindow)), session: sessionNamed(n),
+	}
+	h.mu.Lock()
+	h.emits["signals/"+log.session] = func(payload string) { emit(log, payload) }
+	h.mu.Unlock()
+	request := linesOpen(log.session)
+	if benchFetch() {
+		request = fetching(request)
+	}
+	_, err := h.service.OpenLog(log.window, request)
+	require.NoError(h.b, err)
+	return log
+}
+
+// last is the provider's side of the session that was opened last.
+func (h *benchHost) last() *hubtest.Session {
+	sessions := h.provider.Sessions()
+	return sessions[len(sessions)-1]
+}
+
+// openEvents opens a session of events whose frames go into a new queue of the config.
+func (h *benchHost) openEvents(config desktop.QueueConfig) *desktop.Queue {
 	h.b.Helper()
 	queue, err := desktop.NewQueue(config)
 	require.NoError(h.b, err)
@@ -182,11 +242,10 @@ func (h *benchHost) open(signal string, config desktop.QueueConfig) (*desktop.Qu
 		queue.Wait()
 	})
 	_, err = h.hub.Open(h.b.Context(), invocation.NewScope(invocation.KindWindow).Principal(), hub.LiveRequest{
-		Origin: hubtest.Subject(hubtest.Alpha, "a", "things", "a"), Signal: signal, Selection: signals.DefaultSelection(), Follow: true,
+		Origin: hubtest.Subject(hubtest.Alpha, "a", "things", "a"), Signal: benchEvents, Kind: signals.KindEvents, Selection: signals.DefaultSelection(), Follow: true,
 	}, queueSink{queue})
 	require.NoError(h.b, err)
-	sessions := h.provider.Sessions()
-	return queue, sessions[len(sessions)-1]
+	return queue
 }
 
 // deliver has the provider send the frame at the session's next numbers.
@@ -208,30 +267,6 @@ func begin(b testing.TB, provided *hubtest.Session, shape benchShape) signals.Fr
 	return next
 }
 
-// manualTimers keeps the one flush that a queue arms, for the benchmark to run at once.
-type manualTimers struct {
-	due   func()
-	armed int
-}
-
-type stoppedTimer struct{}
-
-func (stoppedTimer) Stop() bool { return true }
-
-func (t *manualTimers) AfterFunc(_ time.Duration, f func()) desktop.Timer {
-	t.due, t.armed = f, t.armed+1
-	return stoppedTimer{}
-}
-
-func (t *manualTimers) fire() {
-	if due := t.due; due != nil {
-		t.due = nil
-		due()
-	}
-}
-
-func realTimers(d time.Duration, f func()) desktop.Timer { return time.AfterFunc(d, f) }
-
 // seqOf is the number of a payload, which its JSON opens with.
 func seqOf(payload string) uint64 {
 	rest := strings.TrimPrefix(payload, `{"seq":`)
@@ -243,51 +278,19 @@ func seqOf(payload string) uint64 {
 	return seq
 }
 
-// rowsIn is how many rows the frames of a payload hold.
-func rowsIn(payload string) int {
-	rows := 0
-	for rest := payload; ; {
-		frame := strings.Index(rest, `{"k":"`)
-		if frame < 0 {
-			return rows
-		}
-		rest = rest[frame:]
-		at := strings.Index(rest, `"r":`)
-		if at < 0 {
-			return rows
-		}
-		rest = rest[at+len(`"r":`):]
-		for len(rest) > 0 && rest[0] >= '0' && rest[0] <= '9' {
-			n := 0
-			for len(rest) > 0 && rest[0] >= '0' && rest[0] <= '9' {
-				n, rest = n*10+int(rest[0]-'0'), rest[1:]
-			}
-			rows += n
-		}
+// linesIn is how many lines a payload of a log holds: each has a digit for its level.
+func linesIn(payload string) int {
+	const levels = `"levels":"`
+	at := strings.Index(payload, levels)
+	if at < 0 {
+		return 0
 	}
+	return strings.IndexByte(payload[at+len(levels):], '"')
 }
 
-// BenchmarkWindowAppend is what the queue does with a frame to make it the payloads that it asks for.
-func BenchmarkWindowAppend(b *testing.B) {
-	for _, shape := range benchShapes() {
-		b.Run(shape.name, func(b *testing.B) {
-			queue, err := desktop.NewQueue(desktop.QueueConfig{Emit: func(string) {}, AfterFunc: realTimers, Fetch: false})
-			require.NoError(b, err)
-			frame := shape.frame(b, hubtest.Subject(hubtest.Alpha, "a", "things", "a"), signals.Stream{Seq: 1, FirstSubject: 0, FirstSource: 0})
-			b.ReportAllocs()
-			for b.Loop() {
-				if prepareErr := queue.Prepare(&frame); prepareErr != nil {
-					b.Fatal(prepareErr)
-				}
-			}
-			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*shape.lines), "ns/line")
-		})
-	}
-}
-
-// BenchmarkHostToWindow is what the host does for a frame of the plugin, from the provider's send to what each open window is given: the hub admits it, the queue writes
-// its payload, and for each window Wails encodes the event and holds a copy for the page. A payload that the session holds is, for each window, the notice in the event
-// and a copy of the payload, which is what the request of the page is answered with.
+// BenchmarkHostToWindow is what the host does for a frame of the plugin, from the provider's send to what each open window is given: the hub admits it, the log holds and
+// reads its lines, the reader writes its payload, and for each window Wails encodes the event and holds a copy for the page. A payload that the session holds is, for each
+// window, the notice in the event and a copy of the payload, which is what the request of the page is answered with.
 func BenchmarkHostToWindow(b *testing.B) {
 	for _, windows := range []int{1, 3} {
 		b.Run(fmt.Sprintf("windows=%d", windows), func(b *testing.B) {
@@ -300,42 +303,33 @@ func BenchmarkHostToWindow(b *testing.B) {
 
 func benchHostToWindow(b *testing.B, windows int, shape benchShape) {
 	h := newBenchHost(b)
-	timers := &manualTimers{due: nil, armed: 0}
-	var sent []string
-	queue, provided := h.open("app.logs", desktop.QueueConfig{
-		Emit: func(payload string) { sent = append(sent, payload) }, AfterFunc: timers.AfterFunc, Fetch: benchFetch(),
-	})
+	sent := make(chan string, throughputAhead)
+	log := h.openLog(1, func(_ *benchLog, payload string) { sent <- payload })
+	provided := h.last()
 	next := begin(b, provided, shape)
 	var hostBytes, windowBytes int
 	// parked keeps what the loop makes of an event alive until the loop is done. page is the memory of the one page that reads a held payload: it is used again for every
 	// payload, so that what the page holds is not counted as the host's.
 	var parked, page []byte
 	var fetchedBytes int
-	// take gives the windows what the queue sent, and acknowledges it. The queue's sender has ended, so what it wrote is read here.
+	// take gives the windows what the reader sent of a frame, and acknowledges it.
 	take := func() {
-		timers.fire()
-		queue.Wait()
-		if len(sent) == 0 {
-			b.Fatal("nothing was sent")
-		}
 		hostBytes, windowBytes, fetchedBytes = 0, 0, 0
-		var last uint64
-		for _, payload := range sent {
-			last = seqOf(payload)
+		for lines := 0; lines < shape.lines; {
+			payload := <-sent
 			// Every window is sent the event. Only the one that opened the session has its key, and reads a held payload, which the host writes as it holds it.
-			held, _ := queue.Held(last)
-			hostBytes += len(payload) + len(held)
+			read, held := log.read(payload, &page)
+			lines += linesIn(read)
+			hostBytes += len(payload) + held
 			for range windows {
 				event := &application.CustomEvent{Name: "signals/bench", Data: payload}
 				wire := event.ToJSON()
 				parked = []byte(wire)
 				windowBytes += len(wire)
 			}
-			page = append(page[:0], held...)
-			fetchedBytes += len(held)
+			fetchedBytes += held
+			log.ack(seqOf(payload))
 		}
-		sent = sent[:0]
-		queue.Ack(last)
 	}
 	take()
 	b.ReportAllocs()
@@ -362,26 +356,17 @@ func view(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
 
 // takingWindow counts the lines that it is sent and acknowledges every payload at once, as the quickest runtime would.
 type takingWindow struct {
-	queue    atomic.Pointer[desktop.Queue]
 	lines    atomic.Int64
-	dropped  atomic.Bool
 	progress chan struct{}
-	// page is the memory of the page that reads a held payload, used again for each. The queue has one sender.
+	// page is the memory of the page that reads a held payload, used again for each. A reader sends one payload at a time.
 	page []byte
 }
 
-func (w *takingWindow) emit(payload string) {
-	queue := w.queue.Load()
+func (w *takingWindow) emit(log *benchLog, payload string) {
 	seq := seqOf(payload)
-	if held, isHeld := queue.Held(seq); isHeld {
-		w.page = append(w.page[:0], held...) // The page reads it from the host.
-		payload = view(w.page)
-	}
-	if strings.Contains(payload, `"dropped":`) {
-		w.dropped.Store(true)
-	}
-	w.lines.Add(int64(rowsIn(payload)))
-	queue.Ack(seq)
+	payload, _ = log.read(payload, &w.page)
+	w.lines.Add(int64(linesIn(payload)))
+	log.ack(seq)
 	select {
 	case w.progress <- struct{}{}:
 	default:
@@ -394,20 +379,20 @@ func (w *takingWindow) await(b testing.TB, n int64) {
 		select {
 		case <-w.progress:
 		case <-time.After(30 * time.Second):
-			b.Fatalf("the window took %d of %d lines; dropped: %t", w.lines.Load(), n, w.dropped.Load())
+			b.Fatalf("the window took %d of %d lines", w.lines.Load(), n)
 		}
 	}
 }
 
-// BenchmarkThroughput is the host as a whole for the frames of one session, as fast as it takes them: the hub admits each, the queue writes and sends it, and the window
-// acknowledges it. The plugin runs ahead of the window by a bounded number of frames, under the queue's bounds, past which it drops.
+// BenchmarkThroughput is the host as a whole for the frames of one session, as fast as it takes them: the hub admits each, the log holds its lines, the reader writes and
+// sends them, and the window acknowledges the payload. The plugin runs ahead of the window by a bounded number of frames.
 func BenchmarkThroughput(b *testing.B) {
 	for _, shape := range benchShapes() {
 		b.Run(shape.name, func(b *testing.B) {
 			h := newBenchHost(b)
 			window := &takingWindow{progress: make(chan struct{}, 1), page: nil}
-			queue, provided := h.open("app.logs", desktop.QueueConfig{Emit: window.emit, AfterFunc: realTimers, Fetch: benchFetch()})
-			window.queue.Store(queue)
+			h.openLog(1, window.emit)
+			provided := h.last()
 			next := begin(b, provided, shape)
 			per := int64(shape.lines)
 			window.await(b, per)
@@ -422,7 +407,6 @@ func BenchmarkThroughput(b *testing.B) {
 			}
 			window.await(b, (int64(b.N)+1)*per)
 			b.StopTimer()
-			require.False(b, window.dropped.Load(), "the window was told of dropped lines")
 			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*shape.lines), "ns/line")
 			b.ReportMetric(float64(shape.lines)*float64(b.N)/b.Elapsed().Seconds(), "lines/s")
 		})
@@ -438,73 +422,59 @@ func benchSettled() runtime.MemStats {
 	return stats
 }
 
-// stalledRows has a plugin send `frames` frames to a window that takes what it is sent and acknowledges none, and reports what the host holds at the end: its heap, the
-// rows that wait, the payloads that the window has not acknowledged, the rows that are gone and the longest the plugin waited for the host to take a frame. The queue
-// sends what it may between two frames, so the counts are the same in every run.
-func stalledRows(b *testing.B, signal string, frames, rows int, first func(*hubtest.Session) func(int) signals.Frame) {
+// BenchmarkStalledWindow is 3,000 frames of 100 lines of 120 bytes, which is 30 seconds at 10,000 lines a second, for a window that takes what it is sent and acknowledges
+// none. It reports the heap of the host at the end, the lines that wait in the log, the payloads that the window has not acknowledged, and the longest that the plugin waited
+// for the host to take a frame.
+func BenchmarkStalledWindow(b *testing.B) {
+	const frames = 3000
+	shape := benchShapes()[0]
 	var heap uint64
-	var waiting, unacknowledged, dropped int
+	var taken, payloads atomic.Int64
 	var longest time.Duration
 	for b.Loop() {
+		taken.Store(0)
+		payloads.Store(0)
 		h := newBenchHost(b)
-		timers := &manualTimers{due: nil, armed: 0}
-		var taken, payloads atomic.Int64
-		var queue atomic.Pointer[desktop.Queue]
-		made, provided := h.open(signal, desktop.QueueConfig{
-			Emit: func(payload string) {
-				payloads.Add(1)
-				if held, isHeld := queue.Load().Held(seqOf(payload)); isHeld {
-					taken.Add(int64(rowsIn(view(held))))
-					return
-				}
-				taken.Add(int64(rowsIn(payload)))
-			},
-			AfterFunc: timers.AfterFunc, Fetch: benchFetch(),
+		var page []byte
+		h.openLog(1, func(log *benchLog, payload string) {
+			payloads.Add(1)
+			payload, _ = log.read(payload, &page)
+			taken.Add(int64(linesIn(payload)))
 		})
-		queue.Store(made)
-		next := first(provided)
+		provided := h.last()
+		next := begin(b, provided, shape)
 		before := benchSettled()
-		for i := range frames {
-			frame := next(i)
+		for range frames {
 			begun := time.Now()
-			deliver(b, provided, frame)
+			deliver(b, provided, next)
 			longest = max(longest, time.Since(begun))
-			timers.fire()
-			// The queue's sender takes what it may before the next frame comes, so that what is held does not depend on the machine.
-			made.Wait()
 		}
-		made.Wait()
 		after := benchSettled()
 		heap = after.HeapInuse - min(after.HeapInuse, before.HeapInuse)
-		waiting, unacknowledged = made.HeldRows(), int(payloads.Load())
-		// The frame that brought the tables is a row too.
-		dropped = (frames+1)*rows - int(taken.Load()) - waiting
-		runtime.KeepAlive(made)
+		runtime.KeepAlive(h)
 	}
 	b.ReportMetric(float64(heap)/(1<<20), "heap-MiB")
-	b.ReportMetric(float64(waiting), "waiting-rows")
-	b.ReportMetric(float64(unacknowledged), "unacknowledged-payloads")
-	b.ReportMetric(float64(dropped), "dropped-rows")
+	b.ReportMetric(float64((frames+1)*shape.lines)-float64(taken.Load()), "waiting-lines")
+	b.ReportMetric(float64(payloads.Load()), "unacknowledged-payloads")
 	b.ReportMetric(float64(longest.Microseconds()), "longest-send-us")
 }
 
-// BenchmarkStalledWindow is 3,000 frames of 100 lines of 120 bytes, which is 30 seconds at 10,000 lines a second.
-func BenchmarkStalledWindow(b *testing.B) {
-	shape := benchShapes()[0]
-	stalledRows(b, "app.logs", 3000, shape.lines, func(provided *hubtest.Session) func(int) signals.Frame {
-		next := begin(b, provided, shape)
-		return func(int) signals.Frame { return next }
-	})
-}
-
 // BenchmarkStalledWindowEvents is the same window for events that come one to a frame, 30,000 of them, each new: what waits of such a frame is its row and what the queue
-// keeps to know it again.
+// keeps to know it again. The queue sends what it may between two frames, so the counts are the same in every run.
 func BenchmarkStalledWindowEvents(b *testing.B) {
-	stalledRows(b, benchEvents, 30_000, 1, func(provided *hubtest.Session) func(int) signals.Frame {
+	const frames = 30_000
+	var heap uint64
+	var waiting, unacknowledged int
+	var longest time.Duration
+	for b.Loop() {
+		h := newBenchHost(b)
+		queue := h.openEvents(desktop.QueueConfig{Emit: func(string) {}, Fetch: benchFetch()})
+		provided := h.last()
 		origin := provided.Request.Origin
 		require.NoError(b, provided.Sink.Send(provided.Context,
 			hubtest.EventsFrame(hubtest.Source(hubtest.Alpha), provided.Sink.Next(), origin, 1_767_225_600_000_000)))
-		return func(i int) signals.Frame {
+		before := benchSettled()
+		for i := range frames {
 			at := provided.Sink.Next()
 			builder := signals.NewEvents(signals.EventsSpec{Source: hubtest.Source(hubtest.Alpha), Stream: &at, Rows: 1})
 			builder.Event(signals.Event{
@@ -512,31 +482,37 @@ func BenchmarkStalledWindowEvents(b *testing.B) {
 				Subject: 0, Count: 0, ID: "event-" + strconv.Itoa(i), Origin: "",
 			})
 			frame, err := builder.Frame()
-			if err != nil {
-				b.Fatal(err)
-			}
-			return frame
+			require.NoError(b, err)
+			begun := time.Now()
+			deliver(b, provided, frame)
+			longest = max(longest, time.Since(begun))
+			queue.Wait()
 		}
-	})
+		after := benchSettled()
+		heap = after.HeapInuse - min(after.HeapInuse, before.HeapInuse)
+		waiting, unacknowledged = queue.HeldRows(), queue.Unacknowledged()
+		runtime.KeepAlive(queue)
+	}
+	b.ReportMetric(float64(heap)/(1<<20), "heap-MiB")
+	b.ReportMetric(float64(waiting), "waiting-rows")
+	b.ReportMetric(float64(unacknowledged), "unacknowledged-payloads")
+	b.ReportMetric(float64(longest.Microseconds()), "longest-send-us")
 }
 
-// BenchmarkIdleSessions opens 100 sessions that no one writes to and reports what the host holds for them: the goroutines and the heap of a session, and the timers
-// that were armed.
+// BenchmarkIdleSessions opens 100 logs that no one writes to and reports what the host holds for each: the goroutines and the heap.
 func BenchmarkIdleSessions(b *testing.B) {
 	const sessions = 100
-	var goroutines, armed int
+	var goroutines int
 	var heap uint64
 	for b.Loop() {
 		h := newBenchHost(b)
-		timers := &manualTimers{due: nil, armed: 0}
 		before, base := benchSettled(), runtime.NumGoroutine()
-		for range sessions {
-			h.open("app.logs", desktop.QueueConfig{Emit: func(string) {}, AfterFunc: timers.AfterFunc, Fetch: benchFetch()})
+		for n := range sessions {
+			h.openLog(n+1, func(*benchLog, string) {})
 		}
 		after := benchSettled()
-		goroutines, armed, heap = runtime.NumGoroutine()-base, timers.armed, after.HeapInuse-min(after.HeapInuse, before.HeapInuse)
+		goroutines, heap = runtime.NumGoroutine()-base, after.HeapInuse-min(after.HeapInuse, before.HeapInuse)
 	}
 	b.ReportMetric(float64(goroutines)/sessions, "goroutines/session")
-	b.ReportMetric(float64(armed), "timers")
 	b.ReportMetric(float64(heap)/sessions, "heap-B/session")
 }

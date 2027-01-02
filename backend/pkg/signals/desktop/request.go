@@ -73,6 +73,30 @@ type openRequest struct {
 	Transport string            `json:"transport"`
 }
 
+// live is the request of the hub for a signal of the kind of the subject.
+func (r openRequest) live(kind signals.Kind, origin signals.QuerySubject, current func() error) hub.LiveRequest {
+	selection := signals.DefaultSelection()
+	if r.Selection != nil {
+		selection = r.Selection.selection()
+	}
+	return hub.LiveRequest{
+		Origin: origin, Signal: r.Signal, Kind: kind, Selection: selection, Since: r.Since, Tail: r.Tail, Follow: r.Follow, Previous: r.Previous, Current: current,
+	}
+}
+
+// openLogRequest asks for the log of a subject, or has the log of another session of the window read on, when it has Resume and nothing else but the session and transport.
+type openLogRequest struct {
+	openRequest
+
+	Resume *resumeRequest `json:"resume"`
+}
+
+// resumeRequest is the session whose log is read on, which ends, and the number of the line to read from: the first that is held when that is later.
+type resumeRequest struct {
+	Session string `json:"session"`
+	From    uint64 `json:"from"`
+}
+
 type selectionChange struct {
 	Selection *selectionRequest `json:"selection"`
 }
@@ -418,7 +442,7 @@ func isMember(name string) bool {
 		"signal", "selection", "tail", "follow", "previous", "rules", "defaultsOnly", "text", memberWhere, "key", memberValues, "not",
 		memberInclude, memberExclude, memberStates, memberTransport,
 		"datasource", "credentialSlot", "settings", "metric", "label", "matchers", "recipe", "evaluator", "expression", "params", "about", "source",
-		"signIn", "credential", "material", "share", "found", "front":
+		"signIn", "credential", "material", "share", "found", "front", "resume":
 		return true
 	}
 	return false

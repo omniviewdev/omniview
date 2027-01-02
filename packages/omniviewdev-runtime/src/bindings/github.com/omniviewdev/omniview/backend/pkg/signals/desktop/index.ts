@@ -26,6 +26,7 @@ export {
     FoundAnswer,
     FoundSource,
     Issue,
+    LinesAnswer,
     NoData,
     Option,
     ProviderAnswer,

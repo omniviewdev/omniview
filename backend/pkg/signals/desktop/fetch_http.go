@@ -64,16 +64,16 @@ func (s *Service) payload(r *http.Request) ([]byte, bool) {
 		return nil, false
 	}
 	// A session that is not there is compared with a key of the same length, as one that is there is.
-	key, queue := strings.Repeat("\x00", base64.RawURLEncoding.EncodedLen(sessionKeyBytes)), (*Queue)(nil)
+	key, out := strings.Repeat("\x00", base64.RawURLEncoding.EncodedLen(sessionKeyBytes)), outbox(nil)
 	s.mu.Lock()
 	if found := s.sessions[id]; found != nil && !found.gone && found.key != "" {
-		key, queue = found.key, found.queue
+		key, out = found.key, found.out
 	}
 	s.mu.Unlock()
-	if subtle.ConstantTimeCompare([]byte(keys[0]), []byte(key)) != 1 || queue == nil {
+	if subtle.ConstantTimeCompare([]byte(keys[0]), []byte(key)) != 1 || out == nil {
 		return nil, false
 	}
-	return queue.Held(seq)
+	return out.Held(seq)
 }
 
 // payloadPath reads the session and the number of a request, written in the one way that they are written: nothing encoded, nothing before or after, no query, and a number with
