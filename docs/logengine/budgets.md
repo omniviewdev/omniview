@@ -63,3 +63,27 @@ v2, 2.3 KB and none with signals.
 `HeadlessRead` of logs v2: 1.78 ms for 200 lines, 34.1 ms for 5,000. Signals has no such row. Its hub waits 25 ms for reads to
 join and starts one provider call in 250 ms, so an agent's read is slower by that much at the least, and the limits of the hub
 hold it ([limits.go](../../backend/pkg/signals/limits.go)).
+
+## The store of the host (Y1)
+
+What it costs to hold the lines of a log in the host and to read them there, before anything uses it.
+
+| | |
+|---|---|
+| Machine | As above, with Go 1.27.5 and `GOMAXPROCS=2`. Load average 0.8 before and 1.0 at most during the run. |
+| Commit | `192455413`, with the plugin SDK of `69b163a`, whose `pkg/text/scan` is not released |
+| Rows | The benchmarks of `backend/pkg/logengine`, ten samples of each at `-benchtime 300ms`: the median. The lines are of 120 to 250 bytes, 155 on average, in turn JSON, logfmt, klog and free text. |
+
+| Row | Measured | Budget |
+|-----|----------|--------|
+| `Ingest/sources=1`, a line, its reading included | 1.00 µs | 1.5 µs |
+| `Ingest/sources=20` | 1.10 µs | |
+| `Ingest/sources=200` | 1.45 µs | |
+| `Read/forward`, a page of 500 lines | 23 µs | 100 µs |
+| `Read/back` | 35 µs | 100 µs |
+| `Read/with_spans`, the same page with the places to color | 478 µs | |
+| `Histogram`, 1,000,000 lines | 2.8 ms | 20 ms |
+| `Held`, a line beyond its text, as the heap has it | 20.1 B | 100 B (target 24 B) |
+
+Most of an ingest is the reading of the line. The engine counts 20.1 B for `Held` as well. A frame of 100 lines makes 3 allocations of 109 KB in all, most of it the
+text that a block copies as it grows and when it is sealed.
