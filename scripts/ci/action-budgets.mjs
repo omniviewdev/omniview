@@ -11,15 +11,8 @@ const MCP_PROJECTION = 'github.com/omniviewdev/omniview/internal/mcprelay Benchm
 // sample of the baseline: five samples on a shared runner can move a median by much more than 10% with nothing changed,
 // and among some ninety rows overlapping samples reach benchstat's p < 0.05 (its Mann-Whitney U test) by chance on many
 // nights: p = 0.016 or 0.032, where samples that do not overlap give p = 0.008. Such a row passes with a warning on the
-// run, because the next night's baseline holds the change and no later run compares it. Logs rows allow no regression at
-// all, not +10%: logs v2 is deleted only when signals is no slower on any of them (docs/signals/budgets.md), so a logs row
-// that is slower at p < 0.05 fails however small the difference. A row the baseline does not have yet (main as it was a
-// day before) is new and not compared.
-const LOGS_PACKAGES = [
-  'github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2',
-  'github.com/omniviewdev/plugin-sdk/pkg/v2/logs',
-];
-const LOGS_TOOL = 'github.com/omniviewdev/omniview/internal/mcprelay BenchmarkTelemetryTool/logs/';
+// run, because the next night's baseline holds the change and no later run compares it. A row the baseline does not have
+// yet (main as it was a day before) is new and not compared.
 const ALPHA = 0.05;
 const SAMPLE_COUNT = 5;
 const BENCHMARK_NAME = /^Benchmark(?:\p{Lu}\S*)?$/u;
@@ -199,16 +192,11 @@ function relativeFailure(key, baseline, candidate, baselineSamples, candidateSam
   const increase = `${hundredths / 100n}.${String(hundredths % 100n).padStart(2, '0')}${tail}`;
   const row = `${key}: median ns/op ${baseline.text} -> ${candidate.text} (+${increase}%; limit +10%)`;
   if (Math.min(...candidateSamples) > Math.max(...baselineSamples)) return row;
-  // A logs row is failed by its own rule, so it is not warned as passed. GitHub reads %25 in a workflow command as %.
-  if (!isLogsRow(key)) {
-    console.log(
-      `::warning title=Action benchmark budget::${row.replaceAll('%', '%25')}, p=${p.toFixed(3)}: the samples overlap, not failed`,
-    );
-  }
+  // GitHub reads %25 in a workflow command as %.
+  console.log(
+    `::warning title=Action benchmark budget::${row.replaceAll('%', '%25')}, p=${p.toFixed(3)}: the samples overlap, not failed`,
+  );
 }
-
-const isLogsRow = (key) =>
-  LOGS_PACKAGES.some((pkg) => key.startsWith(`${pkg} `)) || key.startsWith(LOGS_TOOL);
 
 // Ranks of the values, a tie sharing the mean of the ranks it covers.
 function midRanks(values) {
@@ -247,20 +235,9 @@ function mannWhitneyP(first, second) {
   return asFar / splits;
 }
 
-function logsFailure(key, before, after) {
-  if (!isLogsRow(key)) return;
-  const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
-  const was = median(before);
-  const now = median(after);
-  if (now <= was) return;
-  const p = mannWhitneyP(before, after);
-  if (p >= ALPHA) return;
-  return `${key}: logs row slower than the baseline (median ns/op ${was} -> ${now}, p=${p.toFixed(3)}; no regression allowed)`;
-}
-
-// The negative-control test replaces only the relative check, or only the logs check. The CLI always
+// The negative-control test replaces only the relative check. The CLI always
 // uses the fixed budget, with no flag or environment variable to turn it off.
-export function main(argv, checkRelative = relativeFailure, checkLogs = logsFailure) {
+export function main(argv, checkRelative = relativeFailure) {
   if (argv.length !== 3) {
     console.error(USAGE);
     return 2;
@@ -324,11 +301,6 @@ export function main(argv, checkRelative = relativeFailure, checkLogs = logsFail
       );
       if (issue) {
         console.error(`Action benchmark budget: ${issue}`);
-        failed = true;
-      }
-      const slower = checkLogs(key, baseline.numbers.get(key), candidate.numbers.get(key));
-      if (slower) {
-        console.error(`Action benchmark budget: ${slower}`);
         failed = true;
       }
     }

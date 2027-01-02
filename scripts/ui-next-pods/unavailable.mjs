@@ -44,7 +44,7 @@ const SIGNAL_METHODS = { 573237122: 'Open', 238981985: 'Watch', 3578989126: 'Clo
 export const SIGNAL_CLOSE = 3578989126;
 
 /**
- * The signal session a call opens or closes, from the call's whole body: `{ method, session }`, and `undefined` for any other call. `Close` is asked with the session; `Open` and `Watch` with the text of a request that
+ * The signal session a call opens or closes, from the call's whole body: `{ method, session }`, with the `signal` of an `Open`, and `undefined` for any other call. `Close` is asked with the session; `Open` and `Watch` with the text of a request that
  * holds it (packages/omniviewdev-runtime/src/signals/session.ts).
  */
 export function signalCall(posted) {
@@ -55,7 +55,12 @@ export function signalCall(posted) {
       return undefined;
     }
 
-    return { method, session: method === 'Close' ? args[0] : JSON.parse(args[0]).session };
+    if (method === 'Close') {
+      return { method, session: args[0] };
+    }
+
+    const { session, signal } = JSON.parse(args[0]);
+    return signal === undefined ? { method, session } : { method, session, signal };
   } catch {
     return undefined;
   }
