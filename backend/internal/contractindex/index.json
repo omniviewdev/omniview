@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 72,
+      "revision": 73,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:982c844944c7c17d59cf26e930197a5ca853452bc86ce6b02b5493eadff805ab",
+      "digest": "sha256:b3c729b7b00fe7da882a995be9d82c723f958d375392229da4462ebfeae29a4b",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -735,6 +735,18 @@
         {
           "key": "export:LogLine",
           "since": 0
+        },
+        {
+          "key": "export:LogLineCounts",
+          "since": 73
+        },
+        {
+          "key": "export:LogLineDetail",
+          "since": 73
+        },
+        {
+          "key": "export:LogLineField",
+          "since": 73
         },
         {
           "key": "export:LogLineLevel",
@@ -2650,13 +2662,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 89,
+      "revision": 90,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:243770c18bc2a4d47c1f211a41e7c6c82a31481fb87b208a7ca49da6bf439b35",
+      "digest": "sha256:d5afcf76601e7c313492c321e0cf70b5aa9c91c7f2e7d3388dbe29cf7547d382",
       "items": [
         {
           "key": "export:AccessChip",
@@ -4395,8 +4407,16 @@
           "since": 0
         },
         {
+          "key": "export:LogFeedCounts",
+          "since": 90
+        },
+        {
           "key": "export:LogFeedDimension",
           "since": 0
+        },
+        {
+          "key": "export:LogFeedField",
+          "since": 90
         },
         {
           "key": "export:LogFeedLevel",
@@ -4405,6 +4425,10 @@
         {
           "key": "export:LogFeedLine",
           "since": 0
+        },
+        {
+          "key": "export:LogFeedLineDetail",
+          "since": 90
         },
         {
           "key": "export:LogFeedOrigin",

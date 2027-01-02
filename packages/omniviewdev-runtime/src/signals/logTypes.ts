@@ -399,6 +399,37 @@ export interface LogSessionCatalog {
   readonly select: (selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>;
 }
 
+/** A name in a line and its value. */
+export interface LogLineField {
+  /** The name as the line has it; for a member of an object in the line, the path to it (`http.status`). */
+  readonly name: string;
+  readonly value: string;
+  /** The color of the value, as `LogLine.spans` numbers the colors, for the kit's log view to draw. 0 is none. */
+  readonly color: number;
+}
+
+/** What one line says, as the host read it. */
+export interface LogLineDetail {
+  /** What the line is written as: `json`, `logfmt`, `klog`, `access`, or `plain` for anything else. */
+  readonly format: string;
+  /** What the line tells a person: the whole line where no part of it is a message, and '' for a JSON line that has none. */
+  readonly message: string;
+  /** In the order of the line. */
+  readonly fields: readonly LogLineField[];
+  /** The line is too long, or has too many fields, for all of them to be here. */
+  readonly cut: boolean;
+}
+
+/** How many lines of a log were written when. */
+export interface LogLineCounts {
+  /** When the first step begins, in microseconds since the Unix epoch. */
+  readonly fromUs: number;
+  /** How long a step is, in microseconds: a round time, chosen so that there are at most 120. */
+  readonly stepUs: number;
+  /** A step after another with no gap, up to the newest line: how many lines there are of each level, by its rank (1 `trace` to 6 `fatal`), and first of those that have none. Empty when no line has a time. */
+  readonly steps: ReadonlyArray<readonly number[]>;
+}
+
 /** The store of one log session: its lines, its status, the controls, and the calls on its catalog. Every member works unbound, as `useSyncExternalStore` needs. */
 export interface LogSession {
   /** The session's id. */
@@ -429,4 +460,8 @@ export interface LogSession {
   readonly show: (looked: boolean) => void;
   /** What a page that is loaded again needs to read on this log. */
   readonly handover: () => LogSessionHandover;
+  /** What the line of a number (`LogLine.seq`) says: its message and its fields. Undefined when the host does not hold the line any more. */
+  readonly readLine: (seq: number) => Promise<LogLineDetail | undefined>;
+  /** Counts the lines that the host holds by their time and level, from the line of the number `from` on and without those of the sources `hidden` (their ids). It is asked for; nothing says that the counts are others but the lines that come. */
+  readonly countLines: (from: number, hidden: readonly string[]) => Promise<LogLineCounts>;
 }

@@ -2361,6 +2361,29 @@ export interface LogLine {
 }
 
 // @public
+export interface LogLineCounts {
+    readonly fromUs: number;
+    readonly steps: ReadonlyArray<readonly number[]>;
+    readonly stepUs: number;
+}
+
+// @public
+export interface LogLineDetail {
+    readonly cut: boolean;
+    readonly fields: readonly LogLineField[];
+    readonly format: string;
+    readonly message: string;
+}
+
+// @public
+export interface LogLineField {
+    readonly color: number;
+    readonly name: string;
+    // (undocumented)
+    readonly value: string;
+}
+
+// @public
 export type LogLineLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 // @public
@@ -2377,11 +2400,13 @@ export interface LogSelectionResult {
 // @public
 export interface LogSession {
     readonly close: () => Promise<void>;
+    readonly countLines: (from: number, hidden: readonly string[]) => Promise<LogLineCounts>;
     readonly getSnapshot: () => LogSessionSnapshot;
     readonly handover: () => LogSessionHandover;
     readonly id: string;
     readonly pause: () => void;
     readonly read: (maxLines: number) => LogSessionBatch;
+    readonly readLine: (seq: number) => Promise<LogLineDetail | undefined>;
     readonly resume: () => void;
     readonly show: (looked: boolean) => void;
     readonly sources: LogSessionCatalog;

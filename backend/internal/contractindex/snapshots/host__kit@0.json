@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 89,
+  "revision": 90,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:243770c18bc2a4d47c1f211a41e7c6c82a31481fb87b208a7ca49da6bf439b35",
+  "digest": "sha256:d5afcf76601e7c313492c321e0cf70b5aa9c91c7f2e7d3388dbe29cf7547d382",
   "items": [
     {
       "key": "export:AccessChip",
@@ -1746,8 +1746,16 @@
       "since": 0
     },
     {
+      "key": "export:LogFeedCounts",
+      "since": 90
+    },
+    {
       "key": "export:LogFeedDimension",
       "since": 0
+    },
+    {
+      "key": "export:LogFeedField",
+      "since": 90
     },
     {
       "key": "export:LogFeedLevel",
@@ -1756,6 +1764,10 @@
     {
       "key": "export:LogFeedLine",
       "since": 0
+    },
+    {
+      "key": "export:LogFeedLineDetail",
+      "since": 90
     },
     {
       "key": "export:LogFeedOrigin",
@@ -10806,6 +10818,10 @@
       "since": 0
     },
     {
+      "key": "member:LogFeed.countLines",
+      "since": 90
+    },
+    {
       "key": "member:LogFeed.getSnapshot",
       "since": 0
     },
@@ -10816,6 +10832,10 @@
     {
       "key": "member:LogFeed.read",
       "since": 0
+    },
+    {
+      "key": "member:LogFeed.readLine",
+      "since": 90
     },
     {
       "key": "member:LogFeed.resume",
@@ -10862,12 +10882,36 @@
       "since": 0
     },
     {
+      "key": "member:LogFeedCounts.fromUs",
+      "since": 90
+    },
+    {
+      "key": "member:LogFeedCounts.stepUs",
+      "since": 90
+    },
+    {
+      "key": "member:LogFeedCounts.steps",
+      "since": 90
+    },
+    {
       "key": "member:LogFeedDimension.key",
       "since": 0
     },
     {
       "key": "member:LogFeedDimension.label",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedField.color",
+      "since": 90
+    },
+    {
+      "key": "member:LogFeedField.name",
+      "since": 90
+    },
+    {
+      "key": "member:LogFeedField.value",
+      "since": 90
     },
     {
       "key": "member:LogFeedLine.atUs",
@@ -10904,6 +10948,22 @@
     {
       "key": "member:LogFeedLine.timestamp",
       "since": 0
+    },
+    {
+      "key": "member:LogFeedLineDetail.cut",
+      "since": 90
+    },
+    {
+      "key": "member:LogFeedLineDetail.fields",
+      "since": 90
+    },
+    {
+      "key": "member:LogFeedLineDetail.format",
+      "since": 90
+    },
+    {
+      "key": "member:LogFeedLineDetail.message",
+      "since": 90
     },
     {
       "key": "member:LogFeedSnapshot.cause",
@@ -11096,6 +11156,10 @@
     {
       "key": "member:LogViewProps.hiddenSources",
       "since": 0
+    },
+    {
+      "key": "member:LogViewProps.histogram",
+      "since": 90
     },
     {
       "key": "member:LogViewProps.label",
@@ -14114,6 +14178,10 @@
       "since": 0
     },
     {
+      "key": "member:PushLogFeed.countLines",
+      "since": 90
+    },
+    {
       "key": "member:PushLogFeed.drop",
       "since": 0
     },
@@ -14132,6 +14200,10 @@
     {
       "key": "member:PushLogFeed.read",
       "since": 0
+    },
+    {
+      "key": "member:PushLogFeed.readLine",
+      "since": 90
     },
     {
       "key": "member:PushLogFeed.resume",

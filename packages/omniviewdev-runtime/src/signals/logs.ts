@@ -9,8 +9,10 @@
 import type { CancellablePromise } from '@wailsio/runtime';
 import {
   Catalog,
+  CountLines,
   ListFacetValues,
   ListSources,
+  ReadLine,
   SetShown,
   UpdateSelection,
 } from '../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop/service';
@@ -860,6 +862,23 @@ export function openSignalLogs(
     },
     close,
     sources: catalog,
+    readLine: async (seq) =>
+      guarded(
+        undefined,
+        () => ReadLine(session.id(), seq),
+        (line) => line ?? undefined,
+      ),
+    countLines: async (from, hidden) =>
+      guarded(
+        undefined,
+        () => CountLines(session.id(), encoded({ from, exclude: hidden })),
+        (counted) => {
+          if (counted === null) {
+            throw new Error('The log source returned no counts.');
+          }
+          return { fromUs: counted.from, stepUs: counted.step, steps: counted.steps };
+        },
+      ),
     show: (looked) => {
       if (shown !== looked && !closed) {
         shown = looked;

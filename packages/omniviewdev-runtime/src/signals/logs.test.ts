@@ -96,6 +96,8 @@ vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/signals/desktop
   UpdateSelection: (id: string, request: string) => host.call('select', id, request),
   ListSources: (id: string, request: string) => host.call('list', id, request),
   ListFacetValues: (id: string, request: string) => host.call('facets', id, request),
+  CountLines: (id: string, request: string) => host.call('count', id, request),
+  ReadLine: (id: string, number: number) => host.call('read line', id, String(number)),
 }));
 
 const settle = async () => {
@@ -608,6 +610,29 @@ describe('openSignalLogs', () => {
         request: { selection: { rules: [], include: ['main'], exclude: [], limit: 0 } },
       },
     ]);
+  });
+
+  it('reads what a line says, and counts the lines by their time, of the session that is open', async () => {
+    const said = {
+      format: 'json',
+      message: 'took long',
+      fields: [{ name: 'http.status', value: '502', color: 3 }],
+      cut: false,
+    };
+    host.answers = { 'read line': said, count: { from: 5, step: 100_000, steps: [[1, 0, 0]] } };
+    const { session, id, answer } = await open();
+    const line = session.readLine(7);
+    const counted = session.countLines(3, ['a']);
+    await answer();
+
+    await expect(line).resolves.toEqual(said);
+    await expect(counted).resolves.toEqual({ fromUs: 5, stepUs: 100_000, steps: [[1, 0, 0]] });
+    expect(host.asked.filter(({ call }) => call !== 'catalog')).toEqual([
+      { call: 'read line', id, request: 7 },
+      { call: 'count', id, request: { from: 3, exclude: ['a'] } },
+    ]);
+    host.answers = {};
+    await expect(session.readLine(1)).resolves.toBeUndefined();
   });
 
   it.each(['denied', 'closed'])(
