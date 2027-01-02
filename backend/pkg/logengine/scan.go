@@ -110,9 +110,11 @@ func (e *Engine) Spans(lines []Line, each func(line *Line, spans []scan.Span, st
 type Detail struct {
 	Line
 
-	// Message is what the line tells a person. It is the whole line when no part of it is marked as the message.
+	// Message is what the line tells a person, without color codes. It is the whole line when no part of it is marked as the message, and empty for a JSON line without one.
 	Message string
 	Fields  []Field
+	// Cut says that the line is over a limit of the scanner, so that not all of its fields are here.
+	Cut bool
 }
 
 // Field is a name in a line and its value.
@@ -134,7 +136,7 @@ func (l *Log) Detail(number uint64) (Detail, error) {
 	s := l.engine.scanner()
 	defer l.engine.release(s)
 	s.Scan(line.Text, &s.record)
-	detail := Detail{Line: line, Message: string(s.record.Bytes(line.Text, s.record.Message)), Fields: make([]Field, len(s.record.Fields))}
+	detail := Detail{Line: line, Message: string(s.record.Bytes(line.Text, s.record.Message)), Fields: make([]Field, len(s.record.Fields)), Cut: s.record.Flags&scan.FlagCut != 0}
 	for i, field := range s.record.Fields {
 		detail.Fields[i] = Field{Name: s.keys.Name(field.Key), Value: string(s.record.Bytes(line.Text, field.Value)), Kind: field.Kind}
 	}

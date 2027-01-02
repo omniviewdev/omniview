@@ -155,7 +155,7 @@ func follow(t *testing.T, log *logengine.Log, done <-chan struct{}) {
 		}
 		page, err := log.Read(next, 1<<20, 1<<30)
 		_, back := log.ReadBack(next, 700, 1<<20)
-		_, counted := log.Histogram(base, base+10_000_000, 1_000_000)
+		_, counted := log.Histogram(0, nil, 100)
 		_, listed := log.Sources()
 		if err = errors.Join(err, back, counted, listed); err != nil {
 			t.Error(err)

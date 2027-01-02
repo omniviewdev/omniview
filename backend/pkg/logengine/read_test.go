@@ -111,7 +111,17 @@ func TestTheDetailOfALine(t *testing.T) {
 	assert.Equal(t, `took "long"`, detail.Message)
 	assert.Contains(t, detail.Fields, logengine.Field{Name: "http.status", Value: "502", Kind: scan.KindNumber})
 
-	_, err = s.log.Detail(3)
+	assert.False(t, detail.Cut)
+
+	s.send(ln{source: "a", ms: 300, text: "\x1b[31mred\x1b[0m " + strings.Repeat("k=\x1b[1mv\x1b[0m ", scan.MaxFields+1)})
+	detail, err = s.log.Detail(3)
+	require.NoError(t, err)
+	assert.NotContains(t, detail.Message, "\x1b")
+	assert.Len(t, detail.Fields, scan.MaxFields)
+	assert.Equal(t, "v", detail.Fields[0].Value)
+	assert.True(t, detail.Cut)
+
+	_, err = s.log.Detail(4)
 	require.ErrorIs(t, err, logengine.ErrNotHeld)
 	_, err = s.log.Detail(0)
 	require.ErrorIs(t, err, logengine.ErrNotHeld)
@@ -198,47 +208,67 @@ func TestTheSpansOfALogThatIsShownAreThoseOfOneThatIsNot(t *testing.T) {
 
 func TestAHistogramCountsTheLinesOfEachStepByTheirLevel(t *testing.T) {
 	s := open(t)
-	s.send(at("a", 5))
-	s.send(replayed("b", 10)) // It comes behind a marker, which is no line.
+	s.send(at("a", 50))
+	s.send(replayed("b", 100)) // It comes behind a marker, which is no line.
 	s.caughtUp("b")
 	s.send(
-		ln{source: "a", ms: 9, text: "x", level: severity.Error}, ln{source: "a", ms: 19, text: "x", level: severity.Error}, ln{source: "a", ms: 20, text: "x", level: severity.Info},
-		ln{source: "a", ms: 24, text: "x"}, ln{source: "a", ms: 25, text: "x"}, untimed("a", "x"),
+		ln{source: "a", ms: 90, text: "x", level: severity.Error}, ln{source: "a", ms: 190, text: "x", level: severity.Error}, ln{source: "a", ms: 200, text: "x", level: severity.Info},
+		ln{source: "a", ms: 290, text: "x"}, ln{source: "a", ms: 420, text: "x"}, untimed("a", "x"),
 	)
 	s.clock.advance(logengine.HoldTime)
 	require.Len(t, s.shown(), 9)
-	got, err := s.log.Histogram(base+5_000, base+25_000, 8_000)
-	require.NoError(t, err)
 	errors, info := severity.Error.Rank(), severity.Info.Rank()
-	want := make([]logengine.Counts, 3)
-	want[0][0], want[0][errors] = 2, 1
-	want[1][errors], want[1][info] = 1, 1
-	want[2][0] = 1
-	assert.Equal(t, want, got, "the last step ends where the range does")
+
+	got, err := s.log.Histogram(0, nil, 10)
+	require.NoError(t, err)
+	want := make([]logengine.Counts, 5)
+	want[0][0], want[0][errors] = 1, 1
+	want[1][0], want[1][errors] = 1, 1
+	want[2][0], want[2][info] = 1, 1
+	want[4][0] = 1
+	assert.Equal(t, logengine.Histogram{From: base, Step: 100_000, Steps: want}, got)
+
+	got, err = s.log.Histogram(0, []string{"b", "of no line"}, 10)
+	require.NoError(t, err)
+	want[1][0] = 0
+	assert.Equal(t, want, got.Steps, "the lines of a source are left out")
+
+	got, err = s.log.Histogram(7, nil, 10)
+	require.NoError(t, err)
+	assert.Equal(t, logengine.Histogram{From: base + 200_000, Step: 100_000, Steps: []logengine.Counts{{1}, {}, {1}}}, got, "from a line on")
 }
 
-func TestAHistogramHasABoundOnItsSteps(t *testing.T) {
+func TestALogWithoutTimesHasNoHistogram(t *testing.T) {
 	s := open(t)
-	for name, test := range map[string]struct {
-		from, to, step int64
-		steps          int
-	}{
-		"the most":               {0, logengine.MaxSteps * 10, 10, logengine.MaxSteps},
-		"one too many":           {0, logengine.MaxSteps*10 + 1, 10, 0},
-		"no time":                {10, 10, 1, 0},
-		"backwards":              {10, 5, 1, 0},
-		"steps of none":          {0, 10, 0, 0},
-		"one step for it all":    {0, 10, 1 << 62, 1},
-		"more than a span holds": {-1 << 63, 1<<63 - 1, 1 << 62, 0},
+	for range 2 {
+		got, err := s.log.Histogram(0, nil, 10)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		s.send(untimed("a", "x"))
+	}
+}
+
+func TestTheStepsOfAHistogramAreTheShortestRoundOnes(t *testing.T) {
+	const second, day = int64(1000), int64(24 * 3600 * 1000)
+	for name, test := range map[string]struct{ first, last, step, steps int64 }{
+		"one line":                  {0, 0, 100, 1},
+		"as many as there may be":   {0, 119 * second, second, 120},
+		"one second more":           {0, 120 * second, 2 * second, 61},
+		"half an hour":              {0, 1800 * second, 30 * second, 61},
+		"from the middle of a step": {second / 2, 119*second + second/2, second, 120},
+		"a year":                    {0, 365 * day, 7 * day, 53},
+		"a time that is wrong":      {-60 * 365 * day, 0, 365 * day, 61},
+		"one that is very wrong":    {0, 200 * 365 * day, 2 * 365 * day, 101},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := s.log.Histogram(test.from, test.to, test.step)
-			if test.steps == 0 {
-				require.ErrorIs(t, err, logengine.ErrRange)
-				return
-			}
+			s := open(t)
+			s.send(at("a", test.first), at("a", test.last))
+			got, err := s.log.Histogram(0, nil, 120)
 			require.NoError(t, err)
-			assert.Len(t, got, test.steps)
+			assert.Equal(t, test.step*1000, got.Step)
+			assert.Zero(t, got.From%got.Step)
+			assert.LessOrEqual(t, got.From, base+test.first*1000)
+			assert.Len(t, got.Steps, int(test.steps))
 		})
 	}
 }

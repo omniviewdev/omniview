@@ -82,7 +82,7 @@ What it costs to hold the lines of a log in the host and to read them there, bef
 | `Read/forward`, a page of 500 lines | 23 µs | 100 µs |
 | `Read/back` | 35 µs | 100 µs |
 | `Read/with_spans`, the same page with the places to color | 478 µs | |
-| `Histogram`, 1,000,000 lines | 2.8 ms | 20 ms |
+| `Histogram`, 1,000,000 lines | 2.8 ms; 6.7 ms since it finds its own step and leaves sources out | 20 ms |
 | `Held`, a line beyond its text, as the heap has it | 20.1 B | 100 B (target 24 B) |
 
 Most of an ingest is the reading of the line. The engine counts 20.1 B for `Held` as well. A frame of 100 lines makes 3 allocations of 109 KB in all, most of it the

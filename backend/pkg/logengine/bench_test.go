@@ -116,11 +116,11 @@ func BenchmarkRead(b *testing.B) {
 	})
 }
 
-// BenchmarkHistogram counts a million lines in 120 steps.
+// BenchmarkHistogram counts a million lines in at most 120 steps.
 func BenchmarkHistogram(b *testing.B) {
 	s := filled(b)
 	for b.Loop() {
-		if _, err := s.log.Histogram(base, base+1_200_000, 10_000); err != nil {
+		if _, err := s.log.Histogram(0, nil, 120); err != nil {
 			b.Fatal(err)
 		}
 	}
